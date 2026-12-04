@@ -101,10 +101,15 @@
   }
 
   // The app window already shows track info, so only the style picker stays.
-  if (params.get("embedded") === "1") document.documentElement.classList.add("embedded");
+  const embedded = params.get("embedded") === "1";
+  const bridge = embedded ? window.chrome?.webview : null;
+  if (embedded) document.documentElement.classList.add("embedded", "lyrics-status");
   const status = document.getElementById("status");
   const title = document.getElementById("track");
   const mode = document.getElementById("mode");
+  const root = document.getElementById("root");
+  let pageReady = false;
+  let startupFailed = false;
   let snapshot = null;
   let disconnected = false;
   let timer;
@@ -144,8 +149,22 @@
     };
   }
 
+  function failStartup() {
+    if (!embedded || pageReady || startupFailed) return;
+    startupFailed = true;
+    status.textContent = "动态歌词页面加载失败";
+    document.documentElement.classList.add("lyrics-status");
+    bridge?.postMessage("neko-lyrics-failed");
+  }
+
+  window.addEventListener("error", event => {
+    if (event.target instanceof HTMLScriptElement && event.target.type === "module") {
+      failStartup();
+    }
+  }, true);
+
   function render() {
-    if (!snapshot) return;
+    if (!snapshot || startupFailed) return;
     const hidden = document.hidden || disconnected;
     const { lyrics, ...rest } = snapshot;
     const lyricsKey = JSON.stringify([snapshot.track?.seed ?? null, lyrics ?? null]);
@@ -170,12 +189,32 @@
     title.textContent = snapshot.track
       ? [snapshot.track.name, snapshot.track.artist].filter(Boolean).join(" · ")
       : "NekoPlayer";
+    const hasLyrics = Boolean(lyrics?.lines?.length);
+    if (window.__pony?.ready) {
+      try {
+        window.__pony.push(update);
+      } catch (error) {
+        if (!embedded || pageReady) throw error;
+        failStartup();
+        return;
+      }
+      if (!pageReady && !disconnected && root.clientWidth && root.clientHeight &&
+          (!hasLyrics || root.childElementCount)) {
+        pageReady = true;
+        bridge?.postMessage("neko-lyrics-ready");
+      }
+    } else {
+      window.__ponyPending = update;
+    }
     status.textContent = disconnected ? "播放器已断开，歌词已暂停"
       : !snapshot.track ? "尚未播放"
-      : !snapshot.lyrics?.lines?.length ? "当前歌曲暂无歌词"
+      : !hasLyrics ? "当前歌曲暂无歌词"
+      : embedded && !pageReady ? "正在加载动态歌词…"
       : snapshot.clock.playing ? "同步播放中" : "已暂停";
-    if (window.__pony?.ready) window.__pony.push(update);
-    else window.__ponyPending = update;
+    if (embedded) {
+      document.documentElement.classList.toggle("lyrics-status",
+        !pageReady || disconnected || !snapshot.track || !hasLyrics);
+    }
     document.title = "NekoPlayer · 动态歌词";
   }
 
@@ -196,22 +235,26 @@
     clearTimeout(timer);
     if (polling) return;
     polling = true;
-    if (!document.hidden) {
+    if (!document.hidden && !startupFailed) {
+      const abort = new AbortController();
+      const deadline = setTimeout(() => abort.abort(), 4000);
       try {
         const response = await fetch("./state.json", {
           cache: "no-store",
           credentials: "omit",
-          signal: AbortSignal.timeout(4000)
+          signal: abort.signal
         });
         if (!response.ok) throw new Error("Disconnected");
         window.nekoLyrics.push(await response.json());
       } catch (_) {
         window.nekoLyrics.suspend();
         if (!snapshot) status.textContent = "未连接播放器，请从播放器重新打开";
+      } finally {
+        clearTimeout(deadline);
       }
     }
     polling = false;
-    timer = setTimeout(poll, document.hidden ? 2000 : disconnected ? 2000 : 500);
+    if (!startupFailed) timer = setTimeout(poll, document.hidden || disconnected ? 2000 : 500);
   }
 
   mode.addEventListener("change", render);

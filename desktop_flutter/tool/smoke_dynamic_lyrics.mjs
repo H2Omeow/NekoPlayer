@@ -102,9 +102,40 @@ try {
   assert.equal(await evaluate('document.querySelector("#status").textContent'), "播放器已断开，歌词已暂停");
   await evaluate('window.nekoLyrics.push({track: null, lyrics: null, clock: {positionSec: 0, durationSec: 0, playing: false, anchoredAtMs: Date.now(), playbackRate: 1}})');
   assert.equal(await evaluate('document.querySelector("#status").textContent'), "尚未播放");
+
+  // Exercise the same page and readiness message used by WebView2, at 300% DPI.
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.lyricsMessages = [];
+    (window.chrome ??= {}).webview = {
+      postMessage(message) { window.lyricsMessages.push(message); }
+    };
+    AbortSignal.timeout = undefined;
+  ` });
+  const embedded = new URL(url);
+  embedded.searchParams.set("embedded", "1");
+  embedded.searchParams.set("scale", "0.5");
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 850, height: 500, deviceScaleFactor: 3, mobile: false,
+  });
+  await send("Page.navigate", { url: embedded.href });
+  await until(() => evaluate('window.lyricsMessages?.includes("neko-lyrics-ready")'));
+  assert.deepEqual(await evaluate('window.lyricsMessages'), ["neko-lyrics-ready"]);
+  assert.equal(await evaluate('document.querySelector("#root").clientWidth'), 850);
+  assert.equal(await evaluate('document.querySelector("#root").clientHeight'), 500);
+  initial.clock = { ...initial.clock, positionSec: 2.2, anchoredAtMs: Date.now(), playing: false };
+  await evaluate(`window.nekoLyrics.push(${JSON.stringify(initial)})`);
+  await until(() => evaluate('document.querySelector("#root")?.textContent.includes("中文歌词")'));
+  const moduleUrl = await evaluate('document.querySelector(\'script[type="module"]\').src');
   assert.deepEqual(exceptions, []);
+
+  await send("Network.setBlockedURLs", { urls: [moduleUrl] });
+  await send("Page.navigate", { url: embedded.href });
+  await until(() => evaluate('window.lyricsMessages?.includes("neko-lyrics-failed")'));
+  assert.deepEqual(await evaluate('window.lyricsMessages'), ["neko-lyrics-failed"]);
+  assert.equal(await evaluate('document.querySelector("#status").textContent'), "动态歌词页面加载失败");
+  assert(await evaluate('document.querySelector("#status").getBoundingClientRect().height > 0'));
   assert.deepEqual(external, []);
-  console.log("PASS: actual Folia renderer, 14 modes, Chinese/timed lyrics, pause/seek/rate/track/clear, no external requests");
+  console.log("PASS: Folia renderer, 14 modes, timed lyrics, playback state, 300% embedded readiness, visible failure, no external requests");
 } finally {
   clearTimeout(deadline);
   socket?.close();

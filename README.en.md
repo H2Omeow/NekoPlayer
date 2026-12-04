@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.5.0** (Android `versionCode 39`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.5.0 release notes (Chinese)](docs/RELEASE_v1.5.0.md)
+The current release is **v1.5.1** (Android `versionCode 40`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.5.1 release notes (Chinese)](docs/RELEASE_v1.5.1.md)
 
 ## Download and install
 
@@ -14,13 +14,15 @@ The current release is **v1.5.0** (Android `versionCode 39`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.0/NekoPlayer-v1.5.0.apk) · [v1.5.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.1/NekoPlayer-v1.5.1.apk) · [v1.5.1 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.1) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new on Android in v1.5.0
+## What's new in v1.5.1
 
-- Playback progress updates independently, reducing updates elsewhere in the interface. The layout extends behind the status and navigation bars, and dialogs and menus remain readable over a wallpaper.
-- The portrait player lets you switch between cover art and lyrics. The cover view previews the current lyric, and tapping a line in the lyrics view seeks to it.
-- The 10-band equalizer uses vertical sliders, and the settings page summarizes the current configuration. The update also fixes video brightness gestures, quality switching, and autoplay, and refreshes the song comments and music video panels.
+- Bilibili and music videos on Windows prefer D3D11VA hardware decoding. If shared textures fail, video output changes without disabling hardware decoding; software decoding is used only when hardware decoding is unavailable.
+- Fixed blank embedded dynamic lyrics on Windows. If the page cannot load, the app shows the reason and offers to open the lyrics in a browser.
+- The desktop app handles multiple NetEase artwork URL and image ID formats, restoring missing artwork for affected tracks and albums.
+
+Android retains the [interface and feature updates from v1.5.0](docs/RELEASE_v1.5.0.md).
 
 ## Features
 

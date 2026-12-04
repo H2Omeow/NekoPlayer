@@ -163,32 +163,38 @@ class NativeVideoController extends PlatformVideoController {
 
     // Wait until first texture ID is received.
     // We are not waiting on the native-side itself because it will block the UI thread.
-    final completer = Completer<void>();
+    final completer = Completer<int>();
     void listener() {
       final value = controller.id.value;
-      if (value != null) {
+      if (value != null && !completer.isCompleted) {
         debugPrint('NativeVideoController: Texture ID: $value');
-        completer.complete();
+        completer.complete(value);
       }
     }
 
     controller.id.addListener(listener);
-
-    await _channel.invokeMethod(
-      'VideoOutputManager.Create',
-      {
-        'handle': handle.toString(),
-        'configuration': {
-          'width': configuration.width.toString(),
-          'height': configuration.height.toString(),
-          'enableHardwareAcceleration':
-              configuration.enableHardwareAcceleration,
+    try {
+      await _channel.invokeMethod(
+        'VideoOutputManager.Create',
+        {
+          'handle': handle.toString(),
+          'configuration': {
+            'width': configuration.width.toString(),
+            'height': configuration.height.toString(),
+            'enableHardwareAcceleration':
+                configuration.enableHardwareAcceleration,
+          },
         },
-      },
-    );
-
-    await completer.future;
-    controller.id.removeListener(listener);
+      );
+      final textureId = Platform.isWindows
+          ? await completer.future.timeout(const Duration(seconds: 10))
+          : await completer.future;
+      if (Platform.isWindows && textureId <= 0) {
+        throw StateError('Could not initialize the Windows video texture.');
+      }
+    } finally {
+      controller.id.removeListener(listener);
+    }
 
     // Return the [VideoController].
     return controller;

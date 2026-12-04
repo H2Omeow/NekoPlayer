@@ -11,6 +11,7 @@ import '../domain/music_plugin.dart';
 import '../domain/library.dart' show encodeLyrics;
 import 'account_store.dart';
 import 'native_crypto.dart';
+import 'netease_artwork.dart';
 import 'catalog_transport.dart';
 import 'builtin_music_plugin.dart';
 import 'plugin_subscriptions.dart';
@@ -1628,22 +1629,6 @@ class NativeMusicCatalog
     );
   }
 
-  // NetEase search reports only a picId for albums. The CDN path salt is
-  // derived from the picId with the same key used by the anonymous login.
-  static String _neteaseArtwork(Object? picId) {
-    final id = _text(picId);
-    if (id.isEmpty || (_number(id) ?? 0) == 0) return '';
-    final xor = [
-      for (var index = 0; index < id.length; index++)
-        id.codeUnitAt(index) ^
-            _neteaseMagic.codeUnitAt(index % _neteaseMagic.length),
-    ];
-    final salt = base64Encode(
-      md5.convert(xor).bytes,
-    ).replaceAll('/', '_').replaceAll('+', '-');
-    return 'https://p1.music.126.net/$salt/$id.jpg';
-  }
-
   SearchPage _neteasePage(Map<String, dynamic> body, int page) {
     if (body['code'] != 200) {
       throw MusicSearchException(tr('网易云暂未返回搜索结果，请稍后重试。'));
@@ -1653,19 +1638,13 @@ class NativeMusicCatalog
         .map((song) {
           final artists = _items(song['artists'] ?? song['ar']);
           final album = _object(song['album'] ?? song['al']);
-          final direct = _text(album['picUrl'] ?? album['blurPicUrl']);
-          final artwork = direct.isNotEmpty
-              ? (direct.startsWith('http://')
-                    ? 'https://${direct.substring(7)}'
-                    : direct)
-              : _neteaseArtwork(album['picId'] ?? album['pic']);
           return OnlineSong(
             provider: MusicProvider.netease,
             id: _text(song['id']),
             title: _text(song['name']),
             artist: artists.map((artist) => _text(artist['name'])).join(' / '),
             album: _text(album['name']),
-            artwork: artwork,
+            artwork: neteaseAlbumArtwork(album),
           );
         })
         .where((song) => song.id.isNotEmpty && song.title.isNotEmpty)

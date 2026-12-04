@@ -37,6 +37,31 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  Future<void> sendEvent(int sessionId, String type, [String message = '']) {
+    final complete = Completer<void>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('event', {
+              'sessionId': sessionId,
+              'type': type,
+              'message': message,
+            }),
+          ),
+          (_) => complete.complete(),
+        );
+    return complete.future;
+  }
+
+  int sessionId() =>
+      (calls.lastWhere((call) => call.method == 'create').arguments as Map)
+          ['sessionId'] as int;
+
+  bool lastVisibility() =>
+      (calls.lastWhere((call) => call.method == 'setVisible').arguments as Map)
+          ['visible'] as bool;
+
   Future<void> pumpView(
     WidgetTester tester, {
     VoidCallback? onOpenInBrowser,
@@ -72,6 +97,7 @@ void main() {
     expect(arguments['height'], 600 - 20 - 40);
     expect(arguments['devicePixelRatio'], tester.view.devicePixelRatio);
     expect(calls.lastWhere((call) => call.method == 'setVisible').arguments, {
+      'sessionId': sessionId(),
       'visible': true,
     });
     await tester.pumpWidget(const SizedBox());
@@ -85,14 +111,64 @@ void main() {
       showDialog<void>(context: context, builder: (_) => const AlertDialog()),
     );
     await tester.pumpAndSettle();
-    expect(calls.lastWhere((call) => call.method == 'setVisible').arguments, {
-      'visible': false,
-    });
+    expect(lastVisibility(), isFalse);
     Navigator.of(context).pop();
     await tester.pumpAndSettle();
-    expect(calls.lastWhere((call) => call.method == 'setVisible').arguments, {
-      'visible': true,
+    expect(lastVisibility(), isTrue);
+  }, skip: !supported);
+
+  testWidgets('shows the native viewport before the page reports ready', (
+    tester,
+  ) async {
+    creation['waitsForPageReady'] = true;
+    await pumpView(tester);
+    expect(lastVisibility(), isTrue);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    final id = sessionId();
+    await sendEvent(id + 1, 'ready');
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await sendEvent(id, 'ready');
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pump(const Duration(seconds: 13));
+    expect(find.text('无法在应用内显示动态歌词'), findsNothing);
+  }, skip: !supported);
+
+  testWidgets('closes an embedded page that never becomes ready', (
+    tester,
+  ) async {
+    creation['waitsForPageReady'] = true;
+    await pumpView(tester, onOpenInBrowser: () {});
+    final id = sessionId();
+    await tester.pump(const Duration(seconds: 13));
+    expect(find.text('动态歌词页面加载失败'), findsOneWidget);
+    expect(find.text('在浏览器中打开'), findsOneWidget);
+    expect(calls.lastWhere((call) => call.method == 'destroy').arguments, {
+      'sessionId': id,
     });
+    await sendEvent(id, 'ready');
+    await tester.pump();
+    expect(find.text('动态歌词页面加载失败'), findsOneWidget);
+  }, skip: !supported);
+
+  test('buffers early native events and rejects old session events', () async {
+    final native = NativeLyricsView(channel: channel);
+    final uri = Uri.parse('http://127.0.0.1:4321/');
+    final previous = await native.open(uri);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method != 'create') return <String, Object?>{};
+          await sendEvent(sessionId() - 1, 'loadFailed');
+          await sendEvent(sessionId(), 'ready');
+          return {'ok': true, 'waitsForPageReady': true};
+        });
+    final current = await native.open(uri);
+    expect(previous.active, isFalse);
+    expect((await current.events.first).type, 'ready');
+    await current.close();
   }, skip: !supported);
 
   testWidgets('shows the reason and a browser action when unavailable', (

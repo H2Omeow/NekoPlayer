@@ -40,13 +40,12 @@ class VideoOutputManager {
                std::optional<int64_t> width,
                std::optional<int64_t> height);
 
-  // Destroys the |VideoOutput| with given handle.
-  void Dispose(int64_t handle);
+  // Calls |on_disposed| after the native renderer has been freed.
+  void Dispose(int64_t handle, std::function<void()> on_disposed);
 
   ~VideoOutputManager();
 
  private:
-  std::mutex mutex_ = std::mutex();
   // All the operations involving ANGLE or EGL or libmpv must be performed on
   // same single thread to prevent any race conditions or invalid ANGLE usage.
   // Not doing so results in access violations & crashes.
@@ -75,11 +74,13 @@ class VideoOutputManager {
   //   textures (|flutter::GpuSurfaceTexture| & |flutter::PixelBufferTexture|).
   //
   // Creating a |ThreadPool| with maximum number of worker threads as 1, ensures
-  // that all the posted tasks are performed on a single thread orderly. This
-  // also makes usage of any |std::mutex| unnecessary (for the good).
+  // that posted render tasks are performed in order.
   std::unique_ptr<ThreadPool> thread_pool_ = std::make_unique<ThreadPool>(1);
   flutter::PluginRegistrarWindows* registrar_ = nullptr;
   std::unordered_map<int64_t, std::unique_ptr<VideoOutput>> video_outputs_ = {};
+  // Serialize platform requests off the UI thread. Destroy this worker first
+  // so all requests finish before the outputs and render worker go away.
+  ThreadPool operations_{1};
 };
 
 #endif  // VIDEO_OUTPUT_MANAGER_H_

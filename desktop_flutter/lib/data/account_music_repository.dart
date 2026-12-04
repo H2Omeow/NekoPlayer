@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import '../domain/online_music.dart';
 import 'native_music_catalog.dart';
 import 'native_crypto.dart';
+import 'netease_artwork.dart';
 
 class AccountPlaylist {
   const AccountPlaylist({
@@ -203,7 +204,7 @@ class AccountMusicRepository {
         row['ar'] ?? row['artists'],
       ).map((artist) => text(artist['name'])).join(' / '),
       album: text(album['name']),
-      artwork: text(album['picUrl']),
+      artwork: neteaseAlbumArtwork(album),
       albumId: text(album['id']),
     );
   }

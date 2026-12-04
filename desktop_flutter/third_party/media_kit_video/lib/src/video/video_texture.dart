@@ -401,6 +401,7 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
                                   valueListenable: notifier.rect,
                                   builder: (context, rect, _) {
                                     if (id != null &&
+                                        id >= 0 &&
                                         rect != null &&
                                         _visible) {
                                       return SizedBox(

@@ -1,8 +1,9 @@
-import './i18n/tr.dart';
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+
+import 'i18n/tr.dart';
 
 class LyricsViewEvent {
   const LyricsViewEvent(this.type, this.message);
@@ -30,12 +31,16 @@ class NativeLyricsView {
 
   final MethodChannel _channel;
   LyricsViewSession? _current;
+  int _nextSessionId = 0;
 
   Future<dynamic> _handle(MethodCall call) async {
     if (call.method != 'event') return null;
     final values = call.arguments;
     if (values is! Map) return null;
-    _current?._events.add(
+    final session = _current;
+    final id = values['sessionId'];
+    if (session == null || (id != null && id != session._id)) return null;
+    session._events.add(
       LyricsViewEvent('${values['type']}', '${values['message'] ?? ''}'),
     );
     return null;
@@ -61,38 +66,56 @@ class NativeLyricsView {
     Uri url, {
     Color background = const Color(0xFF14131B),
   }) async {
-    final previous = _current;
-    _current = null;
-    previous?._events.close();
+    unawaited(_current?._events.close());
+    final session = LyricsViewSession._(this, ++_nextSessionId);
+    _current = session;
+    var opened = false;
     try {
-      final result = await _channel.invokeMapMethod<String, Object?>('create', {
-        'url': url.toString(),
-        'background': background.toARGB32(),
-      });
+      final result = await _channel
+          .invokeMapMethod<String, Object?>('create', {
+            'sessionId': session._id,
+            'url': url.toString(),
+            'background': background.toARGB32(),
+          })
+          .timeout(const Duration(seconds: 12));
+      if (!session.active) throw LyricsViewException(tr('已取消'));
       if (result?['ok'] != true) {
         throw LyricsViewException(result?['reason'] as String? ?? tr('无法创建内嵌网页'));
       }
+      session._waitsForPageReady = result?['waitsForPageReady'] == true;
+      opened = true;
+      return session;
     } on MissingPluginException {
-      throw       LyricsViewException(tr('当前版本不包含内嵌网页组件'));
+      throw LyricsViewException(tr('当前版本不包含内嵌网页组件'));
     } on PlatformException catch (error) {
       throw LyricsViewException(error.message ?? tr('无法创建内嵌网页'));
+    } on TimeoutException {
+      throw LyricsViewException(tr('无法创建内嵌网页'));
+    } finally {
+      if (!opened) unawaited(session.close());
     }
-    return _current = LyricsViewSession._(this);
   }
 }
 
 class LyricsViewSession {
-  LyricsViewSession._(this._owner);
+  LyricsViewSession._(this._owner, this._id);
 
   final NativeLyricsView _owner;
-  final _events = StreamController<LyricsViewEvent>.broadcast();
+  final int _id;
+  // Native events can arrive before the create response or the UI listener.
+  final _events = StreamController<LyricsViewEvent>();
+  bool _waitsForPageReady = false;
+  bool get waitsForPageReady => _waitsForPageReady;
   Stream<LyricsViewEvent> get events => _events.stream;
   bool get active => identical(_owner._current, this);
 
-  Future<void> _call(String method, [Object? arguments]) async {
+  Future<void> _call(String method, [Map<String, Object?>? arguments]) async {
     if (!active) return;
     try {
-      await _owner._channel.invokeMethod<void>(method, arguments);
+      await _owner._channel.invokeMethod<void>(method, {
+        'sessionId': _id,
+        ...?arguments,
+      });
     } on PlatformException {
       // The view is cosmetic; the host reports real failures through events.
     } on MissingPluginException {
@@ -118,6 +141,6 @@ class LyricsViewSession {
     final call = _call('destroy');
     _owner._current = null;
     await call;
-    await _events.close();
+    unawaited(_events.close());
   }
 }

@@ -11,124 +11,78 @@
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <EGL/eglext_angle.h>
 #include <EGL/eglplatform.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 
 #include <Windows.h>
 
-#include <d3d.h>
 #include <d3d11.h>
+#include <dxgi.h>
 #include <wrl.h>
 
-#include "utils.h"
-
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
-
-// |ANGLESurfaceManager| provides an abstraction around ANGLE to easily draw
-// OpenGL ES 2.0 content & read as D3D 11 texture using shared |HANDLE|.
-// * |Draw|: Takes callback where OpenGL ES 2.0 calls can be made for rendering.
-// * |Read|: Copies the drawn content to D3D 11 texture & makes it available to
-//           the shared |handle| for access.
-
-// A large part of implementation is inspired from Flutter.
-// https://github.com/flutter/engine/blob/master/shell/platform/windows/angle_surface_manager.h
+#include <memory>
+#include <mutex>
 
 class ANGLESurfaceManager {
  public:
-  const int32_t width() const { return width_; }
-  const int32_t height() const { return height_; }
-  const HANDLE handle() const { return handle_; }
+  // Each registered Flutter texture owns its D3D resources until unregister
+  // completes, even after this manager switches to a different render target.
+  struct SharedFrame {
+    bool CopyForFlutter();
+    HANDLE handle = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> source;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> target;
+    std::shared_ptr<std::mutex> mutex;
+    std::atomic<bool> failed{false};
 
-  ANGLESurfaceManager(int32_t width, int32_t height);
+   private:
+    bool CanImportOnRasterThread();
+    EGLDisplay raster_display_ = EGL_NO_DISPLAY;
+    EGLContext raster_context_ = EGL_NO_CONTEXT;
+  };
+
+  explicit ANGLESurfaceManager(IDXGIAdapter* flutter_adapter);
 
   ~ANGLESurfaceManager();
 
-  void SetSize(int32_t width, int32_t height);
+  bool Initialize(int32_t width, int32_t height);
+  bool SetSize(int32_t width, int32_t height);
+  bool Draw(const std::function<void()>& callback);
+  bool ReadPixels(uint8_t* pixels, size_t stride);
+  bool MakeCurrent(bool value);
 
-  void Draw(std::function<void()> callback);
-
-  void Read();
-
-  void MakeCurrent(bool value);
+  int32_t width() const { return width_; }
+  int32_t height() const { return height_; }
+  std::shared_ptr<SharedFrame> shared_frame() const { return shared_frame_; }
 
  private:
-  void SwapBuffers();
+  bool CreateDevice();
+  bool CreateContext();
+  std::shared_ptr<SharedFrame> CreateSharedFrame(
+      const D3D11_TEXTURE2D_DESC& description, ID3D11Texture2D* source);
 
-  void Create();
-
-  void CleanUp(bool release_context);
-
-  bool CreateD3DTexture();
-
-  bool CreateEGLDisplay();
-
-  bool CreateAndBindEGLSurface();
-
-  int32_t width_ = 1;
-  int32_t height_ = 1;
-  HANDLE internal_handle_ = nullptr;
-  HANDLE handle_ = nullptr;
-
-  // Sync |Draw| & |Read| calls.
-  HANDLE mutex_ = nullptr;
-  // D3D 11
-  ID3D11Device* d3d_11_device_ = nullptr;
-  ID3D11DeviceContext* d3d_11_device_context_ = nullptr;
-  Microsoft::WRL::ComPtr<ID3D11Texture2D> internal_d3d_11_texture_2D_;
-  Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d_11_texture_2D_;
-  // ANGLE
+  int32_t width_ = 0;
+  int32_t height_ = 0;
+  Microsoft::WRL::ComPtr<IDXGIAdapter> flutter_adapter_;
+  std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
+  Microsoft::WRL::ComPtr<ID3D11Device> device_;
+  Microsoft::WRL::ComPtr<ID3D11DeviceContext> device_context_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> render_target_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> staging_;
+  std::shared_ptr<SharedFrame> shared_frame_;
+  EGLDeviceEXT egl_device_ = EGL_NO_DEVICE_EXT;
   EGLSurface surface_ = EGL_NO_SURFACE;
   EGLDisplay display_ = EGL_NO_DISPLAY;
-  EGLContext context_ = nullptr;
+  EGLContext context_ = EGL_NO_CONTEXT;
   EGLConfig config_ = nullptr;
-
-  static constexpr EGLint kEGLConfigurationAttributes[] = {
-      EGL_RED_SIZE,   8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE,    8,
-      EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 8, EGL_STENCIL_SIZE, 8,
-      EGL_NONE,
-  };
-  static constexpr EGLint kEGLContextAttributes[] = {
-      EGL_CONTEXT_CLIENT_VERSION,
-      2,
-      EGL_NONE,
-  };
-  static constexpr EGLint kD3D11DisplayAttributes[] = {
-      EGL_PLATFORM_ANGLE_TYPE_ANGLE,
-      EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
-      EGL_PLATFORM_ANGLE_ENABLE_AUTOMATIC_TRIM_ANGLE,
-      EGL_TRUE,
-      EGL_NONE,
-  };
-  static constexpr EGLint kD3D11_9_3DisplayAttributes[] = {
-      EGL_PLATFORM_ANGLE_TYPE_ANGLE,
-      EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
-      EGL_PLATFORM_ANGLE_MAX_VERSION_MAJOR_ANGLE,
-      9,
-      EGL_PLATFORM_ANGLE_MAX_VERSION_MINOR_ANGLE,
-      3,
-      EGL_PLATFORM_ANGLE_ENABLE_AUTOMATIC_TRIM_ANGLE,
-      EGL_TRUE,
-      EGL_NONE,
-  };
-  static constexpr EGLint kD3D9DisplayAttributes[] = {
-      EGL_PLATFORM_ANGLE_TYPE_ANGLE,
-      EGL_PLATFORM_ANGLE_TYPE_D3D9_ANGLE,
-      EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
-      EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE,
-      EGL_NONE,
-  };
-  static constexpr EGLint kWrapDisplayAttributes[] = {
-      EGL_PLATFORM_ANGLE_TYPE_ANGLE,
-      EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
-      EGL_PLATFORM_ANGLE_ENABLE_AUTOMATIC_TRIM_ANGLE,
-      EGL_TRUE,
-      EGL_NONE,
-  };
-
-  // Number of active instances of ANGLESurfaceManager.
-  static int32_t instance_count_;
 };
 
 #endif  // ANGLE_SURFACE_MANAGER_H_

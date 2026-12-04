@@ -9,6 +9,7 @@ import '../data/native_music_catalog.dart';
 import '../diagnostics/crash_log.dart';
 import '../diagnostics/mpv_logging.dart';
 import '../domain/online_music.dart';
+import '../playback/desktop_video_controller.dart';
 import '../video_search_controller.dart';
 import 'neko_theme.dart';
 import 'widgets/artwork.dart';
@@ -291,7 +292,14 @@ class _VideoPlaybackPageState extends State<_VideoPlaybackPage> {
         logLevel: mpvLogConfigurationLevel,
       ),
     );
-    video = VideoController(player);
+    video = createDesktopVideoController(
+      player,
+      onOutputError: () {
+        if (mounted) {
+          setState(() => error = tr('视频解码失败，请检查视频地址与播放依赖。'));
+        }
+      },
+    );
     logs = attachMpvLog(player, 'mpv-video');
     errors = player.stream.error.listen((message) {
       CrashLog.error('mpv-video', 'playback error: $message');
@@ -299,6 +307,7 @@ class _VideoPlaybackPageState extends State<_VideoPlaybackPage> {
     });
     ready =
         (() async {
+          await video.platform.future;
           await player.setVolume(widget.volume.clamp(0, 100));
           await player.open(Media(widget.uri.toString()));
         })().catchError((Object failure, StackTrace stack) {

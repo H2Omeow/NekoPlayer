@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../diagnostics/crash_log.dart';
 import '../dynamic_lyrics.dart';
 import '../i18n/tr.dart';
 import '../native_lyrics_view.dart';
@@ -91,6 +92,7 @@ class _EmbeddedLyricsViewState extends State<EmbeddedLyricsView> {
   LyricsViewSession? _session;
   StreamSubscription<LyricsViewEvent>? _events;
   Timer? _reloadTimer;
+  Timer? _pageTimeout;
   String? _failure;
   bool _ready = false;
   bool _disposed = false;
@@ -151,15 +153,34 @@ class _EmbeddedLyricsViewState extends State<EmbeddedLyricsView> {
     final routeShown =
         route == null ||
         (route.isCurrent && route.animation?.isCompleted != false);
-    return _ready && routeShown && _tickerEnabled;
+    return _session != null &&
+        _sentBounds?.isEmpty == false &&
+        routeShown &&
+        _tickerEnabled;
   }
 
   void _updateVisibility() {
-    if (_session == null) return;
+    final session = _session;
+    if (session == null) return;
     final visible = _shouldShow;
     if (visible == _sentVisible) return;
     _sentVisible = visible;
-    unawaited(_session!.setVisible(visible));
+    unawaited(session.setVisible(visible));
+    _cancelPageTimeout();
+    if (visible && !_ready && session.waitsForPageReady) {
+      final attempt = _attempt;
+      _pageTimeout = Timer(const Duration(seconds: 12), () {
+        if (!identical(_session, session) || _ready) return;
+        CrashLog.warn('dynamic-lyrics', 'Embedded page did not become ready');
+        _release();
+        _fail(attempt, tr('动态歌词页面加载失败'));
+      });
+    }
+  }
+
+  void _cancelPageTimeout() {
+    _pageTimeout?.cancel();
+    _pageTimeout = null;
   }
 
   void _retry() {
@@ -169,7 +190,7 @@ class _EmbeddedLyricsViewState extends State<EmbeddedLyricsView> {
 
   Future<void> _open() async {
     final attempt = ++_attempt;
-    LyricsViewSession? session;
+    final LyricsViewSession session;
     try {
       final reason = await native.unavailableReason();
       if (reason != null) throw LyricsViewException(reason);
@@ -188,10 +209,17 @@ class _EmbeddedLyricsViewState extends State<EmbeddedLyricsView> {
     }
     _session = session;
     _events = session.events.listen((event) {
+      if (!identical(_session, session)) return;
+      if (event.type == 'ready') {
+        _cancelPageTimeout();
+        if (!_ready) setState(() => _ready = true);
+        return;
+      }
       if (event.type == 'loadFailed' || event.type == 'crashed') {
+        CrashLog.warn('dynamic-lyrics', 'Embedded page ${event.type}: ${event.message}');
         _release();
         _fail(
-          _attempt,
+          attempt,
           event.message.isEmpty
               ? tr('动态歌词页面加载失败')
               : tr('动态歌词页面加载失败：{reason}', {
@@ -201,8 +229,9 @@ class _EmbeddedLyricsViewState extends State<EmbeddedLyricsView> {
       }
     });
     _sentBounds = null;
+    _sentRatio = null;
     _sentVisible = null;
-    setState(() => _ready = true);
+    setState(() => _ready = !session.waitsForPageReady);
     _scheduleTick();
   }
 
@@ -215,6 +244,7 @@ class _EmbeddedLyricsViewState extends State<EmbeddedLyricsView> {
   }
 
   void _release() {
+    _cancelPageTimeout();
     final session = _session;
     _session = null;
     unawaited(_events?.cancel());

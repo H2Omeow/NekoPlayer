@@ -8,6 +8,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../i18n/tr.dart';
 import '../../data/account_store.dart';
+import '../../diagnostics/crash_log.dart';
+import '../../diagnostics/mpv_logging.dart';
+import '../../playback/desktop_video_controller.dart';
 import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
 import '../cloud_files_page.dart';
@@ -674,8 +677,21 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   @override
   void initState() {
     super.initState();
-    player = Player(configuration: const PlayerConfiguration(bufferSize: 32 * 1024 * 1024));
-    videoController = VideoController(player);
+    player = Player(
+      configuration: const PlayerConfiguration(
+        bufferSize: 32 * 1024 * 1024,
+        logLevel: mpvLogConfigurationLevel,
+      ),
+    );
+    videoController = createDesktopVideoController(
+      player,
+      onOutputError: () {
+        if (mounted) {
+          setState(() => error = tr('视频解码失败，请检查视频地址与播放依赖。'));
+        }
+      },
+    );
+    subscriptions.add(attachMpvLog(player, 'mpv-video'));
     subscriptions.add(player.stream.position.listen((value) {
       if (mounted) setState(() => position = value);
     }));
@@ -717,6 +733,19 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   Future<void> _bootstrap() async {
+    try {
+      await videoController.platform.future;
+    } catch (failure) {
+      CrashLog.error('mpv-video', 'Could not initialize video output', error: failure);
+      if (mounted) {
+        setState(() {
+          loading = false;
+          error = tr('视频解码失败，请检查视频地址与播放依赖。');
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
     try {
       final loaded = await widget.client.detail(widget.video.bvid);
       if (!mounted) return;
