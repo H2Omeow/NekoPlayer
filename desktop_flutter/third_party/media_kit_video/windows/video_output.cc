@@ -37,11 +37,17 @@ VideoOutput::VideoOutput(int64_t handle,
     : width_(configuration.width),
       height_(configuration.height),
       prefer_hardware_(configuration.enable_hardware_acceleration),
+      force_pixel_transfer_(configuration.force_pixel_transfer),
       handle_(reinterpret_cast<mpv_handle*>(handle)),
       registrar_(registrar),
       thread_pool_ref_(thread_pool_ref) {
   texture_wakeup_->output = this;
   thread_pool_ref_->Post([this, flutter_adapter]() {
+    // Without these, mpv_render_context_render() waits up to 50 ms for the
+    // frame's display time while holding the surface mutex that Flutter's
+    // raster thread also needs. Both were set before the 1.5.1 rewrite.
+    mpv_set_option_string(handle_, "video-sync", "audio");
+    mpv_set_option_string(handle_, "video-timing-offset", "0");
     if (prefer_hardware_ && StartGpuRenderer(flutter_adapter) && Resize() &&
         StartFrameUpdates()) {
       return;
@@ -241,6 +247,10 @@ bool VideoOutput::Resize() {
         !surface_manager_->SetSize(static_cast<int32_t>(size.width),
                                    static_cast<int32_t>(size.height))) {
       return false;
+    }
+    if (force_pixel_transfer_ && !readback_) {
+      if (!RegisterPixelTexture()) return false;
+      return Resize();
     }
     const auto frame = surface_manager_->shared_frame();
     if (!readback_ && (!texture_ || frame != shared_frame_)) {

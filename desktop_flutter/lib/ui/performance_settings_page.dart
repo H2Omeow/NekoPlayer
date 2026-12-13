@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../appearance_controller.dart';
 import '../i18n/tr.dart';
+import '../playback/desktop_renderer.dart';
+import '../playback/desktop_video_controller.dart';
 import '../performance_profile.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
@@ -79,10 +83,10 @@ class PerformanceSettingsPage extends StatelessWidget {
       PerformanceMode.on => tr('开启'),
       PerformanceMode.off => tr('关闭'),
     };
-    return PanelPage(
-      maxWidth: 760,
+    // 从设置推进来的子页，和其他子页一样用带返回按钮的标题栏
+    return DetailPage(
+      title: tr('性能与动态歌词'),
       children: [
-        PageHeader(title: tr('性能与动态歌词')),
         SettingsSection(
           title: tr('设备检测'),
           description: tr(
@@ -225,6 +229,51 @@ class PerformanceSettingsPage extends StatelessWidget {
             ],
           ],
         ),
+        if (Platform.isWindows)
+          SettingsSection(
+            title: tr('视频输出'),
+            description: tr('播放视频卡顿、显卡占用高时可以调整这里。'),
+            children: [
+              ValueListenableBuilder<DesktopRenderer>(
+                valueListenable: desktopRenderer,
+                builder: (context, renderer, _) {
+                  String label(DesktopRenderer value) => switch (value) {
+                    DesktopRenderer.impeller => tr('Impeller（默认）'),
+                    DesktopRenderer.skia => tr('Skia（实验性，显卡负担通常更小）'),
+                  };
+                  return SettingsTile(
+                    icon: Icons.memory_rounded,
+                    title: tr('图形渲染器'),
+                    value: renderer == runningRenderer
+                        ? label(renderer)
+                        : '${label(renderer)} · ${tr('重启后生效')}',
+                    onTap: () async {
+                      final value = await choose<DesktopRenderer>(
+                        context,
+                        tr('图形渲染器'),
+                        [
+                          for (final option in DesktopRenderer.values)
+                            (option, label(option)),
+                        ],
+                        renderer,
+                      );
+                      if (value != null) await setDesktopRenderer(value);
+                    },
+                  );
+                },
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: videoOutputCompat,
+                builder: (context, value, _) => SettingsSwitchTile(
+                  icon: Icons.display_settings_outlined,
+                  title: tr('视频兼容模式'),
+                  subtitle: tr('仅在视频有声音但黑屏时打开。仍使用硬件解码，但画面会多绕一次内存，更耗资源；对之后打开的视频生效'),
+                  value: value,
+                  onChanged: (next) => setVideoOutputCompat(next),
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

@@ -56,6 +56,9 @@ std::wstring WindowStatePath() {
 }
 
 void SaveWindowSize(HWND window) {
+  // Video fullscreen removes the caption. Keep the last windowed size instead
+  // of reopening the app at monitor size with a frame.
+  if ((GetWindowLongPtr(window, GWL_STYLE) & WS_CAPTION) == 0) return;
   WINDOWPLACEMENT placement{};
   placement.length = sizeof(WINDOWPLACEMENT);
   if (!GetWindowPlacement(window, &placement)) return;

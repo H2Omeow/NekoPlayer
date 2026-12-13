@@ -291,7 +291,16 @@ private fun PortraitLayout(
             showLyrics = showLyrics,
             onToggleLyrics = onToggleLyrics
         )
-        Column(Modifier.weight(1f).padding(horizontal = NekoSpace.xl)) {
+        // 平板竖屏：封面、进度条和按钮限宽居中，不横跨整块屏幕；手机上宽度本来就不到这个值
+        val tablet = LocalConfiguration.current.screenWidthDp >= 600
+        Column(
+            Modifier
+                .weight(1f)
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
+                .padding(horizontal = NekoSpace.xl)
+        ) {
             Box(
                 Modifier
                     .weight(1f)
@@ -311,7 +320,7 @@ private fun PortraitLayout(
                             PlayerArtwork(
                                 cur?.pc,
                                 state.isPlaying,
-                                Modifier.weight(1f, fill = false).fillMaxWidth().widthIn(max = 340.dp)
+                                Modifier.weight(1f, fill = false).fillMaxWidth().widthIn(max = if (tablet) 440.dp else 340.dp)
                             )
                             val preview = state.lyrics.getOrNull(progress.lyricIndex) ?: state.lyrics.firstOrNull()
                             if (preview != null) {
@@ -361,7 +370,8 @@ private fun LandscapeLayout(state: UiState, progress: PlaybackProgress, isFav: B
     ) {
         Column(Modifier.weight(0.42f).fillMaxHeight()) {
             PlayerTopBar(cur, controls)
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // 左右留出和下方歌名一样的边距：平板横屏时封面会被列宽撑满，否则贴着屏幕边缘
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = NekoSpace.lg), contentAlignment = Alignment.Center) {
                 PlayerArtwork(cur?.pc, state.isPlaying, Modifier.fillMaxHeight(0.9f))
             }
             TrackHeader(cur, isFav, controls.onToggleFav, Modifier.padding(start = NekoSpace.lg, bottom = NekoSpace.lg))

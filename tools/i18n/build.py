@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -12,7 +13,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "i18n" / "catalog.json"
 GLOSSARY = ROOT / "i18n" / "glossary.json"
-WEB = Path("/www/wwwroot/superplayer")
+# The legacy web site lives outside this repository and only exists on the
+# production server. Its tables are generated when that checkout is present
+# (or named by --web / NEKO_WEB_ROOT) and skipped everywhere else, so --check
+# works on CI and on a fresh development machine.
+WEB = Path(os.environ.get("NEKO_WEB_ROOT", "/www/wwwroot/superplayer"))
 LANGS = ("zh-TW", "en", "ja")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 CJK = re.compile(r"[㐀-鿿]")
@@ -96,8 +101,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--write", action="store_true")
-    parser.add_argument("--web", type=Path, default=WEB)
+    parser.add_argument("--web", type=Path, default=WEB, help="web site checkout (skipped when missing)")
+    parser.add_argument("--no-web", action="store_true", help="never touch the web site checkout")
     args = parser.parse_args()
+    web = None if args.no_web or not args.web.is_dir() else args.web
 
     if not CATALOG.exists():
         print(f"missing {CATALOG}", file=sys.stderr)
@@ -116,9 +123,10 @@ def main() -> int:
         outputs[ROOT / "app/src/main/assets/i18n" / f"{lang}.json"] = (
             json.dumps(table, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         )
-        outputs[args.web / "i18n" / f"{lang}.json"] = (
-            json.dumps(table, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        )
+        if web is not None:
+            outputs[web / "i18n" / f"{lang}.json"] = (
+                json.dumps(table, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            )
         outputs[ROOT / "deploy/i18n" / f"{lang}.json"] = (
             json.dumps(table, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         )

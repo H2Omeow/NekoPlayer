@@ -9,6 +9,7 @@ import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/ui/appearance_page.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
 import 'package:nekoplayer_desktop/ui/player_background.dart';
+import 'package:nekoplayer_desktop/ui/widgets/blurred_image.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -178,6 +179,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(Image), findsNothing);
+        expect(find.byType(BlurredImage), findsNothing);
         expect(tester.takeException(), isNull);
       }
       for (final mode in PlayerBackground.values) {

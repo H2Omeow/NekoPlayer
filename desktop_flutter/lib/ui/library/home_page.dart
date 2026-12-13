@@ -11,6 +11,7 @@ import '../neko_theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/page_layout.dart';
+import '../widgets/horizontal_shelf.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({
@@ -82,18 +83,16 @@ class HomePage extends StatelessWidget {
               ),
             )
           else
-            SizedBox(
+            HorizontalShelf(
               height: 212,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: recent.length,
-                separatorBuilder: (_, _) => const SizedBox(width: NekoSpace.lg),
-                itemBuilder: (context, index) => MediaCard(
-                  title: recent[index].title,
-                  subtitle: recent[index].artist,
-                  artwork: recent[index].online?.artwork,
-                  onTap: () => unawaited(player.play(recent, index)),
-                ),
+              // 对准 160 像素封面的中间
+              arrowCenter: 80,
+              itemCount: recent.length,
+              itemBuilder: (context, index) => MediaCard(
+                title: recent[index].title,
+                subtitle: recent[index].artist,
+                artwork: recent[index].online?.artwork,
+                onTap: () => unawaited(player.play(recent, index)),
               ),
             ),
           SectionHeader(

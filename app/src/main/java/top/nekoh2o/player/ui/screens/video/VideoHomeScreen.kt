@@ -27,6 +27,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import top.nekoh2o.player.ui.theme.NekoRadius
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,7 +60,7 @@ sealed interface VideoRoute {
 }
 
 @Composable
-fun VideoScreen() {
+fun VideoScreen(onLogin: (() -> Unit)? = null) {
     val context = LocalContext.current
     val repo = remember { VideoRepository() }
     val settingsStore = remember { VideoSettingsStore(context) }
@@ -88,6 +94,9 @@ fun VideoScreen() {
     var historyVersion by remember { mutableIntStateOf(0) }
 
     BackHandler(enabled = routeStack.size > 1) { pop() }
+
+    // 本机保存的登录态可能早已过期，进视频页时向服务端确认一次
+    LaunchedEffect(Unit) { repo.refreshAccount() }
 
     Box(Modifier.fillMaxSize()) {
         when (val r = route) {
@@ -150,7 +159,11 @@ fun VideoScreen() {
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                CloudFilesScreen(onBack = { showCloud = false })
+                CloudFilesScreen(
+                    onBack = { showCloud = false },
+                    // 登录会跳到浏览器，先关掉云存储，回来时停在视频页
+                    onLogin = onLogin?.let { login -> { showCloud = false; login() } }
+                )
             }
         }
     }
@@ -183,6 +196,7 @@ fun VideoScreen() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoHomeContent(
     repo: VideoRepository,
@@ -198,98 +212,213 @@ private fun VideoHomeContent(
     var category by remember { mutableStateOf(VideoCategory.RECOMMEND) }
     var items by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var page by remember { mutableIntStateOf(1) }
+    var hasMore by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var resume by remember { mutableStateOf(history.resumeCandidates(8)) }
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
+    // 「关注」分区未登录时不发请求，直接给登录入口，而不是显示成一次加载失败
+    val needsLogin = category == VideoCategory.FOLLOW && !account.isLogin
 
     suspend fun load(reset: Boolean) {
+        if (category == VideoCategory.FOLLOW && !BiliSession.isLogin()) {
+            items = emptyList()
+            error = null
+            hasMore = false
+            return
+        }
         loading = true
         error = null
         val target = if (reset) 1 else page + 1
         runCatching { repo.feed(category, target) }
             .onSuccess { pageData ->
-                items = if (reset) pageData.items else (items + pageData.items).distinctBy { it.bvid }
+                val merged = if (reset) pageData.items else (items + pageData.items).distinctBy { it.bvid }
+                // 翻页没带回任何新视频就视为到底，避免自动加载空转
+                hasMore = pageData.hasMore && (reset || merged.size > items.size)
+                items = merged
                 page = target
             }
             .onFailure { error = it.message ?: tr("加载失败") }
         loading = false
     }
 
-    LaunchedEffect(category) {
+    LaunchedEffect(category, account.isLogin) {
         items = emptyList()
+        hasMore = true
         load(true)
     }
     LaunchedEffect(historyVersion) { resume = history.resumeCandidates(8) }
 
-    LazyVerticalGrid(
-        state = gridState,
-        columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(NekoSpace.md),
-        verticalArrangement = Arrangement.spacedBy(NekoSpace.lg),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            HomeHeader(account, onSearch = { onOpenSearch("") }, onLogin = onLogin)
+    // 滑到接近底部时自动加载下一页
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 5
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = NekoSpace.lg)
-            ) {
-                items(VideoCategory.entries) { c ->
-                    VideoChip(tr(c.label), c == category) { category = c }
+    }
+    LaunchedEffect(nearEnd, loading, hasMore, error) {
+        if (nearEnd && !loading && hasMore && error == null && items.isNotEmpty()) load(false)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 手机两列；平板、折叠屏和横屏按宽度多排几列，卡片不至于被拉得过大
+        val columns = (maxWidth / 180.dp).toInt().coerceIn(2, 6)
+        val fullSpan: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan =
+            { GridItemSpan(maxLineSpan) }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    resume = history.resumeCandidates(8)
+                    load(true)
+                    refreshing = false
                 }
-            }
-        }
-        if (resume.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm),
-                        verticalAlignment = Alignment.CenterVertically
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = NekoSpace.lg, end = NekoSpace.lg, bottom = NekoSpace.xl),
+                horizontalArrangement = Arrangement.spacedBy(NekoSpace.md),
+                verticalArrangement = Arrangement.spacedBy(NekoSpace.lg),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(span = fullSpan) {
+                    Box(Modifier.bleed(NekoSpace.lg)) {
+                        HomeHeader(account, onSearch = { onOpenSearch("") }, onLogin = onLogin)
+                    }
+                }
+                item(span = fullSpan) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm),
+                        contentPadding = PaddingValues(horizontal = NekoSpace.lg),
+                        modifier = Modifier.bleed(NekoSpace.lg)
                     ) {
-                        Text(
-                            tr("继续观看"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            tr("全部"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.clickable(onClick = onOpenProfile)
+                        items(VideoCategory.entries) { c ->
+                            VideoChip(tr(c.label), c == category) { category = c }
+                        }
+                    }
+                }
+                if (resume.isNotEmpty()) {
+                    item(span = fullSpan) {
+                        Column(Modifier.bleed(NekoSpace.lg)) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = NekoSpace.lg, end = NekoSpace.sm),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    tr("继续观看"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onOpenProfile) {
+                                    Text(tr("全部"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(NekoSpace.md),
+                                contentPadding = PaddingValues(horizontal = NekoSpace.lg)
+                            ) {
+                                items(resume, key = { it.bvid }) { entry ->
+                                    Column(
+                                        Modifier
+                                            .width(200.dp)
+                                            .clip(RoundedCornerShape(NekoRadius.card))
+                                            .clickable { onOpenVideo(entry.bvid, entry.positionMs) }
+                                    ) {
+                                        val item = VideoItem(
+                                            bvid = entry.bvid,
+                                            aid = entry.aid,
+                                            title = entry.title,
+                                            cover = entry.cover,
+                                            upName = entry.upName,
+                                            durationSec = entry.durationSec
+                                        )
+                                        VideoCover(item, Modifier.fillMaxWidth(), entry.progress)
+                                        Spacer(Modifier.height(NekoSpace.sm))
+                                        Text(
+                                            entry.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item(span = fullSpan) {
+                    SectionHeader(
+                        title = when (category) {
+                            VideoCategory.RECOMMEND -> tr("为你推荐")
+                            VideoCategory.FOLLOW -> tr("关注动态")
+                            VideoCategory.HOT -> tr("热门")
+                            else -> tr(category.label)
+                        }
+                    )
+                }
+
+                when {
+                    needsLogin -> item(span = fullSpan) {
+                        VideoEmptyState(
+                            icon = Icons.Outlined.Movie,
+                            title = tr("登录后查看关注动态"),
+                            message = tr("关注喜欢的 UP 主，新投稿会出现在这里"),
+                            action = tr("去登录"),
+                            onAction = onLogin
                         )
                     }
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(NekoSpace.md),
-                        contentPadding = PaddingValues(horizontal = NekoSpace.lg)
-                    ) {
-                        items(resume, key = { it.bvid }) { entry ->
-                            Column(
-                                Modifier.width(200.dp).clip(RoundedCornerShape(16.dp)).clickable {
-                                    onOpenVideo(entry.bvid, entry.positionMs)
-                                }
-                            ) {
-                                val item = VideoItem(
-                                    bvid = entry.bvid,
-                                    aid = entry.aid,
-                                    title = entry.title,
-                                    cover = entry.cover,
-                                    upName = entry.upName,
-                                    durationSec = entry.durationSec
+                    error != null && items.isEmpty() -> item(span = fullSpan) {
+                        VideoEmptyState(
+                            icon = Icons.Outlined.ErrorOutline,
+                            title = tr("加载失败"),
+                            message = error,
+                            action = tr("重试"),
+                            onAction = { scope.launch { load(true) } }
+                        )
+                    }
+                    // 首屏和切换分区时先铺占位卡片，内容到达后原位替换，页面不会跳
+                    items.isEmpty() && loading -> items(columns * 3) { VideoGridCardSkeleton() }
+                    items.isEmpty() -> item(span = fullSpan) {
+                        VideoEmptyState(
+                            icon = Icons.Outlined.Movie,
+                            title = if (category == VideoCategory.FOLLOW) tr("关注的 UP 主还没有新投稿") else tr("这里还没有内容"),
+                            message = if (category == VideoCategory.FOLLOW) tr("关注喜欢的 UP 主，新投稿会出现在这里") else null
+                        )
+                    }
+                }
+
+                items(items, key = { it.bvid }) { video ->
+                    VideoGridCard(item = video, onClick = { onOpenVideo(video.bvid, 0L) })
+                }
+
+                if (items.isNotEmpty()) {
+                    item(span = fullSpan) {
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                loading -> CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                VideoCover(item, Modifier.fillMaxWidth(), entry.progress)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    entry.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                error != null -> TextButton(onClick = { scope.launch { load(false) } }) {
+                                    Text(tr("加载失败，点击重试"))
+                                }
+                                !hasMore -> Text(
+                                    tr("— 已经到底啦 —"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -297,71 +426,15 @@ private fun VideoHomeContent(
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.padding(horizontal = NekoSpace.lg)) {
-                SectionHeader(
-                    title = when (category) {
-                        VideoCategory.RECOMMEND -> tr("为你推荐")
-                        VideoCategory.FOLLOW -> tr("关注动态")
-                        VideoCategory.HOT -> tr("热门")
-                        else -> tr(category.label)
-                    },
-                    action = if (loading) tr("加载中…") else null
-                )
-            }
-        }
-
-        if (error != null && items.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                VideoEmptyState(
-                    icon = Icons.Outlined.ErrorOutline,
-                    title = tr("加载失败"),
-                    message = error,
-                    action = tr("重试"),
-                    onAction = { scope.launch { load(true) } }
-                )
-            }
-        } else if (items.isEmpty() && !loading) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                VideoEmptyState(
-                    icon = Icons.Outlined.Movie,
-                    title = if (category == VideoCategory.FOLLOW) tr("登录后查看关注动态") else tr("这里还没有内容"),
-                    message = if (category == VideoCategory.FOLLOW) tr("关注喜欢的 UP 主，新投稿会出现在这里") else null,
-                    action = if (category == VideoCategory.FOLLOW) tr("去登录") else null,
-                    onAction = onLogin
-                )
-            }
-        }
-
-        itemsIndexed(items, key = { _, video -> video.bvid }) { index, video ->
-            VideoGridCard(
-                item = video,
-                onClick = { onOpenVideo(video.bvid, 0L) },
-                modifier = Modifier.padding(
-                    start = if (index % 2 == 0) NekoSpace.lg else 0.dp,
-                    end = if (index % 2 == 1) NekoSpace.lg else 0.dp
-                )
-            )
-        }
-
-        if (items.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(NekoSpace.lg), contentAlignment = Alignment.Center) {
-                    if (loading) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    } else if (error != null) {
-                        TextButton(onClick = { scope.launch { load(false) } }) { Text(tr("加载失败，点击重试")) }
-                    } else {
-                        TextButton(onClick = { scope.launch { load(false) } }) { Text(tr("加载更多")) }
-                    }
-                }
-            }
-        }
     }
+}
+
+/** 让整行内容越过网格的左右内边距、贴到屏幕两侧（标题栏和横向滚动条用）。 */
+private fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, constraints ->
+    val extra = horizontal.roundToPx()
+    val width = constraints.maxWidth + extra * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
 @Composable
@@ -370,8 +443,12 @@ private fun HomeHeader(account: BiliAccount, onSearch: () -> Unit, onLogin: () -
         IconButton(onClick = onSearch) {
             Icon(Icons.Filled.Search, tr("搜索"), tint = MaterialTheme.colorScheme.onSurface)
         }
-        Box(Modifier.padding(end = NekoSpace.sm).clickable(onClick = onLogin)) {
-            Avatar(account.face, 34.dp)
+        val accountLabel = if (account.isLogin) tr("B 站账号") else tr("登录")
+        IconButton(
+            onClick = onLogin,
+            modifier = Modifier.semantics { contentDescription = accountLabel }
+        ) {
+            Avatar(account.face, 32.dp)
         }
     }
 }

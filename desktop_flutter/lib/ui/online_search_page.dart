@@ -173,6 +173,10 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
     builder: (context, child) {
       final controller = widget.controller;
       final gutter = pageGutter(context);
+      final searchSources = [
+        for (final source in widget.subscriptions?.sources ?? <MusicPluginSource>[])
+          if (source.capabilities.contains('search')) source,
+      ];
       final shortcuts = [
         if (widget.onBrowse != null)
           (Icons.album_outlined, tr('歌手、专辑与歌单'), widget.onBrowse!),
@@ -278,9 +282,28 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
                                   },
                                 ),
                               ),
-                          for (final source
-                              in widget.subscriptions?.sources ?? [])
-                            if (source.capabilities.contains('search'))
+                          // 平台和插件音源分两组，否则「酷狗」和「酷狗音乐」并排分不清
+                          if (searchSources.isNotEmpty) ...[
+                            Container(
+                              width: 1,
+                              height: 20,
+                              margin: const EdgeInsets.only(
+                                left: NekoSpace.xs,
+                                right: NekoSpace.md,
+                              ),
+                              color: Theme.of(context).colorScheme.outlineVariant,
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(right: NekoSpace.sm),
+                              child: Text(
+                                tr('音源'),
+                                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                          for (final source in searchSources)
                               Padding(
                                 padding: const EdgeInsets.only(
                                   right: NekoSpace.sm,
@@ -418,10 +441,31 @@ class _Shortcuts extends StatelessWidget {
   final List<(IconData, String, VoidCallback)> items;
   final double gutter;
 
+  Widget _browseTile(
+    BuildContext context, {
+    required VoidCallback onTap,
+    required Widget child,
+  }) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    borderRadius: BorderRadius.circular(NekoRadius.card),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(NekoRadius.card),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: NekoSpace.lg,
+          vertical: NekoSpace.md,
+        ),
+        child: child,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
+    final label = text.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, NekoSpace.lg, gutter, NekoSpace.xl),
       child: Column(
@@ -430,41 +474,61 @@ class _Shortcuts extends StatelessWidget {
           if (items.isNotEmpty) ...[
             Text(tr('浏览'), style: text.titleLarge),
             const SizedBox(height: NekoSpace.md),
-            Wrap(
-              spacing: NekoSpace.md,
-              runSpacing: NekoSpace.md,
-              children: [
-                for (final (icon, label, onTap) in items)
-                  SizedBox(
-                    width: 200,
-                    height: 96,
-                    child: Material(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(NekoRadius.card),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(NekoRadius.card),
-                        onTap: onTap,
-                        child: Padding(
-                          padding: const EdgeInsets.all(NekoSpace.lg),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            // 窄窗口里改成整行宽的条目，不再是一列小卡片、右半边空着。
+            // 这里在 SliverFillRemaining 里，会被要求算固有高度，不能用 LayoutBuilder，
+            // 所以按窗口宽度判断（窄于 720 时没有侧栏，内容宽度约等于窗口宽度）。
+            if (MediaQuery.sizeOf(context).width < 600)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (icon, title, onTap) in items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: NekoSpace.sm),
+                      child: SizedBox(
+                        height: 60,
+                        child: _browseTile(
+                          context,
+                          onTap: onTap,
+                          child: Row(
                             children: [
                               Icon(icon, color: colors.onSurface),
-                              Text(
-                                label,
-                                style: text.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              const SizedBox(width: NekoSpace.md),
+                              Expanded(child: Text(title, style: label)),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: colors.onSurfaceVariant,
                               ),
                             ],
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: NekoSpace.md,
+                runSpacing: NekoSpace.md,
+                children: [
+                  for (final (icon, title, onTap) in items)
+                    SizedBox(
+                      width: 200,
+                      height: 96,
+                      child: _browseTile(
+                        context,
+                        onTap: onTap,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Icon(icon, color: colors.onSurface),
+                            Text(title, style: label),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
           ],
           const Spacer(),
           Center(

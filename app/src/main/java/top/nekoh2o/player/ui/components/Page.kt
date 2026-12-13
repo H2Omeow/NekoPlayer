@@ -82,6 +82,9 @@ fun DetailPage(
     }
 }
 
+/** 平板、横屏等宽屏上正文的最大宽度：再宽一行字就太长、列表左右离得太远。 */
+val ReadableContentWidth = 840.dp
+
 /** 页面内容的统一边距：左右 16，底部留出空间避免贴边。 */
 val PageContentPadding = PaddingValues(
     start = NekoSpace.lg,

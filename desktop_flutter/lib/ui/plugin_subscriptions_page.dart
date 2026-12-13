@@ -344,16 +344,28 @@ class _PluginSubscriptionsPageState extends State<PluginSubscriptionsPage> {
                         runSpacing: NekoSpace.sm,
                         children: [
                           for (final source in subscription.sources)
-                            ActionChip(
-                              avatar: source.scripted
-                                  ? const Icon(Icons.tune_rounded)
-                                  : null,
-                              tooltip: source.scripted ? tr('设置变量') : null,
-                              label: Text('${source.name} · ${source.version}'),
-                              onPressed: disabled || !source.scripted
-                                  ? null
-                                  : () => configure(source),
-                            ),
+                            if (source.scripted)
+                              ActionChip(
+                                avatar: const Icon(Icons.tune_rounded),
+                                tooltip: tr('设置变量'),
+                                label: Text(
+                                  '${source.name} · ${source.version}',
+                                ),
+                                onPressed: disabled
+                                    ? null
+                                    : () => configure(source),
+                              )
+                            else
+                              // 没有可设置的变量：只是一个说明标签。之前用不可点的
+                              // ActionChip，显示成禁用的灰色，看着像音源没启用
+                              Opacity(
+                                opacity: disabled ? 0.5 : 1,
+                                child: Chip(
+                                  label: Text(
+                                    '${source.name} · ${source.version}',
+                                  ),
+                                ),
+                              ),
                         ],
                       ),
                     ],

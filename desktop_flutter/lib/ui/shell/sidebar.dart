@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../player_controller.dart';
 import '../neko_theme.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/artwork.dart';
 import 'destinations.dart';
 
@@ -100,7 +101,7 @@ class Sidebar extends StatelessWidget {
                   ? MainAxisAlignment.center
                   : MainAxisAlignment.start,
               children: [
-                const _Logo(),
+                const AppIcon(),
                 if (!collapsed) ...[
                   const SizedBox(width: NekoSpace.md),
                   Text('NekoPlayer', style: text.titleMedium),
@@ -199,28 +200,6 @@ class Sidebar extends StatelessWidget {
       );
     },
   );
-}
-
-class _Logo extends StatelessWidget {
-  const _Logo();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = NekoPalette.of(context);
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        color: palette.accent,
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: const Icon(
-        Icons.graphic_eq_rounded,
-        color: Colors.white,
-        size: 20,
-      ),
-    );
-  }
 }
 
 class _SidebarItem extends StatelessWidget {

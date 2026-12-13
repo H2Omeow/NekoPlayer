@@ -6,6 +6,7 @@ import '../data/account_music_repository.dart';
 import '../domain/library.dart';
 import '../domain/online_music.dart';
 import '../player_controller.dart';
+import 'accounts_panel.dart';
 import 'library/library_actions.dart';
 import 'neko_theme.dart';
 import 'widgets/artwork.dart';
@@ -426,13 +427,38 @@ class _AccountMusicPageState extends State<AccountMusicPage> {
           InlineNotice(
             message,
             error: true,
-            action: TextButton(
-              onPressed: busy ? null : () => load(reset: page == 0),
-              child:       Text(tr('重试')),
-            ),
+            // 没登录时「重试」没有用，直接带去登录，回来后自动重新加载
+            action: _signedIn
+                ? TextButton(
+                    onPressed: busy ? null : () => load(reset: page == 0),
+                    child: Text(tr('重试')),
+                  )
+                : TextButton(
+                    onPressed: busy ? null : _openAccounts,
+                    child: Text(tr('去登录')),
+                  ),
           ),
       ],
     );
+  }
+
+  bool get _signedIn {
+    final accounts = widget.repository.catalog.accounts;
+    return provider == MusicProvider.netease
+        ? accounts.neteaseLoggedIn
+        : accounts.kugouLoggedIn();
+  }
+
+  Future<void> _openAccounts() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DetailPage(
+          title: tr('音乐平台账号'),
+          children: [AccountsPanel(catalog: widget.repository.catalog)],
+        ),
+      ),
+    );
+    if (mounted) await load(reset: true);
   }
 
   @override
@@ -444,6 +470,7 @@ class _AccountMusicPageState extends State<AccountMusicPage> {
           AccountCollection.following,
         ].contains(collection);
     final gutter = pageGutter(context);
+    final topLevel = !(ModalRoute.of(context)?.impliesAppBarDismissal ?? false);
     final actions = LibraryActions(
       player: widget.player,
       onDownload: widget.onDownload,
@@ -451,7 +478,15 @@ class _AccountMusicPageState extends State<AccountMusicPage> {
     );
     final tracks = songs.map(Track.fromOnline).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? tr('平台曲库'))),
+      appBar: AppBar(
+        title: Text(widget.title ?? tr('平台曲库')),
+        // 从侧栏直接进来（没有返回键）时，标题和其他页面的大标题同一字号、同一左边距
+        titleTextStyle: topLevel
+            ? Theme.of(context).textTheme.headlineMedium
+            : null,
+        titleSpacing: topLevel ? gutter : null,
+        toolbarHeight: topLevel ? 76 : null,
+      ),
       body: ListenableBuilder(
         listenable: Listenable.merge([widget.player, widget.player.engine]),
         builder: (context, _) => CustomScrollView(
@@ -523,6 +558,7 @@ class _AccountMusicPageState extends State<AccountMusicPage> {
                       context,
                       tracks[index],
                       index: index,
+                      albumColumn: true,
                       onTap: () => widget.player.play(tracks, index),
                     );
                   },

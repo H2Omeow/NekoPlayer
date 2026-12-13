@@ -35,7 +35,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -48,7 +51,9 @@ import top.nekoh2o.player.SocialDeepLinks
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.a11y.clickableRow
 import top.nekoh2o.player.ui.components.Artwork
+import top.nekoh2o.player.R
 import top.nekoh2o.player.ui.components.LocalSongShareHandler
+import top.nekoh2o.player.ui.components.ReadableContentWidth
 import top.nekoh2o.player.ui.screens.HomeScreen
 import top.nekoh2o.player.ui.screens.LibraryTab
 import top.nekoh2o.player.ui.screens.MineScreen
@@ -179,7 +184,7 @@ fun MainScaffold(
                     onOpenLibrary = { libraryTab = it; select(Tab.MINE) }
                 )
                 Tab.MUSIC -> MusicScreen(vm)
-                Tab.VIDEO -> VideoScreen()
+                Tab.VIDEO -> VideoScreen(onLogin = onStartSsoLogin)
                 Tab.SOCIAL -> SocialScreen(vm, onStartSsoLogin)
                 Tab.MINE -> MineScreen(
                     vm = vm,
@@ -229,54 +234,17 @@ fun MainLayout(
         },
         snackbarHost = { if (!immersive) SnackbarHost(snackbar) },
         bottomBar = {
-            if (!immersive) {
+            // 宽屏用侧边导航，迷你播放器放到内容区底部（见下面），底栏整个不出现，
+            // 底部内边距交给 Scaffold 按系统栏计算
+            if (!immersive && !useRail) {
                 Column {
                     miniPlayer()
-                    if (!useRail) {
-                        NavigationBar(
-                            containerColor = colors.surfaceContainerLow,
-                            tonalElevation = 0.dp
-                        ) {
-                            Tab.entries.forEach { t ->
-                                NavigationBarItem(
-                                    selected = tab == t,
-                                    onClick = { onSelect(t) },
-                                    icon = {
-                                        TabIcon(
-                                            tab = t,
-                                            selected = tab == t,
-                                            unread = if (t == Tab.SOCIAL) socialUnread else 0
-                                        )
-                                    },
-                                    label = { Text(t.label) },
-                                    colors = itemColors
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    ) { pad ->
-        if (immersive) {
-            Box(Modifier.fillMaxSize()) { content() }
-        } else {
-            Row(Modifier.padding(pad).consumeWindowInsets(pad)) {
-                if (useRail) {
-                    NavigationRail(
-                        Modifier.fillMaxHeight(),
+                    NavigationBar(
                         containerColor = colors.surfaceContainerLow,
-                        header = {
-                            Text(
-                                "Neko",
-                                Modifier.padding(vertical = NekoSpace.xl),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.primary
-                            )
-                        }
+                        tonalElevation = 0.dp
                     ) {
                         Tab.entries.forEach { t ->
-                            NavigationRailItem(
+                            NavigationBarItem(
                                 selected = tab == t,
                                 onClick = { onSelect(t) },
                                 icon = {
@@ -287,13 +255,68 @@ fun MainLayout(
                                     )
                                 },
                                 label = { Text(t.label) },
-                                colors = railColors,
-                                modifier = Modifier.padding(vertical = NekoSpace.sm)
+                                colors = itemColors
                             )
                         }
                     }
                 }
-                Box(Modifier.weight(1f)) { content() }
+            }
+        }
+    ) { pad ->
+        // content() 只能有这一个调用点。视频全屏会切到 immersive：以前这里分成
+        // 「沉浸 / 普通」两个分支各调一次 content()，切换时 Compose 会销毁旧分支里的整棵
+        // 页面树再新建一棵——视频页的路由栈、播放器和 fullscreen 状态全部丢失，
+        // 表现为「进全屏 → 横屏 → 立刻转回竖屏并退回视频首页」。
+        Row(
+            if (immersive) Modifier.fillMaxSize()
+            else Modifier.padding(pad).consumeWindowInsets(pad)
+        ) {
+            if (useRail && !immersive) {
+                NavigationRail(
+                    Modifier.fillMaxHeight(),
+                    containerColor = colors.surfaceContainerLow,
+                    header = {
+                        Image(
+                            painterResource(R.mipmap.ic_launcher),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .padding(vertical = NekoSpace.lg)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(NekoRadius.card))
+                        )
+                    }
+                ) {
+                    Tab.entries.forEach { t ->
+                        NavigationRailItem(
+                            selected = tab == t,
+                            onClick = { onSelect(t) },
+                            icon = {
+                                TabIcon(
+                                    tab = t,
+                                    selected = tab == t,
+                                    unread = if (t == Tab.SOCIAL) socialUnread else 0
+                                )
+                            },
+                            label = { Text(t.label) },
+                            colors = railColors,
+                            modifier = Modifier.padding(vertical = NekoSpace.sm)
+                        )
+                    }
+                }
+            }
+            // 宽屏（平板、手机横屏）：除视频外的页面限制在易读宽度内居中，列表不会横跨整块屏幕；
+            // 视频首页的网格会按宽度自己加列，保持全宽。迷你播放器放在内容区底部，和内容对齐，
+            // 不再横跨到导航栏下面。content() 仍然只有这一个调用点（见上面的注释）。
+            Column(Modifier.weight(1f)) {
+                val contentWidth = if (tab == Tab.VIDEO) Dp.Infinity else ReadableContentWidth
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) { content() }
+                }
+                if (useRail && !immersive) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.widthIn(max = ReadableContentWidth)) { miniPlayer() }
+                    }
+                }
             }
         }
     }

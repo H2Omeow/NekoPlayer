@@ -145,7 +145,9 @@ const _lightScheme = ColorScheme(
 
 String? _platformFont() {
   if (Platform.isWindows) return 'Microsoft YaHei UI';
-  return null;
+  // 不能留空：留空时引擎会把系统默认字体排在下面的回退列表前面，
+  // Linux 上同一句话里会混用两种字体（缺字的系统上还会出方块）。
+  return bundledCjkFamily;
 }
 
 // The bundled font comes first so Chinese text looks the same on every

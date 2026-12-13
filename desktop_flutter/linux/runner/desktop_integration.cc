@@ -884,6 +884,11 @@ static void channel_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     // adapters conservatively.
     fl_value_set_string_take(result, "gpu", fl_value_new_string(""));
     fl_value_set_string_take(result, "dedicatedVideoMemoryMb", fl_value_new_int(0));
+  } else if (method == "setFullscreen") {
+    FlValue* args = fl_method_call_get_args(call);
+    const bool enable = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(args);
+    if (enable) gtk_window_fullscreen(self->main_window);
+    else gtk_window_unfullscreen(self->main_window);
   } else if (method == "state") update(self, fl_method_call_get_args(call));
   else if (method == "notify") show_notification(self, fl_method_call_get_args(call));
   else if (method == "dispose") {

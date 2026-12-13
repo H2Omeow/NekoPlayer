@@ -1,7 +1,7 @@
 name: nekoplayer_desktop
 description: NekoPlayer Flutter desktop migration for Windows and Linux.
 publish_to: none
-version: 1.5.1+40
+version: 1.5.2+41
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -52,6 +52,7 @@ flutter:
       fonts:
         - asset: assets/fonts/NotoSansCJKsc-Regular.otf
   assets:
+    - assets/app_icon.png
     - assets/music_plugins/
     - assets/fonts/OFL.txt
     - assets/lyric_engine/

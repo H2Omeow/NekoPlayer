@@ -103,6 +103,36 @@ std::wstring Wide(const std::string& value) {
 struct DesktopIntegration::State {
   HWND main_window;
   HWND lyrics_window = nullptr;
+  // Video fullscreen: the usual borderless-window approach. The windowed style
+  // and placement are restored exactly when leaving fullscreen.
+  bool fullscreen = false;
+  LONG_PTR windowed_style = 0;
+  WINDOWPLACEMENT windowed_placement{};
+
+  void SetFullscreen(bool enable) {
+    if (enable == fullscreen || main_window == nullptr) return;
+    if (enable) {
+      MONITORINFO monitor{};
+      monitor.cbSize = sizeof(MONITORINFO);
+      windowed_placement.length = sizeof(WINDOWPLACEMENT);
+      if (!GetWindowPlacement(main_window, &windowed_placement) ||
+          !GetMonitorInfo(MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        return;
+      }
+      windowed_style = GetWindowLongPtr(main_window, GWL_STYLE);
+      SetWindowLongPtr(main_window, GWL_STYLE, windowed_style & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW));
+      const RECT& area = monitor.rcMonitor;
+      SetWindowPos(main_window, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
+                   SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+      fullscreen = true;
+    } else {
+      SetWindowLongPtr(main_window, GWL_STYLE, windowed_style);
+      SetWindowPlacement(main_window, &windowed_placement);
+      SetWindowPos(main_window, nullptr, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+      fullscreen = false;
+    }
+  }
   std::unique_ptr<flutter::MethodChannel<EncodableValue>> channel;
   SystemMediaTransportControls controls{nullptr};
   winrt::event_token button_token{};
@@ -658,6 +688,10 @@ DesktopIntegration::DesktopIntegration(flutter::BinaryMessenger* messenger, HWND
       } else if (call.method_name() == "notify") {
         const auto* values = call.arguments() == nullptr ? nullptr : std::get_if<EncodableMap>(call.arguments());
         if (values != nullptr) state_->Notify(Text(*values, "title"), Text(*values, "body"), Text(*values, "uri"));
+        result->Success();
+      } else if (call.method_name() == "setFullscreen") {
+        const auto* value = call.arguments() == nullptr ? nullptr : std::get_if<bool>(call.arguments());
+        state_->SetFullscreen(value != nullptr && *value);
         result->Success();
       } else if (call.method_name() == "dispose") { state_->Stop(); result->Success(); }
       else result->NotImplemented();

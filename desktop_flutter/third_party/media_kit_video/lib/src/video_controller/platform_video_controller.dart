@@ -121,6 +121,12 @@ class VideoControllerConfiguration {
   /// * [vo] != gpu : `false`
   final bool? androidAttachSurfaceAfterVideoParameters;
 
+  /// NekoPlayer (Windows): skip the zero-copy shared texture and transfer
+  /// pixels instead. Slower; only for drivers that show a black picture.
+  ///
+  /// Default: `false`
+  final bool forcePixelTransfer;
+
   /// {@macro video_controller_configuration}
   const VideoControllerConfiguration({
     this.vo,
@@ -130,6 +136,7 @@ class VideoControllerConfiguration {
     this.scale = 1.0,
     this.enableHardwareAcceleration = true,
     this.androidAttachSurfaceAfterVideoParameters,
+    this.forcePixelTransfer = false,
   });
 
   /// Returns a copy of this class with the given fields replaced by the new values.
@@ -141,6 +148,7 @@ class VideoControllerConfiguration {
     int? height,
     bool? enableHardwareAcceleration,
     bool? androidAttachSurfaceAfterVideoParameters,
+    bool? forcePixelTransfer,
   }) =>
       VideoControllerConfiguration(
         vo: vo ?? this.vo,
@@ -153,5 +161,6 @@ class VideoControllerConfiguration {
         androidAttachSurfaceAfterVideoParameters:
             androidAttachSurfaceAfterVideoParameters ??
                 this.androidAttachSurfaceAfterVideoParameters,
+        forcePixelTransfer: forcePixelTransfer ?? this.forcePixelTransfer,
       );
 }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.Image
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -93,7 +95,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import top.nekoh2o.player.data.cloud.CloudApi
+import top.nekoh2o.player.data.net.CookieStore
 import top.nekoh2o.player.data.social.SendMessageRequest
 import top.nekoh2o.player.data.social.SocialConversation
 import top.nekoh2o.player.data.social.SocialRepository
@@ -116,7 +121,7 @@ private enum class CloudTab(private val raw: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudFilesScreen(onBack: () -> Unit) {
+fun CloudFilesScreen(onLogin: (() -> Unit)? = null, onBack: () -> Unit) {
     val context = LocalContext.current
 
     val scope = rememberCoroutineScope()
@@ -172,7 +177,12 @@ fun CloudFilesScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    // 没登录时请求只会拿到 401；先给登录入口，在浏览器里登录完回到这里再加载
+    var signedIn by remember { mutableStateOf(CookieStore.appTokenValue().isNotBlank()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        signedIn = CookieStore.appTokenValue().isNotBlank()
+    }
+    LaunchedEffect(signedIn) { if (signedIn) reload() else loading = false }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -196,7 +206,7 @@ fun CloudFilesScreen(onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(tr("云存储"), onBack, actions = {
-            Box {
+            if (signedIn) Box {
                 IconButton(onClick = { showNotices = true }) {
                     Icon(Icons.Outlined.Notifications, contentDescription = tr("消息"))
                 }
@@ -208,7 +218,7 @@ fun CloudFilesScreen(onBack: () -> Unit) {
                     )
                 }
             }
-            IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
+            if (signedIn) IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
                 Icon(Icons.Outlined.CloudUpload, contentDescription = tr("上传"))
             }
         })
@@ -220,6 +230,7 @@ fun CloudFilesScreen(onBack: () -> Unit) {
         }
 
         when {
+            !signedIn -> LoginGate(onLogin, Modifier.fillMaxSize())
             needSkland -> SklandGate(onBind = { showSkland = true }, modifier = Modifier.fillMaxSize())
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -873,6 +884,29 @@ private fun orderStatusLabel(status: String): String = when (status) {
     "approved" -> tr("已开通")
     "rejected" -> tr("已驳回")
     else -> status
+}
+
+@Composable
+private fun LoginGate(onLogin: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(NekoSpace.xl)) {
+            Icon(Icons.Outlined.CloudOff, contentDescription = null, modifier = Modifier.size(40.dp))
+            Spacer(Modifier.height(NekoSpace.md))
+            Text(tr("登录后使用云存储"), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(NekoSpace.sm))
+            Text(
+                if (onLogin == null) tr("请先在「我的」页登录 NekoPlayer 账号。")
+                else tr("上传文件、生成分享链接，在设备之间取用。"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (onLogin != null) {
+                Spacer(Modifier.height(NekoSpace.lg))
+                Button(onClick = onLogin) { Text(tr("登录 NekoPlayer 账号")) }
+            }
+        }
+    }
 }
 
 @Composable

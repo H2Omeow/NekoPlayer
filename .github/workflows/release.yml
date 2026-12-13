@@ -22,6 +22,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Verify i18n catalog, generated tables and tr() coverage
+        run: python3 -m unittest discover -s tools/i18n -p 'test_*.py' -v
+
       - name: Verify native audio regression tests
         run: |
           for test in audio-engine-test audio-distortion-test; do

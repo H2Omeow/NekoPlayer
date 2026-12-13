@@ -31,6 +31,7 @@ import '../cloud_files_page.dart';
 import '../neko_theme.dart';
 import '../performance_settings_page.dart';
 import '../plugin_subscriptions_page.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/page_layout.dart';
 import '../widgets/settings_list.dart';
 
@@ -195,7 +196,13 @@ class SettingsPage extends StatelessWidget {
                 subtitle: tr('上传文件、分享链接、查看额度与赞赏'),
                 onTap: () => push(
                   context,
-                  CloudFilesPage(accounts: catalog.accounts),
+                  CloudFilesPage(
+                    accounts: catalog.accounts,
+                    onLogin: () => push(
+                      context,
+                      CloudSyncPage(controller: cloudSync, site: site),
+                    ),
+                  ),
                 ),
               ),
               SettingsTile(
@@ -449,6 +456,10 @@ class SettingsPage extends StatelessWidget {
                   context: context,
                   applicationName: 'NekoPlayer',
                   applicationVersion: appVersion,
+                  applicationIcon: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: AppIcon(size: 64, radius: 16),
+                  ),
                 ),
               ),
               SettingsTile(

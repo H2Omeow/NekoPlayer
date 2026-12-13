@@ -69,7 +69,8 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
   }
 
   void _onScroll() {
-    if (!hasMore || loading || loadingMore) return;
+    // 出错后不随滚动自动重试，由列表底部的「重试」触发
+    if (!hasMore || loading || loadingMore || error != null) return;
     if (scrollController.position.pixels >= scrollController.position.maxScrollExtent - 240) {
       unawaited(_search(reset: false));
     }
@@ -95,8 +96,10 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
       if (!mounted) return;
       setState(() {
         page = next;
+        final before = reset ? 0 : results.length;
         results = reset ? list : [...results, ...list.where((e) => !results.any((x) => x.bvid == e.bvid))];
-        hasMore = list.isNotEmpty;
+        // 没带来新结果也算到底，避免反复请求同一页
+        hasMore = list.isNotEmpty && results.length > before;
         loading = false;
         loadingMore = false;
       });
@@ -106,7 +109,6 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
         error = err.toString();
         loading = false;
         loadingMore = false;
-        hasMore = false;
       });
     }
   }
@@ -253,12 +255,30 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     return ListView.builder(
       controller: scrollController,
       padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.sm, NekoSpace.lg, NekoSpace.xl),
-      itemCount: results.length + (loadingMore ? 1 : 0),
+      itemCount: results.length + 1,
       itemBuilder: (context, index) {
         if (index >= results.length) {
-          return const Padding(
-            padding: EdgeInsets.all(NekoSpace.lg),
-            child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+          return Padding(
+            padding: const EdgeInsets.all(NekoSpace.lg),
+            child: Center(
+              child: loadingMore
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                  : error != null
+                      ? TextButton.icon(
+                          onPressed: () {
+                            setState(() => error = null);
+                            unawaited(_search(reset: false));
+                          },
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: Text(tr('加载失败，点击重试')),
+                        )
+                      : !hasMore
+                          ? Text(
+                              tr('— 已经到底啦 —'),
+                              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                            )
+                          : const SizedBox(height: 22),
+            ),
           );
         }
         final video = results[index];

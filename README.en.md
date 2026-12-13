@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.5.1** (Android `versionCode 40`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.5.1 release notes (Chinese)](docs/RELEASE_v1.5.1.md)
+The current release is **v1.5.2** (Android `versionCode 41`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.5.2 release notes (Chinese)](docs/RELEASE_v1.5.2.md)
 
 ## Download and install
 
@@ -14,15 +14,16 @@ The current release is **v1.5.1** (Android `versionCode 40`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.1/NekoPlayer-v1.5.1.apk) · [v1.5.1 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.1) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.2/NekoPlayer-v1.5.2.apk) · [v1.5.2 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.2) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new in v1.5.1
+## What's new in v1.5.2
 
-- Bilibili and music videos on Windows prefer D3D11VA hardware decoding. If shared textures fail, video output changes without disabling hardware decoding; software decoding is used only when hardware decoding is unavailable.
-- Fixed blank embedded dynamic lyrics on Windows. If the page cannot load, the app shows the reason and offers to open the lyrics in a browser.
-- The desktop app handles multiple NetEase artwork URL and image ID formats, restoring missing artwork for affected tracks and albums.
+- Fixed Bilibili like, coin, favorite and danmaku actions failing with "please sign in" while signed in (Android and desktop).
+- Fixed Android video fullscreen jumping back to the video home page after rotating to landscape.
+- Windows video uses zero-copy output again, no longer blocks the interface while waiting on the GPU, and caches background blur, reducing stutter and GPU load. New "Graphics renderer" and "Video compatibility mode" settings.
+- Refined the interface on both platforms, with layouts adapted for tablets and landscape.
 
-Android retains the [interface and feature updates from v1.5.0](docs/RELEASE_v1.5.0.md).
+See the [v1.5.2 release notes](docs/RELEASE_v1.5.2.md) (Chinese).
 
 ## Features
 

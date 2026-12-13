@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -12,6 +13,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import top.nekoh2o.player.i18n.NekoI18n.tr
 import java.util.concurrent.TimeUnit
 
 /**
@@ -282,6 +284,10 @@ class BiliClient(
         rememberKeys(data)
         if (data.isLogin) {
             BiliSession.updateProfile(data.mid, data.uname, normalizeUrl(data.face))
+        } else if (resp.code == -101 && BiliSession.isLogin()) {
+            // 服务端明确说未登录：本机保存的 Cookie 已失效。继续显示「已登录」只会让
+            // 点赞、投币、发弹幕全部以「请先登录」失败，所以这里如实退出。
+            BiliSession.logout()
         }
         return data
     }
@@ -297,8 +303,7 @@ class BiliClient(
         fontSize: Int = 25,
         color: Int = 0xFFFFFF
     ): Boolean {
-        val csrf = BiliSession.csrf()
-        if (csrf.isEmpty()) throw BiliHttpException(-101, "请先登录 B 站账号")
+        val csrf = requireCsrf()
         val body = FormBody.Builder()
             .add("type", "1")
             .add("oid", cid.toString())
@@ -310,26 +315,68 @@ class BiliClient(
             .add("color", color.toString())
             .add("csrf", csrf)
             .build()
-        val text = postForm("https://api.bilibili.com/x/v2/dm/post", body)
-        val resp = json.decodeFromString<BiliResp<Any>>(text)
-        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
+        checkWriteResult(postForm("https://api.bilibili.com/x/v2/dm/post", body))
         return true
     }
 
+    /** 当前账号是否已点赞/投币/收藏该视频；未登录时返回全空状态。 */
+    suspend fun relation(aid: Long): VideoRelation {
+        if (!BiliSession.isLogin()) return VideoRelation()
+        val text = getJson("https://api.bilibili.com/x/web-interface/archive/relation?aid=$aid")
+        val resp = json.decodeFromString<BiliResp<BiliRelationData>>(text)
+        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
+        val d = resp.data ?: return VideoRelation()
+        return VideoRelation(liked = d.like, coins = d.coin, favorited = d.favorite)
+    }
+
+    /** 点赞 / 取消点赞。「已经赞过」「本来就没赞」这类重复操作按成功处理。 */
     suspend fun like(aid: Long, liked: Boolean = true): Boolean =
-        action("https://api.bilibili.com/x/web-interface/archive/like", mapOf(
-            "aid" to aid.toString(), "like" to if (liked) "1" else "2"
-        ))
+        action(
+            "https://api.bilibili.com/x/web-interface/archive/like",
+            mapOf("aid" to aid.toString(), "like" to if (liked) "1" else "2"),
+            alsoOk = if (liked) setOf(65006) else setOf(65004)
+        )
 
     suspend fun coin(aid: Long, count: Int = 1): Boolean =
         action("https://api.bilibili.com/x/web-interface/coin/add", mapOf(
             "aid" to aid.toString(), "multiply" to count.toString(), "select_like" to "1"
         ))
 
-    suspend fun favorite(aid: Long): Boolean =
-        action("https://api.bilibili.com/x/v3/fav/resource/deal", mapOf(
-            "rid" to aid.toString(), "type" to "2", "add_media_ids" to "0"
+    /**
+     * 收藏 / 取消收藏。接口要的是真实的收藏夹 id：收藏时放进默认收藏夹，
+     * 取消时从所有包含该视频的收藏夹里移除。
+     */
+    suspend fun favorite(aid: Long, add: Boolean = true): Boolean {
+        val folders = favoriteFolders(aid)
+        val ids = if (add) {
+            listOfNotNull((folders.firstOrNull { it.isDefault } ?: folders.firstOrNull())?.id)
+        } else {
+            folders.filter { it.favState == 1 }.map { it.id }
+        }
+        if (ids.isEmpty()) {
+            if (!add) return true
+            throw BiliHttpException(-404, tr("没有可用的收藏夹，请先在 B 站创建一个"))
+        }
+        return action("https://api.bilibili.com/x/v3/fav/resource/deal", mapOf(
+            "rid" to aid.toString(),
+            "type" to "2",
+            (if (add) "add_media_ids" else "del_media_ids") to ids.joinToString(","),
+            "platform" to "web"
         ))
+    }
+
+    private suspend fun favoriteFolders(aid: Long): List<BiliFavFolder> {
+        val mid = BiliSession.account.value.mid.takeIf { it != 0L }
+            ?: BiliSession.cookieValue("DedeUserID").toLongOrNull()
+            ?: nav()?.mid?.takeIf { it != 0L }
+            ?: throw BiliHttpException(-101, "请先登录 B 站账号")
+        val text = getJson(
+            "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=$mid&type=2&rid=$aid"
+        )
+        val resp = json.decodeFromString<BiliResp<BiliFavFolderList>>(text)
+        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
+        return resp.data?.list.orEmpty()
+    }
 
     /** 是否已关注该 UP（0 未关注，2/6 已关注）。 */
     suspend fun isFollowing(mid: Long): Boolean {
@@ -349,17 +396,57 @@ class BiliClient(
             "re_src" to "11"
         ))
 
-    private suspend fun action(url: String, extra: Map<String, String>): Boolean {
-        val csrf = BiliSession.csrf()
-        if (csrf.isEmpty()) throw BiliHttpException(-101, "请先登录 B 站账号")
+    private suspend fun action(
+        url: String,
+        extra: Map<String, String>,
+        alsoOk: Set<Int> = emptySet()
+    ): Boolean {
+        val csrf = requireCsrf()
         val body = FormBody.Builder().apply {
             extra.forEach { (k, v) -> add(k, v) }
             add("csrf", csrf)
         }.build()
-        val text = postForm(url, body)
-        val resp = json.decodeFromString<BiliResp<Any>>(text)
-        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
+        checkWriteResult(postForm(url, body), alsoOk)
         return true
+    }
+
+    /** 写接口必带的 csrf（bili_jct）。只导入了 SESSDATA 的登录态能看不能互动，要单独说清楚。 */
+    private fun requireCsrf(): String {
+        val csrf = BiliSession.csrf()
+        if (csrf.isNotEmpty()) return csrf
+        if (BiliSession.isLogin()) throw BiliHttpException(CODE_NO_CSRF, "缺少 bili_jct")
+        throw BiliHttpException(-101, "请先登录 B 站账号")
+    }
+
+    /**
+     * 写接口只关心 `code`/`message`，`data` 的形状每个接口都不一样（有的没有，有的是对象）。
+     * 这里按 JSON 树读：曾经写成 `BiliResp<Any>`，而 `Any` 没有序列化器，
+     * 结果是服务端已经成功，客户端却每次都抛异常并提示「请先登录」。
+     */
+    private fun checkWriteResult(text: String, alsoOk: Set<Int> = emptySet()) {
+        val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+            ?: throw BiliHttpException(-1, tr("B 站返回了无法识别的内容"))
+        val code = obj["code"]?.jsonPrimitive?.intOrNull ?: -1
+        if (code == 0 || code in alsoOk) return
+        val message = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        throw BiliHttpException(code, message.ifBlank { tr("操作失败（{code}）", "code" to code) })
+    }
+
+    /** 写操作前确保有 buvid3；拿不到也不拦着，让服务端自己决定。 */
+    private suspend fun ensureDeviceCookie() {
+        if (BiliSession.cookieValue("buvid3").isNotEmpty()) return
+        if (BiliSession.deviceCookie().isNotEmpty()) return
+        runCatching {
+            val text = getJson("https://api.bilibili.com/x/frontend/finger/spi")
+            val data = json.parseToJsonElement(text).jsonObject["data"]?.jsonObject
+            val b3 = data?.get("b_3")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val b4 = data?.get("b_4")?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (b3.isNotEmpty()) {
+                BiliSession.saveDeviceCookie(
+                    if (b4.isNotEmpty()) "buvid3=$b3; buvid4=$b4" else "buvid3=$b3"
+                )
+            }
+        }.onFailure { Log.w(TAG, "获取设备标识失败", it) }
     }
 
     // ==================== HTTP 基础设施 ====================
@@ -425,7 +512,14 @@ class BiliClient(
     }
 
     private suspend fun postForm(url: String, body: FormBody): String = withContext(Dispatchers.IO) {
-        val request = requestBuilder(url).post(body).build()
+        ensureDeviceCookie()
+        val builder = requestBuilder(url)
+        val login = BiliSession.cookieHeader()
+        val device = BiliSession.deviceCookie()
+        if (device.isNotEmpty() && BiliSession.cookieValue("buvid3").isEmpty()) {
+            builder.header("Cookie", if (login.isEmpty()) device else "$login; $device")
+        }
+        val request = builder.post(body).build()
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw BiliHttpException(response.code, "HTTP ${response.code}")
@@ -448,6 +542,9 @@ class BiliClient(
 
     companion object {
         private const val TAG = "BiliClient"
+
+        /** 本地错误码：已登录但 Cookie 里没有 bili_jct，写接口无法调用。 */
+        const val CODE_NO_CSRF = -90001
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"

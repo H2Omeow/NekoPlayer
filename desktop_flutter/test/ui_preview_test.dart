@@ -7,11 +7,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/appearance_controller.dart';
+import 'package:nekoplayer_desktop/data/native_music_catalog.dart';
+import 'package:nekoplayer_desktop/data/plugin_subscriptions.dart';
+import 'package:nekoplayer_desktop/data/plugins/plugin_runtime.dart';
+import 'package:nekoplayer_desktop/domain/music_plugin.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 import 'package:nekoplayer_desktop/ui/neko_app.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -26,8 +32,37 @@ Future<void> _loadFont(String family, String path) async {
   await loader.load();
 }
 
+// 有的页面一直有动画（加载占位、转动的唱片），等不到静止：最多等 5 秒，之后截当前这一帧。
+Future<void> _settle(WidgetTester tester) async {
+  try {
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 5),
+    );
+  } on FlutterError {
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+}
+
+// 子页面不一定有标准返回按钮：找不到就直接弹出最内层能返回的导航。
+Future<void> _back(WidgetTester tester) async {
+  if (find.byType(BackButton).evaluate().isNotEmpty) {
+    await tester.pageBack();
+  } else {
+    final navigators = tester.stateList<NavigatorState>(find.byType(Navigator));
+    for (final navigator in navigators.toList().reversed) {
+      if (navigator.canPop()) {
+        navigator.pop();
+        break;
+      }
+    }
+  }
+  await _settle(tester);
+}
+
 Future<void> _capture(WidgetTester tester, String name) async {
-  await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  await _settle(tester);
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('preview-root')),
   );
@@ -40,10 +75,40 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
+/// 截图里不执行插件，只要内置订阅里的音源列表。
+class _IdleRuntime implements PluginScriptRuntime {
+  @override
+  Future<Map<String, dynamic>> inspect(
+    String script,
+    Uri url, {
+    String? format,
+  }) async => const {};
+  @override
+  Future<Object?> invoke(
+    MusicPluginSource source,
+    String method,
+    List<Object?> args,
+  ) async => null;
+}
+
 Future<PlayerController> _sampleController() async {
+  // 和正式版一样带上内置插件订阅，发现页的音源标签才和实际一致。
+  // 同步读文件：测试的假时钟里等不到真实的异步 IO。
+  final manifest = File(
+    'assets/music_plugins/animemusic.json',
+  ).readAsStringSync();
+  final subscriptions = PluginSubscriptions(
+    bundled: () async => manifest,
+    runtime: _IdleRuntime(),
+  );
+  await subscriptions.initialize();
   final controller = PlayerController(
     engine: FakeEngine(),
     store: MemoryStore(),
+    onlineSource: NativeMusicCatalog(
+      initializeSessions: false,
+      subscriptions: subscriptions,
+    ),
   );
   await controller.initialize();
   const songs = [
@@ -98,6 +163,8 @@ void main() {
   setUpAll(() async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
+    // 部分页面还在用旧版接口
+    SharedPreferences.setMockInitialValues({});
     Directory(_output!).createSync(recursive: true);
     await _loadFont('Neko CJK', 'assets/fonts/NotoSansCJKsc-Regular.otf');
     final artifacts = File(Platform.resolvedExecutable).parent.parent.parent;
@@ -128,12 +195,16 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final controller = await _sampleController();
+        // 外观、性能等设置页要从 AppearanceScope 取控制器，和 NekoApp 一样放在 builder 里
+        final appearance = AppearanceController()..readable = false;
         await tester.pumpWidget(
           RepaintBoundary(
             key: const ValueKey('preview-root'),
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: nekoTheme(brightness: brightness),
+              builder: (context, child) =>
+                  AppearanceScope(controller: appearance, child: child!),
               home: PlayerShell(controller: controller),
             ),
           ),
@@ -141,7 +212,12 @@ void main() {
         await _capture(tester, 'home-$suffix');
         for (final (label, name) in [
           ('发现', 'discover'),
+          ('视频', 'video'),
+          ('社区', 'social'),
           ('我喜欢', 'favorites'),
+          ('最近播放', 'recent'),
+          ('全部歌曲', 'songs'),
+          ('平台曲库', 'platform'),
           ('通勤路上', 'playlist'),
           ('音乐库', 'library'),
           ('设置', 'settings'),
@@ -157,15 +233,21 @@ void main() {
           ('桌面歌词与系统控制', 'desktop'),
           ('从旧版导入', 'legacy'),
           ('崩溃日志与诊断', 'diagnostics'),
+          ('云存储', 'cloud'),
+          ('音效', 'effects'),
+          ('性能与动态歌词', 'performance'),
+          ('音源与插件订阅', 'sources'),
+          ('主题与背景', 'appearance'),
+          ('下载管理', 'downloads'),
+          ('离线缓存', 'cache'),
         ]) {
           final target = find.text(label);
           if (target.evaluate().isEmpty) continue;
           await tester.ensureVisible(target.last);
-          await tester.pumpAndSettle();
+          await _settle(tester);
           await tester.tap(target.last);
           await _capture(tester, '$name-$suffix');
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await _back(tester);
         }
         await tester.pumpWidget(
           RepaintBoundary(

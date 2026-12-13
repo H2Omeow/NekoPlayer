@@ -11,6 +11,10 @@ import '../../video/video_settings.dart';
 /// 位置由外部传进来的播放进度驱动（不自己计时），所以暂停/拖动进度条时
 /// 弹幕会立刻跟着停在正确的位置。轨道在数据到达时一次性分配好，
 /// 每帧只做一次二分查找 + 绘制，几千条弹幕也不会掉帧。
+///
+/// 每条弹幕第一次出现时栅格化成一张小图（描边、阴影都在这一步完成），之后每帧
+/// 只是贴图。以前每帧都要重新排版文字、对每条弹幕单独 saveLayer 做透明度、再画
+/// 一遍高斯模糊阴影，弹幕一多 GPU 占用就会顶满，视频跟着卡。
 class DanmakuOverlay extends StatefulWidget {
   const DanmakuOverlay({
     super.key,
@@ -39,7 +43,14 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
   DanmakuSettings? _layoutSettings;
 
   @override
+  void dispose() {
+    _layout?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = widget.width ?? constraints.maxWidth;
@@ -47,10 +58,12 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
         if (_layoutSource != widget.items ||
             _layoutSettings != widget.settings ||
             _layout?.width != width ||
-            _layout?.height != height) {
+            _layout?.height != height ||
+            _layout?.pixelRatio != pixelRatio) {
           _layoutSource = widget.items;
           _layoutSettings = widget.settings;
-          _layout = _buildLayout(widget.items, widget.settings, width, height);
+          _layout?.dispose();
+          _layout = _buildLayout(widget.items, widget.settings, width, height, pixelRatio);
         }
         return IgnorePointer(
           child: ClipRect(
@@ -67,6 +80,16 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
       },
     );
   }
+}
+
+/// 一条弹幕栅格化后的图像。[inset] 是为描边和阴影留出的边距。
+class _Sprite {
+  _Sprite(this.image, this.width, this.height, this.inset);
+
+  final ui.Image image;
+  final double width;
+  final double height;
+  final double inset;
 }
 
 class _PlacedDanmaku {
@@ -88,9 +111,10 @@ class _PlacedDanmaku {
 enum _DanmakuKind { scroll, top, bottom }
 
 class _DanmakuLayout {
-  const _DanmakuLayout({
+  _DanmakuLayout({
     required this.width,
     required this.height,
+    required this.pixelRatio,
     required this.laneHeight,
     required this.lanes,
     required this.entries,
@@ -99,12 +123,23 @@ class _DanmakuLayout {
 
   final double width;
   final double height;
+  final double pixelRatio;
   final double laneHeight;
   final int lanes;
   final List<_PlacedDanmaku> entries;
 
   /// 按开始时间排序后的同一批数据，二分查找用。
   final List<_PlacedDanmaku> byStart;
+
+  /// 只保存当前在屏幕上的弹幕的图像；离开屏幕即释放。
+  final Map<_PlacedDanmaku, _Sprite> sprites = Map.identity();
+
+  void dispose() {
+    for (final sprite in sprites.values) {
+      sprite.image.dispose();
+    }
+    sprites.clear();
+  }
 }
 
 _DanmakuLayout _buildLayout(
@@ -112,6 +147,7 @@ _DanmakuLayout _buildLayout(
   DanmakuSettings settings,
   double width,
   double height,
+  double pixelRatio,
 ) {
   final laneHeight = 26.0 * settings.fontScale;
   final usable = height * settings.area.clamp(0.2, 1.0).toDouble();
@@ -119,10 +155,10 @@ _DanmakuLayout _buildLayout(
   final laneFreeAt = List<int>.filled(lanes, 0);
 
   final placed = <_PlacedDanmaku>[];
-  var emitted = 0;
+  // 同屏数量由轨道数限制（没有空闲轨道的弹幕会被跳过）。这里曾有一个按「整片」计数的
+  // 上限，弹幕多的视频放到几分钟后就再也没有弹幕了。
 
   for (final item in items) {
-    if (emitted >= settings.density * 4) break; // 总体上限，防止极端视频
     final isTop = item.mode == 5;
     final isBottom = item.mode == 4;
     if (!settings.enabled) break;
@@ -184,13 +220,13 @@ _DanmakuLayout _buildLayout(
         ),
       );
     }
-    emitted++;
   }
 
   placed.sort((a, b) => a.startMs.compareTo(b.startMs));
   return _DanmakuLayout(
     width: width,
     height: height,
+    pixelRatio: pixelRatio,
     laneHeight: laneHeight,
     lanes: lanes,
     entries: placed,
@@ -211,14 +247,34 @@ class _DanmakuPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!settings.enabled) return;
-    // 只画 4.2 秒窗口内的弹幕：往前找 start <= position 的最后一条，往前回溯。
+    final sprites = layout.sprites;
+    if (!settings.enabled) {
+      if (sprites.isNotEmpty) layout.dispose();
+      return;
+    }
+    final paint = Paint()
+      ..filterQuality = FilterQuality.low
+      ..color = Color.fromRGBO(255, 255, 255, settings.opacity.clamp(0.1, 1.0).toDouble());
+    final visible = <_PlacedDanmaku>{};
+    // 「同屏密度」是同一时刻最多显示多少条
+    final limit = math.max(1, settings.density);
+    // 只画窗口内的弹幕：往前找 start <= position 的最后一条，往前回溯。
     final startIndex = _lowerBound(layout.byStart, positionMs);
     for (var i = startIndex; i < layout.byStart.length; i++) {
       final entry = layout.byStart[i];
       if (entry.startMs > positionMs) break;
       if (entry.endMs <= positionMs) continue;
-      _paintEntry(canvas, size, entry);
+      if (visible.length >= limit) break;
+      visible.add(entry);
+      final sprite = sprites[entry] ??= _rasterize(entry);
+      _paintSprite(canvas, size, entry, sprite, paint);
+    }
+    if (sprites.length > visible.length) {
+      sprites.removeWhere((entry, sprite) {
+        if (visible.contains(entry)) return false;
+        sprite.image.dispose();
+        return true;
+      });
     }
   }
 
@@ -237,19 +293,20 @@ class _DanmakuPainter extends CustomPainter {
     return math.max(0, low - 400);
   }
 
-  void _paintEntry(Canvas canvas, Size size, _PlacedDanmaku entry) {
+  /// 文字、描边、阴影一次画进一张图，之后每帧直接贴图。透明度在贴图时统一应用，
+  /// 不再需要逐条 saveLayer。
+  _Sprite _rasterize(_PlacedDanmaku entry) {
     final text = entry.item.content;
     final fontSize =
         15.0 * settings.fontScale * (entry.item.fontSize / 25).clamp(0.7, 1.8).toDouble();
+    final weight = settings.bold ? FontWeight.w600 : FontWeight.w400;
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
           fontSize: fontSize,
-          fontWeight: settings.bold ? FontWeight.w600 : FontWeight.w400,
-          color: settings.keepColor
-              ? Color(0xFF000000 | entry.item.color)
-              : Colors.white,
+          fontWeight: weight,
+          color: settings.keepColor ? Color(0xFF000000 | entry.item.color) : Colors.white,
           shadows: settings.shadow
               ? const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))]
               : null,
@@ -258,26 +315,14 @@ class _DanmakuPainter extends CustomPainter {
       textDirection: ui.TextDirection.ltr,
       maxLines: 1,
     )..layout();
-
-    final progress =
-        ((positionMs - entry.startMs) / (entry.endMs - entry.startMs)).clamp(0.0, 1.0).toDouble();
-    final y = entry.lane * layout.laneHeight + 6;
-    double x;
-    switch (entry.kind) {
-      case _DanmakuKind.scroll:
-        x = size.width - progress * (size.width + painter.width);
-      case _DanmakuKind.top:
-      case _DanmakuKind.bottom:
-        x = (size.width - painter.width) / 2;
-    }
-
+    TextPainter? stroke;
     if (settings.strokeWidth > 0) {
-      final stroke = TextPainter(
+      stroke = TextPainter(
         text: TextSpan(
           text: text,
           style: TextStyle(
             fontSize: fontSize,
-            fontWeight: settings.bold ? FontWeight.w600 : FontWeight.w400,
+            fontWeight: weight,
             foreground: Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = settings.strokeWidth * 1.6
@@ -287,18 +332,46 @@ class _DanmakuPainter extends CustomPainter {
         textDirection: ui.TextDirection.ltr,
         maxLines: 1,
       )..layout();
-      stroke.paint(canvas, Offset(x, y));
     }
-    if (settings.opacity < 1) {
-      canvas.saveLayer(
-        Rect.fromLTWH(x, y, painter.width, painter.height),
-        Paint()..color = Colors.white.withValues(alpha: settings.opacity.clamp(0.1, 1.0).toDouble()),
-      );
-      painter.paint(canvas, Offset(x, y));
-      canvas.restore();
-    } else {
-      painter.paint(canvas, Offset(x, y));
+    final inset = (settings.strokeWidth * 1.6 + (settings.shadow ? 4 : 1)).ceilToDouble();
+    final width = painter.width + inset * 2;
+    final height = painter.height + inset * 2;
+    final ratio = layout.pixelRatio;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(ratio);
+    stroke?.paint(canvas, Offset(inset, inset));
+    painter.paint(canvas, Offset(inset, inset));
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(
+      math.max(1, (width * ratio).ceil()),
+      math.max(1, (height * ratio).ceil()),
+    );
+    picture.dispose();
+    painter.dispose();
+    stroke?.dispose();
+    return _Sprite(image, width, height, inset);
+  }
+
+  void _paintSprite(Canvas canvas, Size size, _PlacedDanmaku entry, _Sprite sprite, Paint paint) {
+    final textWidth = sprite.width - sprite.inset * 2;
+    final progress =
+        ((positionMs - entry.startMs) / (entry.endMs - entry.startMs)).clamp(0.0, 1.0).toDouble();
+    final y = entry.lane * layout.laneHeight + 6;
+    final double x;
+    switch (entry.kind) {
+      case _DanmakuKind.scroll:
+        x = size.width - progress * (size.width + textWidth);
+      case _DanmakuKind.top:
+      case _DanmakuKind.bottom:
+        x = (size.width - textWidth) / 2;
     }
+    final image = sprite.image;
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      Rect.fromLTWH(x - sprite.inset, y - sprite.inset, sprite.width, sprite.height),
+      paint,
+    );
   }
 
   @override

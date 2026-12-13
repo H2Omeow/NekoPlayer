@@ -11444,6 +11444,966 @@
       "en": " (sign-in required)",
       "ja": "（ログインが必要）",
       "zh-TW": "（需登入）"
+    },
+    "跳转到此句": {
+      "en": "Jump to this line",
+      "ja": "この行へ移動",
+      "zh-TW": "跳轉到此句"
+    },
+    "文件、分享与额度": {
+      "en": "Files, sharing and quota",
+      "ja": "ファイル・共有・容量",
+      "zh-TW": "檔案、分享與額度"
+    },
+    "没有找到相关 MV": {
+      "en": "No matching MVs found",
+      "ja": "該当する MV が見つかりません",
+      "zh-TW": "沒有找到相關 MV"
+    },
+    "换个关键词试试": {
+      "en": "Try a different keyword",
+      "ja": "別のキーワードで試してください",
+      "zh-TW": "換個關鍵字試試"
+    },
+    "输入歌名或歌手查找音乐视频": {
+      "en": "Enter a song or artist to find music videos",
+      "ja": "曲名またはアーティスト名でミュージックビデオを検索",
+      "zh-TW": "輸入歌名或歌手查找音樂影片"
+    },
+    "系统音效": {
+      "en": "System audio effects",
+      "ja": "システム音響エフェクト",
+      "zh-TW": "系統音效"
+    },
+    "语言、壁纸、模糊、遮罩与界面缩放": {
+      "en": "Language, wallpaper, blur, overlay and UI scale",
+      "ja": "言語・壁紙・ぼかし・オーバーレイ・UI の拡大率",
+      "zh-TW": "語言、桌布、模糊、遮罩與介面縮放"
+    },
+    "默认音质、淡入淡出、悬浮歌词": {
+      "en": "Default audio quality, fades, floating lyrics",
+      "ja": "既定の音質・フェード・フローティング歌詞",
+      "zh-TW": "預設音質、淡入淡出、懸浮歌詞"
+    },
+    "语言": {
+      "en": "Language",
+      "ja": "言語",
+      "zh-TW": "語言"
+    },
+    "未找到对应歌曲": {
+      "en": "Matching song not found",
+      "ja": "該当する曲が見つかりません",
+      "zh-TW": "未找到對應歌曲"
+    },
+    "可切换其他平台或稍后重试。": {
+      "en": "Switch to another platform or try again later.",
+      "ja": "別のプラットフォームに切り替えるか、しばらくしてから再試行してください。",
+      "zh-TW": "可切換其他平台或稍後重試。"
+    },
+    "来发表第一条评论吧": {
+      "en": "Be the first to comment",
+      "ja": "最初のコメントを投稿しましょう",
+      "zh-TW": "來發表第一則留言吧"
+    },
+    "点赞": {
+      "en": "Like",
+      "ja": "いいね",
+      "zh-TW": "按讚"
+    },
+    "上传失败": {
+      "en": "Upload failed",
+      "ja": "アップロードに失敗しました",
+      "zh-TW": "上傳失敗"
+    },
+    "暂时没有新消息": {
+      "en": "No new messages",
+      "ja": "新しいメッセージはありません",
+      "zh-TW": "暫時沒有新訊息"
+    },
+    "全部已读": {
+      "en": "Mark all as read",
+      "ja": "すべて既読にする",
+      "zh-TW": "全部已讀"
+    },
+    "删除后无法恢复，确定删除": {
+      "en": "This can't be undone. Delete ",
+      "ja": "削除すると元に戻せません。次を削除しますか：",
+      "zh-TW": "刪除後無法復原，確定刪除"
+    },
+    "文件信息不完整": {
+      "en": "File information is incomplete",
+      "ja": "ファイル情報が不完全です",
+      "zh-TW": "檔案資訊不完整"
+    },
+    "分享失败": {
+      "en": "Sharing failed",
+      "ja": "共有に失敗しました",
+      "zh-TW": "分享失敗"
+    },
+    "直链不需要登录即可下载，流量按分享者计算。": {
+      "en": "Direct links can be downloaded without signing in; traffic counts against the sharer.",
+      "ja": "直リンクはログインなしでダウンロードでき、通信量は共有者の分として計算されます。",
+      "zh-TW": "直連不需要登入即可下載，流量計入分享者。"
+    },
+    "完成": {
+      "en": "Done",
+      "ja": "完了",
+      "zh-TW": "完成"
+    },
+    "已发送给": {
+      "en": "Sent to ",
+      "ja": "送信しました：",
+      "zh-TW": "已傳送給"
+    },
+    "还没有可以发消息的好友，先去「社区」关注或搜索朋友。": {
+      "en": "No friends to message yet. Follow or search for friends in Community first.",
+      "ja": "メッセージを送れる友だちがまだいません。先に「コミュニティ」でフォローまたは検索してください。",
+      "zh-TW": "還沒有可以傳訊息的好友，先去「社群」追蹤或搜尋朋友。"
+    },
+    "视频上限": {
+      "en": "Max video size",
+      "ja": "動画の上限",
+      "zh-TW": "影片上限"
+    },
+    "图片上限": {
+      "en": "Max image size",
+      "ja": "画像の上限",
+      "zh-TW": "圖片上限"
+    },
+    "音乐上限": {
+      "en": "Max music size",
+      "ja": "音楽の上限",
+      "zh-TW": "音樂上限"
+    },
+    "自定义上限": {
+      "en": "Custom limit",
+      "ja": "カスタム上限",
+      "zh-TW": "自訂上限"
+    },
+    "额度规则": {
+      "en": "Quota rules",
+      "ja": "容量のルール",
+      "zh-TW": "額度規則"
+    },
+    "月": {
+      "en": "month",
+      "ja": "月",
+      "zh-TW": "月"
+    },
+    "创建订单失败": {
+      "en": "Failed to create order",
+      "ja": "注文の作成に失敗しました",
+      "zh-TW": "建立訂單失敗"
+    },
+    "个月": {
+      "en": "months",
+      "ja": "か月",
+      "zh-TW": "個月"
+    },
+    "未填写原因，可联系管理员": {
+      "en": "No reason given. You can contact an administrator.",
+      "ja": "理由が記載されていません。管理者にお問い合わせください。",
+      "zh-TW": "未填寫原因，可聯絡管理員"
+    },
+    "上传凭证": {
+      "en": "Upload proof",
+      "ja": "証拠をアップロード",
+      "zh-TW": "上傳憑證"
+    },
+    "扫码支付": {
+      "en": "Scan to pay",
+      "ja": "QR コードで支払う",
+      "zh-TW": "掃碼支付"
+    },
+    "微信": {
+      "en": "WeChat",
+      "ja": "WeChat",
+      "zh-TW": "微信"
+    },
+    "支付宝": {
+      "en": "Alipay",
+      "ja": "Alipay",
+      "zh-TW": "支付寶"
+    },
+    "微信或支付宝扫码支付，付款后点「去赞赏」下单并上传截图。": {
+      "en": "Scan with WeChat or Alipay to pay, then tap \"Support now\" to place the order and upload a screenshot.",
+      "ja": "WeChat または Alipay でスキャンして支払い、その後「支援する」から注文してスクリーンショットをアップロードしてください。",
+      "zh-TW": "使用微信或支付寶掃碼支付，付款後點「去贊助」下單並上傳截圖。"
+    },
+    "扫码支付 ¥": {
+      "en": "Scan to pay ¥",
+      "ja": "QR コードで支払う ¥",
+      "zh-TW": "掃碼支付 ¥"
+    },
+    "微信或支付宝扫码支付，付款后点下面的按钮上传支付截图，核对通过会自动开通。": {
+      "en": "Scan with WeChat or Alipay to pay, then tap the button below to upload a payment screenshot. It is activated automatically once verified.",
+      "ja": "WeChat または Alipay でスキャンして支払い、下のボタンから支払いのスクリーンショットをアップロードしてください。確認が済むと自動で有効になります。",
+      "zh-TW": "使用微信或支付寶掃碼支付，付款後點下方按鈕上傳付款截圖，核對通過後會自動開通。"
+    },
+    "我已完成支付，上传凭证": {
+      "en": "I've paid, upload proof",
+      "ja": "支払い済み、証拠をアップロード",
+      "zh-TW": "我已完成付款，上傳憑證"
+    },
+    "稍后再说": {
+      "en": "Later",
+      "ja": "後で",
+      "zh-TW": "稍後再說"
+    },
+    "订单号 ": {
+      "en": "Order no. ",
+      "ja": "注文番号 ",
+      "zh-TW": "訂單號 "
+    },
+    "请输入 11 位手机号": {
+      "en": "Enter an 11-digit phone number",
+      "ja": "11 桁の携帯電話番号を入力してください",
+      "zh-TW": "請輸入 11 位手機號碼"
+    },
+    "请先在账户中心登录": {
+      "en": "Please sign in at the account center first",
+      "ja": "先にアカウントセンターでログインしてください",
+      "zh-TW": "請先在帳號中心登入"
+    },
+    "验证码会发送到该手机号，只用于换取凭证。": {
+      "en": "The code is sent to this phone number and is only used to obtain credentials.",
+      "ja": "認証コードはこの電話番号に送信され、認証情報の取得にのみ使われます。",
+      "zh-TW": "驗證碼會傳送到該手機號碼，只用於換取憑證。"
+    },
+    "密码只在内存中使用一次，服务器不会保存。": {
+      "en": "Your password is used once in memory and is never stored on the server.",
+      "ja": "パスワードはメモリ上で一度だけ使われ、サーバーには保存されません。",
+      "zh-TW": "密碼只在記憶體中使用一次，伺服器不會儲存。"
+    },
+    "请输入验证码": {
+      "en": "Enter the verification code",
+      "ja": "認証コードを入力してください",
+      "zh-TW": "請輸入驗證碼"
+    },
+    "绑定失败": {
+      "en": "Binding failed",
+      "ja": "連携に失敗しました",
+      "zh-TW": "綁定失敗"
+    },
+    "网页登录": {
+      "en": "Web sign-in",
+      "ja": "Web でログイン",
+      "zh-TW": "網頁登入"
+    },
+    "天": {
+      "en": "day(s)",
+      "ja": "日",
+      "zh-TW": "天"
+    },
+    "在下方登录森空岛（含人机验证）": {
+      "en": "Sign in to Skland below (includes a CAPTCHA)",
+      "ja": "下で森空島にログインしてください（人間認証あり）",
+      "zh-TW": "在下方登入森空島（含人機驗證）"
+    },
+    "网页登录森空岛": {
+      "en": "Sign in to Skland on the web",
+      "ja": "Web で森空島にログイン",
+      "zh-TW": "網頁登入森空島"
+    },
+    "正在校验登录状态…": {
+      "en": "Checking sign-in status…",
+      "ja": "ログイン状態を確認中…",
+      "zh-TW": "正在驗證登入狀態…"
+    },
+    "%.1f亿": {
+      "en": "%.1f×100M",
+      "ja": "%.1f億",
+      "zh-TW": "%.1f億"
+    },
+    "%.1f万": {
+      "en": "%.1f×10K",
+      "ja": "%.1f万",
+      "zh-TW": "%.1f萬"
+    },
+    "{count} 播放": {
+      "en": "{count} views",
+      "ja": "{count} 回再生",
+      "zh-TW": "{count} 播放"
+    },
+    "弹幕 {count}": {
+      "en": "Danmaku {count}",
+      "ja": "弾幕 {count}",
+      "zh-TW": "彈幕 {count}"
+    },
+    "无法获取播放地址：{reason}": {
+      "en": "Couldn't get the playback URL: {reason}",
+      "ja": "再生 URL を取得できません：{reason}",
+      "zh-TW": "無法取得播放位址：{reason}"
+    },
+    "视频加载失败": {
+      "en": "Failed to load video",
+      "ja": "動画の読み込みに失敗しました",
+      "zh-TW": "影片載入失敗"
+    },
+    "切换清晰度失败": {
+      "en": "Failed to switch quality",
+      "ja": "画質の切り替えに失敗しました",
+      "zh-TW": "切換畫質失敗"
+    },
+    "投币": {
+      "en": "Coin",
+      "ja": "投げ銭",
+      "zh-TW": "投幣"
+    },
+    "还没有评论，或评论加载失败": {
+      "en": "No comments yet, or comments failed to load",
+      "ja": "コメントがないか、読み込みに失敗しました",
+      "zh-TW": "還沒有留言，或留言載入失敗"
+    },
+    "{action}成功": {
+      "en": "{action}: done",
+      "ja": "{action}に成功しました",
+      "zh-TW": "{action}成功"
+    },
+    "{action}失败，请先登录 B 站账号": {
+      "en": "{action} failed. Please sign in to Bilibili first.",
+      "ja": "{action}に失敗しました。先にBilibiliへログインしてください。",
+      "zh-TW": "{action}失敗，請先登入 B 站帳號"
+    },
+    "{count} 弹幕": {
+      "en": "{count} danmaku",
+      "ja": "{count} 弾幕",
+      "zh-TW": "{count} 彈幕"
+    },
+    "登录后即可点赞、投币、收藏与发送弹幕": {
+      "en": "Sign in to like, give coins, favorite and send comments",
+      "ja": "ログインすると、いいね・投げ銭・お気に入り・コメント送信ができます",
+      "zh-TW": "登入後即可按讚、投幣、收藏與發送彈幕"
+    },
+    "UP 主 · 关注收取更新": {
+      "en": "Creator · follow for updates",
+      "ja": "UP主・フォローで更新通知",
+      "zh-TW": "UP 主 · 追蹤取得更新"
+    },
+    "关注失败": {
+      "en": "Failed to follow",
+      "ja": "フォローに失敗しました",
+      "zh-TW": "追蹤失敗"
+    },
+    "评论 {count}": {
+      "en": "Comments {count}",
+      "ja": "コメント {count}",
+      "zh-TW": "留言 {count}"
+    },
+    "暂无简介": {
+      "en": "No description",
+      "ja": "概要はありません",
+      "zh-TW": "暫無簡介"
+    },
+    "展开全部简介": {
+      "en": "Show full description",
+      "ja": "概要をすべて表示",
+      "zh-TW": "展開完整簡介"
+    },
+    "分区：{name}": {
+      "en": "Category: {name}",
+      "ja": "カテゴリ：{name}",
+      "zh-TW": "分區：{name}"
+    },
+    " · 转载": {
+      "en": " · Repost",
+      "ja": " · 転載",
+      "zh-TW": " · 轉載"
+    },
+    "{count} 赞": {
+      "en": "{count} likes",
+      "ja": "{count} いいね",
+      "zh-TW": "{count} 讚"
+    },
+    "发个友善的弹幕见证当下": {
+      "en": "Send a friendly comment to mark the moment",
+      "ja": "この瞬間に優しいコメントを",
+      "zh-TW": "發個友善的彈幕見證當下"
+    },
+    "热门": {
+      "en": "Popular",
+      "ja": "人気",
+      "zh-TW": "熱門"
+    },
+    "登录后查看关注动态": {
+      "en": "Sign in to see updates from creators you follow",
+      "ja": "ログインするとフォロー中の新着を表示できます",
+      "zh-TW": "登入後查看關注動態"
+    },
+    "这里还没有内容": {
+      "en": "Nothing here yet",
+      "ja": "まだ何もありません",
+      "zh-TW": "這裡還沒有內容"
+    },
+    "关注喜欢的 UP 主，新投稿会出现在这里": {
+      "en": "Follow creators you like and their new uploads will show up here",
+      "ja": "好きな UP 主をフォローすると、新しい投稿がここに表示されます",
+      "zh-TW": "追蹤喜歡的 UP 主，新投稿會出現在這裡"
+    },
+    "去登录": {
+      "en": "Sign in",
+      "ja": "ログインする",
+      "zh-TW": "去登入"
+    },
+    "加载失败，点击重试": {
+      "en": "Failed to load. Tap to retry",
+      "ja": "読み込みに失敗しました。タップして再試行",
+      "zh-TW": "載入失敗，點擊重試"
+    },
+    "请先填入 Cookie": {
+      "en": "Please enter a Cookie first",
+      "ja": "先に Cookie を入力してください",
+      "zh-TW": "請先填入 Cookie"
+    },
+    "Cookie 无效或已过期，请重新获取": {
+      "en": "Cookie is invalid or expired. Please get a new one.",
+      "ja": "Cookie が無効か期限切れです。取得し直してください",
+      "zh-TW": "Cookie 無效或已過期，請重新取得"
+    },
+    "遇到问题？": {
+      "en": "Having trouble?",
+      "ja": "お困りですか？",
+      "zh-TW": "遇到問題？"
+    },
+    "登录后可解锁 1080P / 4K 画质、发送弹幕，\n并与 B 站同步收藏、关注与历史记录": {
+      "en": "Sign in to unlock 1080P / 4K, send comments,\nand sync favorites, follows and history with Bilibili",
+      "ja": "ログインすると 1080P / 4K 画質やコメント送信が使え、\nBilibili とお気に入り・フォロー・履歴を同期できます",
+      "zh-TW": "登入後可解鎖 1080P / 4K 畫質、發送彈幕，\n並與 B 站同步收藏、追蹤與歷史紀錄"
+    },
+    "登录即表示同意《用户协议》与《隐私政策》，Cookie 仅保存在本机": {
+      "en": "By signing in you agree to the User Agreement and Privacy Policy. The Cookie is stored only on this device.",
+      "ja": "ログインすると「利用規約」と「プライバシーポリシー」に同意したものとみなされます。Cookie はこの端末にのみ保存されます",
+      "zh-TW": "登入即表示同意《使用者協議》與《隱私權政策》，Cookie 僅儲存在本機"
+    },
+    "正在生成二维码…": {
+      "en": "Generating QR code…",
+      "ja": "QR コードを生成中…",
+      "zh-TW": "正在產生 QR 碼…"
+    },
+    "打开哔哩哔哩 App 扫一扫": {
+      "en": "Scan with the Bilibili app",
+      "ja": "Bilibili アプリでスキャン",
+      "zh-TW": "打開嗶哩嗶哩 App 掃一掃"
+    },
+    "二维码生成失败，点击重试": {
+      "en": "Failed to generate QR code. Tap to retry",
+      "ja": "QR コードの生成に失敗しました。タップして再試行",
+      "zh-TW": "QR 碼產生失敗，點擊重試"
+    },
+    "二维码已失效，点击刷新": {
+      "en": "QR code expired. Tap to refresh",
+      "ja": "QR コードの有効期限が切れました。タップして更新",
+      "zh-TW": "QR 碼已失效，點擊重新整理"
+    },
+    "登录二维码": {
+      "en": "Sign-in QR code",
+      "ja": "ログイン用 QR コード",
+      "zh-TW": "登入 QR 碼"
+    },
+    "二维码已失效\n点击刷新": {
+      "en": "QR code expired\nTap to refresh",
+      "ja": "QR コード期限切れ\nタップして更新",
+      "zh-TW": "QR 碼已失效\n點擊重新整理"
+    },
+    "生成中…": {
+      "en": "Generating…",
+      "ja": "生成中…",
+      "zh-TW": "產生中…"
+    },
+    "二维码 {seconds} 秒后失效 · 点击刷新": {
+      "en": "QR code expires in {seconds}s · Tap to refresh",
+      "ja": "QR コードはあと {seconds} 秒で無効 · タップして更新",
+      "zh-TW": "QR 碼 {seconds} 秒後失效 · 點擊重新整理"
+    },
+    "网络异常，请检查代理或稍后重试": {
+      "en": "Network error. Check your proxy or try again later",
+      "ja": "ネットワークエラーです。プロキシを確認するか、しばらくしてから再試行してください",
+      "zh-TW": "網路異常，請檢查代理或稍後重試"
+    },
+    "1080P / 4K 原画，登录后自动取最高可用清晰度": {
+      "en": "1080P / 4K original quality; the highest available quality is picked automatically after sign-in",
+      "ja": "1080P / 4K の元画質。ログイン後は利用可能な最高画質を自動選択",
+      "zh-TW": "1080P / 4K 原畫，登入後自動取得最高可用畫質"
+    },
+    "发送与屏蔽弹幕，同步自己的弹幕偏好": {
+      "en": "Send and filter comments, and sync your comment preferences",
+      "ja": "コメントの送信とブロック、コメント設定の同期",
+      "zh-TW": "發送與封鎖彈幕，同步自己的彈幕偏好"
+    },
+    "Cookie 仅保存在本机，可随时退出并清除": {
+      "en": "The Cookie is stored only on this device; sign out any time to clear it",
+      "ja": "Cookie はこの端末にのみ保存され、いつでもログアウトして消去できます",
+      "zh-TW": "Cookie 僅儲存在本機，可隨時登出並清除"
+    },
+    "正在打开 B 站登录页…": {
+      "en": "Opening the Bilibili sign-in page…",
+      "ja": "Bilibili のログインページを開いています…",
+      "zh-TW": "正在開啟 B 站登入頁…"
+    },
+    "登录成功，正在同步账号信息…": {
+      "en": "Signed in. Syncing account info…",
+      "ja": "ログインしました。アカウント情報を同期中…",
+      "zh-TW": "登入成功，正在同步帳號資訊…"
+    },
+    "登录页被拦截，请改用扫码或 Cookie 导入": {
+      "en": "The sign-in page was blocked. Use QR code or Cookie import instead",
+      "ja": "ログインページがブロックされました。QR コードか Cookie のインポートをご利用ください",
+      "zh-TW": "登入頁被攔截，請改用掃碼或 Cookie 匯入"
+    },
+    "在下方网页里用账号密码 / 短信验证码登录，完成后会自动跳回；": {
+      "en": "Sign in below with your password or an SMS code; you'll be returned automatically when done. ",
+      "ja": "下の Web ページでパスワードまたは SMS 認証コードでログインすると、自動で戻ります。",
+      "zh-TW": "在下方網頁中以帳號密碼 / 簡訊驗證碼登入，完成後會自動跳回；"
+    },
+    "若页面空白，请改用扫码登录": {
+      "en": "If the page is blank, sign in with a QR code instead",
+      "ja": "ページが空白の場合は QR コードでログインしてください",
+      "zh-TW": "若頁面空白，請改用掃碼登入"
+    },
+    "SESSDATA 与 bili_jct 是登录态里最关键的两个值；": {
+      "en": "SESSDATA and bili_jct are the two most important sign-in values. ",
+      "ja": "SESSDATA と bili_jct はログイン状態で最も重要な 2 つの値です。",
+      "zh-TW": "SESSDATA 與 bili_jct 是登入狀態中最關鍵的兩個值；"
+    },
+    "完整 Cookie 里还有 DedeUserID 等字段，粘贴整串更省事。": {
+      "en": "The full Cookie also has fields like DedeUserID, so pasting the whole string is easier.",
+      "ja": "完全な Cookie には DedeUserID などのフィールドもあるため、全体を貼り付けるほうが簡単です。",
+      "zh-TW": "完整 Cookie 中還有 DedeUserID 等欄位，貼上整串更省事。"
+    },
+    "从浏览器 Cookie 里复制 SESSDATA 的值": {
+      "en": "Copy the SESSDATA value from your browser's cookies",
+      "ja": "ブラウザの Cookie から SESSDATA の値をコピー",
+      "zh-TW": "從瀏覽器 Cookie 中複製 SESSDATA 的值"
+    },
+    "用于发送弹幕，可留空": {
+      "en": "Used to send comments; optional",
+      "ja": "コメント送信に使用（空欄可）",
+      "zh-TW": "用於發送彈幕，可留空"
+    },
+    "可留空": {
+      "en": "Optional",
+      "ja": "空欄可",
+      "zh-TW": "可留空"
+    },
+    "改为分字段填写": {
+      "en": "Enter fields separately",
+      "ja": "フィールドごとに入力",
+      "zh-TW": "改為分欄位填寫"
+    },
+    "粘贴整串 Cookie": {
+      "en": "Paste the full Cookie",
+      "ja": "Cookie 全体を貼り付け",
+      "zh-TW": "貼上整串 Cookie"
+    },
+    "获取方法：桌面浏览器打开 bilibili.com 并登录 → F12 → Application → Cookies → ": {
+      "en": "How to get it: open bilibili.com in a desktop browser and sign in → F12 → Application → Cookies → ",
+      "ja": "取得方法：PC のブラウザで bilibili.com を開いてログイン → F12 → Application → Cookies → ",
+      "zh-TW": "取得方法：以桌面瀏覽器開啟 bilibili.com 並登入 → F12 → Application → Cookies → "
+    },
+    "复制 sessdata.bilibili.com 下的 SESSDATA 与 bili_jct。": {
+      "en": "copy SESSDATA and bili_jct under sessdata.bilibili.com.",
+      "ja": "sessdata.bilibili.com の SESSDATA と bili_jct をコピーします。",
+      "zh-TW": "複製 sessdata.bilibili.com 下的 SESSDATA 與 bili_jct。"
+    },
+    "播放失败": {
+      "en": "Playback failed",
+      "ja": "再生に失敗しました",
+      "zh-TW": "播放失敗"
+    },
+    "◀◀ 后退 {seconds} 秒": {
+      "en": "◀◀ Back {seconds}s",
+      "ja": "◀◀ {seconds} 秒戻る",
+      "zh-TW": "◀◀ 後退 {seconds} 秒"
+    },
+    "快进 {seconds} 秒 ▶▶": {
+      "en": "Forward {seconds}s ▶▶",
+      "ja": "{seconds} 秒進む ▶▶",
+      "zh-TW": "快轉 {seconds} 秒 ▶▶"
+    },
+    "{speed}× 倍速播放中": {
+      "en": "Playing at {speed}×",
+      "ja": "{speed}× 倍速で再生中",
+      "zh-TW": "{speed}× 倍速播放中"
+    },
+    "亮度 {percent}%": {
+      "en": "Brightness {percent}%",
+      "ja": "明るさ {percent}%",
+      "zh-TW": "亮度 {percent}%"
+    },
+    "点击重试": {
+      "en": "Tap to retry",
+      "ja": "タップして再試行",
+      "zh-TW": "點擊重試"
+    },
+    "已播放完毕": {
+      "en": "Finished",
+      "ja": "再生が終了しました",
+      "zh-TW": "已播放完畢"
+    },
+    "重新播放": {
+      "en": "Replay",
+      "ja": "もう一度再生",
+      "zh-TW": "重新播放"
+    },
+    "上传文件、分享链接、查看额度": {
+      "en": "Upload files, share links, check quota",
+      "ja": "ファイルのアップロード・共有リンク・容量確認",
+      "zh-TW": "上傳檔案、分享連結、查看額度"
+    },
+    "字号、速度、透明度、屏蔽词": {
+      "en": "Font size, speed, opacity, blocked words",
+      "ja": "文字サイズ・速度・不透明度・ブロックワード",
+      "zh-TW": "字型大小、速度、透明度、封鎖詞"
+    },
+    "默认清晰度、倍速、手势": {
+      "en": "Default quality, speed, gestures",
+      "ja": "既定の画質・速度・ジェスチャー",
+      "zh-TW": "預設畫質、倍速、手勢"
+    },
+    "退出 B 站账号": {
+      "en": "Sign out of Bilibili",
+      "ja": "Bilibili からログアウト",
+      "zh-TW": "登出 B 站帳號"
+    },
+    "清空观看历史": {
+      "en": "Clear watch history",
+      "ja": "視聴履歴を消去",
+      "zh-TW": "清除觀看歷史"
+    },
+    "清空后无法恢复，确定要继续吗？": {
+      "en": "This can't be undone. Continue?",
+      "ja": "消去すると元に戻せません。続行しますか？",
+      "zh-TW": "清除後無法復原，確定要繼續嗎？"
+    },
+    "退出后将无法观看 1080P、发送弹幕或同步收藏，确定退出吗？": {
+      "en": "After signing out you won't be able to watch 1080P, send comments or sync favorites. Sign out?",
+      "ja": "ログアウトすると 1080P の視聴、コメント送信、お気に入りの同期ができなくなります。ログアウトしますか？",
+      "zh-TW": "登出後將無法觀看 1080P、發送彈幕或同步收藏，確定登出嗎？"
+    },
+    "B 站用户": {
+      "en": "Bilibili user",
+      "ja": "Bilibili ユーザー",
+      "zh-TW": "B 站使用者"
+    },
+    "登录后可看 1080P、发弹幕、同步收藏": {
+      "en": "Sign in for 1080P, comments and synced favorites",
+      "ja": "ログインすると 1080P 視聴・コメント送信・お気に入り同期が使えます",
+      "zh-TW": "登入後可看 1080P、發彈幕、同步收藏"
+    },
+    "B 站热搜": {
+      "en": "Bilibili trending",
+      "ja": "Bilibili 急上昇ワード",
+      "zh-TW": "B 站熱搜"
+    },
+    "搜点什么": {
+      "en": "Search for something",
+      "ja": "何か検索してみましょう",
+      "zh-TW": "搜點什麼"
+    },
+    "支持关键词、UP 主名，也可以直接粘贴 BV 号": {
+      "en": "Search by keyword or creator name, or paste a BV id",
+      "ja": "キーワードや UP 主名で検索、または BV 番号を直接貼り付け",
+      "zh-TW": "支援關鍵字、UP 主名稱，也可以直接貼上 BV 號"
+    },
+    "加载失败，点击重试：{reason}": {
+      "en": "Failed to load. Tap to retry: {reason}",
+      "ja": "読み込みに失敗しました。タップして再試行：{reason}",
+      "zh-TW": "載入失敗，點擊重試：{reason}"
+    },
+    "— 已经到底啦 —": {
+      "en": "— You've reached the end —",
+      "ja": "— これ以上はありません —",
+      "zh-TW": "— 已經到底啦 —"
+    },
+    "小": {
+      "en": "Small",
+      "ja": "小",
+      "zh-TW": "小"
+    },
+    "大": {
+      "en": "Large",
+      "ja": "大",
+      "zh-TW": "大"
+    },
+    "超大": {
+      "en": "Extra large",
+      "ja": "特大",
+      "zh-TW": "超大"
+    },
+    "慢": {
+      "en": "Slow",
+      "ja": "遅い",
+      "zh-TW": "慢"
+    },
+    "快": {
+      "en": "Fast",
+      "ja": "速い",
+      "zh-TW": "快"
+    },
+    "极快": {
+      "en": "Very fast",
+      "ja": "非常に速い",
+      "zh-TW": "極快"
+    },
+    "弹幕类型": {
+      "en": "Comment types",
+      "ja": "コメントの種類",
+      "zh-TW": "彈幕類型"
+    },
+    "保留彩色弹幕": {
+      "en": "Keep colored comments",
+      "ja": "カラーコメントを残す",
+      "zh-TW": "保留彩色彈幕"
+    },
+    "描边阴影": {
+      "en": "Outline shadow",
+      "ja": "縁取りの影",
+      "zh-TW": "描邊陰影"
+    },
+    "衬线": {
+      "en": "Serif",
+      "ja": "セリフ",
+      "zh-TW": "襯線"
+    },
+    "等宽": {
+      "en": "Monospace",
+      "ja": "等幅",
+      "zh-TW": "等寬"
+    },
+    "同屏上限": {
+      "en": "On-screen limit",
+      "ja": "同時表示の上限",
+      "zh-TW": "同屏上限"
+    },
+    "{count} 条": {
+      "en": "{count}",
+      "ja": "{count} 件",
+      "zh-TW": "{count} 則"
+    },
+    "合并重复弹幕": {
+      "en": "Merge duplicate comments",
+      "ja": "重複コメントをまとめる",
+      "zh-TW": "合併重複彈幕"
+    },
+    "默认清晰度": {
+      "en": "Default quality",
+      "ja": "既定の画質",
+      "zh-TW": "預設畫質"
+    },
+    "默认倍速": {
+      "en": "Default speed",
+      "ja": "既定の再生速度",
+      "zh-TW": "預設倍速"
+    },
+    "双击跳转": {
+      "en": "Double-tap to seek",
+      "ja": "ダブルタップでスキップ",
+      "zh-TW": "點兩下跳轉"
+    },
+    "5 秒": {
+      "en": "5 s",
+      "ja": "5 秒",
+      "zh-TW": "5 秒"
+    },
+    "10 秒": {
+      "en": "10 s",
+      "ja": "10 秒",
+      "zh-TW": "10 秒"
+    },
+    "15 秒": {
+      "en": "15 s",
+      "ja": "15 秒",
+      "zh-TW": "15 秒"
+    },
+    "30 秒": {
+      "en": "30 s",
+      "ja": "30 秒",
+      "zh-TW": "30 秒"
+    },
+    "长按倍速": {
+      "en": "Long-press speed",
+      "ja": "長押しで倍速",
+      "zh-TW": "長按倍速"
+    },
+    "控制条自动隐藏": {
+      "en": "Auto-hide controls",
+      "ja": "コントロールを自動的に隠す",
+      "zh-TW": "控制列自動隱藏"
+    },
+    "横屏自动全屏": {
+      "en": "Full screen in landscape",
+      "ja": "横向きで自動的に全画面",
+      "zh-TW": "橫向時自動全螢幕"
+    },
+    "播完自动下一个": {
+      "en": "Autoplay next",
+      "ja": "終了後に次を自動再生",
+      "zh-TW": "播完自動播放下一個"
+    },
+    "记住播放进度": {
+      "en": "Remember playback position",
+      "ja": "再生位置を記憶",
+      "zh-TW": "記住播放進度"
+    },
+    "屏蔽关键词": {
+      "en": "Blocked keywords",
+      "ja": "ブロックするキーワード",
+      "zh-TW": "封鎖關鍵字"
+    },
+    "已屏蔽 {count} 个": {
+      "en": "{count} blocked",
+      "ja": "{count} 件ブロック中",
+      "zh-TW": "已封鎖 {count} 個"
+    },
+    "每行一个关键词，命中即不显示": {
+      "en": "One keyword per line; matching comments are hidden",
+      "ja": "1 行に 1 キーワード。一致したコメントは表示されません",
+      "zh-TW": "每行一個關鍵字，符合即不顯示"
+    },
+    "在线": {
+      "en": "Online",
+      "ja": "オンライン",
+      "zh-TW": "線上"
+    },
+    "没有可用的收藏夹，请先在 B 站创建一个": {
+      "en": "No favorites folder available. Create one on Bilibili first.",
+      "ja": "利用できるお気に入りフォルダがありません。先に Bilibili で作成してください",
+      "zh-TW": "沒有可用的收藏夾，請先在 B 站建立一個"
+    },
+    "B 站返回了无法识别的内容": {
+      "en": "Bilibili returned an unrecognized response",
+      "ja": "Bilibili から認識できない応答が返されました",
+      "zh-TW": "B 站傳回了無法辨識的內容"
+    },
+    "操作失败（{code}）": {
+      "en": "Action failed ({code})",
+      "ja": "操作に失敗しました（{code}）",
+      "zh-TW": "操作失敗（{code}）"
+    },
+    "这个视频已经投满 2 个币了": {
+      "en": "You've already given this video the maximum of 2 coins",
+      "ja": "この動画にはすでに上限の 2 コインを投げ銭済みです",
+      "zh-TW": "這部影片已經投滿 2 個幣了"
+    },
+    "已收藏到默认收藏夹": {
+      "en": "Added to your default favorites folder",
+      "ja": "既定のお気に入りフォルダに追加しました",
+      "zh-TW": "已收藏到預設收藏夾"
+    },
+    "{action}失败，请检查网络后重试": {
+      "en": "{action} failed. Check your network and try again.",
+      "ja": "{action}に失敗しました。ネットワークを確認して再試行してください",
+      "zh-TW": "{action}失敗，請檢查網路後重試"
+    },
+    "当前登录信息缺少 bili_jct，无法{action}。请改用扫码登录，或重新导入完整 Cookie": {
+      "en": "This sign-in has no bili_jct, so \"{action}\" isn't available. Sign in with a QR code, or import the full Cookie again.",
+      "ja": "現在のログイン情報に bili_jct がないため、「{action}」を実行できません。QR コードでログインするか、完全な Cookie をインポートし直してください",
+      "zh-TW": "目前的登入資訊缺少 bili_jct，無法{action}。請改用掃碼登入，或重新匯入完整 Cookie"
+    },
+    "登录状态已失效，请重新登录 B 站账号": {
+      "en": "Your Bilibili sign-in has expired. Please sign in again.",
+      "ja": "Bilibili のログイン状態が無効になりました。もう一度ログインしてください",
+      "zh-TW": "登入狀態已失效，請重新登入 B 站帳號"
+    },
+    "{action}失败：{reason}": {
+      "en": "{action} failed: {reason}",
+      "ja": "{action}に失敗しました：{reason}",
+      "zh-TW": "{action}失敗：{reason}"
+    },
+    "关注的 UP 主还没有新投稿": {
+      "en": "No new uploads from creators you follow",
+      "ja": "フォロー中の UP 主の新しい投稿はありません",
+      "zh-TW": "追蹤的 UP 主還沒有新投稿"
+    },
+    "B 站账号": {
+      "en": "Bilibili account",
+      "ja": "Bilibili アカウント",
+      "zh-TW": "B 站帳號"
+    },
+    "点赞、投币、收藏和发弹幕都需要它；留空则只能观看": {
+      "en": "Required to like, give coins, favorite and send comments; leave empty for watch-only",
+      "ja": "いいね・投げ銭・お気に入り・コメント送信に必要です。空欄の場合は視聴のみ",
+      "zh-TW": "按讚、投幣、收藏和發彈幕都需要它；留空則只能觀看"
+    },
+    "发送弹幕": {
+      "en": "Send comment",
+      "ja": "コメントの送信",
+      "zh-TW": "發送彈幕"
+    },
+    "已登录，但 Cookie 里没有 bili_jct：可以观看，无法点赞、投币、收藏和发弹幕": {
+      "en": "Signed in, but the cookie has no bili_jct: you can watch, but not like, give coins, save or send comments",
+      "ja": "ログインしましたが、Cookie に bili_jct がありません。視聴はできますが、高評価・コイン・お気に入り・コメント送信はできません",
+      "zh-TW": "已登入，但 Cookie 裡沒有 bili_jct：可以觀看，無法按讚、投幣、收藏和發彈幕"
+    },
+    "登录后可查看关注动态": {
+      "en": "Sign in to see videos from creators you follow",
+      "ja": "ログインするとフォロー中の投稿を表示できます",
+      "zh-TW": "登入後可查看關注動態"
+    },
+    "视频输出": {
+      "en": "Video output",
+      "ja": "映像出力",
+      "zh-TW": "視訊輸出"
+    },
+    "视频兼容模式": {
+      "en": "Video compatibility mode",
+      "ja": "映像互換モード",
+      "zh-TW": "視訊相容模式"
+    },
+    "仅在视频有声音但黑屏时打开。仍使用硬件解码，但画面会多绕一次内存，更耗资源；对之后打开的视频生效": {
+      "en": "Turn on only if videos play sound but show a black picture. Hardware decoding stays on, but each frame takes an extra trip through memory, which costs more. Applies to videos opened afterwards",
+      "ja": "音声は出るのに映像が真っ黒な場合のみオンにしてください。ハードウェアデコードは維持されますが、映像がメモリを経由するため負荷が増えます。この後に開く動画から適用されます",
+      "zh-TW": "僅在影片有聲音但黑屏時開啟。仍使用硬體解碼，但畫面會多繞一次記憶體，更耗資源；對之後開啟的影片生效"
+    },
+    "播放视频卡顿、显卡占用高时可以调整这里。": {
+      "en": "Adjust these if video playback stutters or GPU usage is high.",
+      "ja": "動画の再生がカクつく、または GPU 使用率が高い場合に調整してください。",
+      "zh-TW": "播放影片卡頓、顯示卡佔用高時可以調整這裡。"
+    },
+    "图形渲染器": {
+      "en": "Graphics renderer",
+      "ja": "グラフィックレンダラー",
+      "zh-TW": "圖形渲染器"
+    },
+    "Impeller（默认）": {
+      "en": "Impeller (default)",
+      "ja": "Impeller（既定）",
+      "zh-TW": "Impeller（預設）"
+    },
+    "Skia（实验性，显卡负担通常更小）": {
+      "en": "Skia (experimental, usually lighter on the GPU)",
+      "ja": "Skia（試験的、通常は GPU の負荷が軽い）",
+      "zh-TW": "Skia（實驗性，顯示卡負擔通常更小）"
+    },
+    "重启后生效": {
+      "en": "Takes effect after restart",
+      "ja": "再起動後に反映",
+      "zh-TW": "重新啟動後生效"
+    },
+    "向左滚动": {
+      "en": "Scroll left",
+      "ja": "左へスクロール",
+      "zh-TW": "向左捲動"
+    },
+    "向右滚动": {
+      "en": "Scroll right",
+      "ja": "右へスクロール",
+      "zh-TW": "向右捲動"
+    },
+    "登录后使用云存储": {
+      "en": "Sign in to use Cloud storage",
+      "ja": "ログインしてクラウドストレージを利用",
+      "zh-TW": "登入後使用雲端儲存"
+    },
+    "上传文件、生成分享链接，在设备之间取用。": {
+      "en": "Upload files, create share links and reach them from any device.",
+      "ja": "ファイルをアップロードして共有リンクを作り、どのデバイスからでも取り出せます。",
+      "zh-TW": "上傳檔案、產生分享連結，在裝置之間取用。"
+    },
+    "上传文件、生成分享链接。请先在“设置 → 账号与同步”中登录 NekoPlayer 账号。": {
+      "en": "Upload files and create share links. Sign in to your NekoPlayer account under “Settings → Account and sync” first.",
+      "ja": "ファイルのアップロードと共有リンクの作成ができます。先に「設定 → アカウントと同期」で NekoPlayer アカウントにログインしてください。",
+      "zh-TW": "上傳檔案、產生分享連結。請先在「設定 → 帳號與同步」中登入 NekoPlayer 帳號。"
     }
   },
   "sourceLocale": "zh-CN",

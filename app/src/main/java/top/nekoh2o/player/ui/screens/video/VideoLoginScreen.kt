@@ -77,9 +77,13 @@ fun VideoLoginScreen(
         scope.launch {
             importing = true
             importError = null
-            val ok = runCatching { repo.importCookie(raw) }.getOrDefault(false)
+            val result = runCatching { repo.importCookie(raw) }
             importing = false
-            if (ok) onLoggedIn() else importError = tr("Cookie 无效或已过期，请重新获取")
+            when {
+                result.getOrDefault(false) -> onLoggedIn()
+                result.isFailure -> importError = tr("网络异常，请检查代理或稍后重试")
+                else -> importError = tr("Cookie 无效或已过期，请重新获取")
+            }
         }
     }
 
@@ -467,7 +471,7 @@ private fun CookiePane(onCookies: (String) -> Unit) {
         if (!advanced) {
             CookieField("SESSDATA", sessData, tr("从浏览器 Cookie 里复制 SESSDATA 的值")) { sessData = it }
             Spacer(Modifier.height(NekoSpace.sm))
-            CookieField("bili_jct", biliJct, tr("用于发送弹幕，可留空")) { biliJct = it }
+            CookieField("bili_jct", biliJct, tr("点赞、投币、收藏和发弹幕都需要它；留空则只能观看")) { biliJct = it }
             Spacer(Modifier.height(NekoSpace.sm))
             CookieField("DedeUserID", dedeUser, tr("可留空"), KeyboardType.Number) { dedeUser = it }
         } else {

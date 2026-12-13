@@ -1,0 +1,757 @@
+package top.nekoh2o.player.ui
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.currentComposer
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import coil.Coil
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.DataSource
+import coil.request.ImageResult
+import coil.request.SuccessResult
+import com.google.gson.Gson
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runner.notification.RunNotifier
+import org.junit.runners.model.FrameworkMethod
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import top.nekoh2o.player.data.bilibili.BiliClient
+import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.model.AppSettings
+import top.nekoh2o.player.data.model.LyricLine
+import top.nekoh2o.player.data.model.LyricWord
+import top.nekoh2o.player.data.model.PersonalizedItem
+import top.nekoh2o.player.data.model.Playlist
+import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.model.User
+import top.nekoh2o.player.data.net.ApiFactory
+import top.nekoh2o.player.data.plugins.PluginStore
+import top.nekoh2o.player.data.repo.VideoRepository
+import top.nekoh2o.player.data.social.SocialConversation
+import top.nekoh2o.player.data.social.SocialMessage
+import top.nekoh2o.player.data.social.SocialProfile
+import top.nekoh2o.player.data.social.SocialSong
+import top.nekoh2o.player.data.store.VideoHistoryStore
+import top.nekoh2o.player.data.store.VideoSettings
+import top.nekoh2o.player.data.store.WatchEntry
+import top.nekoh2o.player.ui.components.LocalSongShareHandler
+import top.nekoh2o.player.ui.components.ScreenHeader
+import top.nekoh2o.player.ui.components.SongActions
+import top.nekoh2o.player.ui.nav.MainLayout
+import top.nekoh2o.player.ui.nav.MiniPlayer
+import top.nekoh2o.player.ui.nav.Tab as NavTab
+import top.nekoh2o.player.ui.screens.FullPlayerContent
+import top.nekoh2o.player.ui.screens.HomeContent
+import top.nekoh2o.player.ui.screens.LibraryTab
+import top.nekoh2o.player.ui.screens.MineCallbacks
+import top.nekoh2o.player.ui.screens.MineContent
+import top.nekoh2o.player.ui.screens.MusicCallbacks
+import top.nekoh2o.player.ui.screens.MusicContent
+import top.nekoh2o.player.ui.screens.MusicSource
+import top.nekoh2o.player.ui.screens.PlayerControls
+import top.nekoh2o.player.ui.screens.SettingsHome
+import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
+import top.nekoh2o.player.ui.screens.greeting
+import top.nekoh2o.player.ui.social.SocialUiState
+import top.nekoh2o.player.ui.theme.NekoTheme
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.lang.reflect.InvocationTargetException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
+import kotlin.math.abs
+
+/**
+ * 把主要 Compose 页面渲染成 PNG，没有模拟器/真机时用来人工检查界面：
+ *
+ *   NEKO_UI_PREVIEW_DIR=/tmp/neko-preview ./gradlew \
+ *     --init-script ui-preview.init.gradle :app:testDebugUnitTest --tests 'top.nekoh2o.player.ui.UiPreviewTest'
+ *
+ * init 脚本只做一件事：`android.testOptions.unitTests.includeAndroidResources = true`。
+ * Material3 的文案、media3 的布局和内置音源 assets 都要靠它，构建文件本身不改。
+ *
+ * - 没设 NEKO_UI_PREVIEW_DIR 时整类跳过，不创建 Robolectric 沙箱（和 desktop_flutter 的 ui_preview_test 一样）。
+ * - 不创建真正的 PlayerViewModel：页面都用无状态入口 + 本地假数据渲染；少数只有 private 入口的页面用反射调用。
+ * - 不联网：图片由假的 Coil 拦截器现画，B 站接口由假的 OkHttp 拦截器返回固定 JSON；
+ *   另外把默认 ProxySelector 指到 127.0.0.1:9，漏网的请求会立即失败并记进日志。
+ * - 每个页面单独 try/catch，一个页面失败不影响其它页面；结果写在输出目录的 _log-*.txt。
+ */
+@RunWith(UiPreviewTest.PreviewRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], manifest = Config.NONE, application = Application::class)
+class UiPreviewTest {
+
+    /** 没设输出目录时直接把每个用例标成跳过，连沙箱都不建。 */
+    class PreviewRunner(testClass: Class<*>) : RobolectricTestRunner(testClass) {
+        override fun runChild(method: FrameworkMethod, notifier: RunNotifier) {
+            if (OUTPUT == null) notifier.fireTestIgnored(describeChild(method))
+            else super.runChild(method, notifier)
+        }
+    }
+
+    private enum class Variant(val wallpaper: Boolean) { DARK(false), WALLPAPER(true) }
+
+    private lateinit var app: Application
+    private lateinit var outDir: File
+    private val log = StringBuilder()
+    private val failures = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        app = RuntimeEnvironment.getApplication()
+        outDir = File(OUTPUT!!).apply { mkdirs() }
+        NetworkGuard.install()
+        Coil.setImageLoader(ImageLoader.Builder(app).components { add(FakeImages) }.build())
+    }
+
+    @After
+    fun tearDown() {
+        NetworkGuard.uninstall()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w411dp-h891dp-port-xhdpi")
+    fun phone() = renderAll("phone", listOf(Variant.DARK, Variant.WALLPAPER))
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-port-xhdpi")
+    fun tabletPortrait() = renderAll("tablet-port", listOf(Variant.DARK))
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-land-xhdpi")
+    fun tabletLandscape() = renderAll("tablet-land", listOf(Variant.DARK))
+
+    // ==================== 页面清单 ====================
+
+    private fun renderAll(size: String, variants: List<Variant>) {
+        prepareSingletons()
+        val state = Fake.uiState()
+        val video = VideoRepository(BiliClient(FakeBili.client()))
+        val history = VideoHistoryStore(app)
+        val account = BiliSession.account.value
+
+        for (variant in variants) {
+            val v = variant.name.lowercase()
+            val s = if (variant.wallpaper) state.copy(wallpaperUrl = Fake.WALLPAPER) else state
+
+            shoot("$size-home-$v") {
+                AppFrame(variant, NavTab.HOME, s) {
+                    HomeContent(s, greeting(21), Fake.actions, {}, {}, {}, {})
+                }
+            }
+            shoot("$size-music-$v") {
+                AppFrame(variant, NavTab.MUSIC, s) {
+                    MusicContent(s, musicSources(), Fake.actions, Fake.musicCallbacks)
+                }
+            }
+            shoot("$size-video-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    CallPrivate(
+                        "top.nekoh2o.player.ui.screens.video.VideoHomeScreenKt", "VideoHomeContent",
+                        video, account, VideoSettings(), history, 0,
+                        { _: String, _: Long -> }, { _: String -> }, {}, {}
+                    )
+                }
+            }
+            shoot("$size-social-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) { SocialMessages(Fake.social()) }
+            }
+            shoot("$size-mine-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    MineContent(s, "1 项需要处理", LibraryTab.HISTORY, {}, Fake.actions, Fake.mineCallbacks)
+                }
+            }
+            shoot("$size-settings-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    SettingsHome(
+                        conflicts = 1, onOpen = {}, onBack = {},
+                        languageLabel = "跟随系统", audioEffectLabel = "关闭", qualityLabel = "极高"
+                    )
+                }
+            }
+            shoot("$size-cloud-files-$v") {
+                AppFrame(variant, NavTab.MINE, s) { CloudFilesScreen(onLogin = {}, onBack = {}) }
+            }
+        }
+
+        // 全屏播放器盖在主界面之上，背景取封面，与全局壁纸开关无关，所以只出一张
+        shoot("$size-player") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) { Player(state, showLyrics = false) }
+        }
+        shoot("$size-player-lyrics") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) { Player(state, showLyrics = true) }
+        }
+
+        File(outDir, "_log-$size.txt").writeText(
+            log.toString() + "\n网络拦截（应为空）：\n" + NetworkGuard.blocked.joinToString("\n") + "\n"
+        )
+        assertTrue("渲染失败的页面: $failures（详见 _log-$size.txt）", failures.isEmpty())
+    }
+
+    /** 各个单例只需本地初始化；重复调用是安全的。 */
+    private fun prepareSingletons() {
+        // SocialRepository / CloudFilesScreen 在构造时就要 ApiFactory 的 OkHttpClient；只建客户端，不发请求
+        ApiFactory.init(app)
+        runCatching { runBlocking { PluginStore.initialize(app) } }
+            .onFailure { note("PluginStore.initialize 失败（音源列表只显示网易云/酷狗）: $it") }
+        BiliSession.init(app)
+        BiliSession.importCookie("SESSDATA=preview; bili_jct=preview; DedeUserID=${Fake.BILI_MID}")
+        BiliSession.updateProfile(Fake.BILI_MID, "夜猫观察员", Fake.img("bili-face"))
+        // 「继续观看」读本地历史；直接写 SharedPreferences，好控制更新时间
+        app.getSharedPreferences("video_history", Context.MODE_PRIVATE).edit()
+            .putString("entries", Gson().toJson(Fake.watchHistory())).commit()
+    }
+
+    private fun musicSources(): List<MusicSource> =
+        listOf(MusicSource("netease", "网易云音乐"), MusicSource("kugou", "酷狗音乐")) +
+            runCatching { PluginStore.sources().map { MusicSource(it.id, it.name) } }.getOrDefault(emptyList())
+
+    // ==================== 外壳 ====================
+
+    /** 复刻 MainActivity + MainScaffold：NekoTheme → （可选）模糊壁纸 + 遮罩 → MainLayout。 */
+    @Composable
+    private fun AppFrame(variant: Variant, tab: NavTab, state: UiState, content: @Composable () -> Unit) {
+        val settings = state.settings
+        NekoTheme(controlAlpha = settings.controlAlpha, translucent = variant.wallpaper) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= 600.dp
+                if (variant.wallpaper) {
+                    AsyncImage(
+                        model = Fake.WALLPAPER,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(settings.globalBlurRadius.dp)
+                    )
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = settings.globalMaskAlpha)))
+                }
+                CompositionLocalProvider(LocalSongShareHandler provides { }) {
+                    MainLayout(
+                        tab = tab,
+                        useRail = useRail,
+                        immersive = false,
+                        transparent = variant.wallpaper,
+                        snackbar = remember { SnackbarHostState() },
+                        socialUnread = 3,
+                        onSelect = {},
+                        miniPlayer = {
+                            state.current?.let { song ->
+                                MiniPlayer(song, state.isPlaying, remember { MutableStateFlow(Fake.progress) }, {}, {}, {})
+                            }
+                        },
+                        content = content
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Player(state: UiState, showLyrics: Boolean) {
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        FullPlayerContent(
+            state = state,
+            progress = Fake.progress,
+            isFav = true,
+            landscape = landscape,
+            showLyrics = showLyrics,
+            onToggleLyrics = {},
+            controls = PlayerControls({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        )
+    }
+
+    /** SocialScreen 需要 PlayerViewModel；这里复刻它登录后的外层，列表部分反射调用 private 的 MessagesTab（vm 只在点击时用到）。 */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun SocialMessages(state: SocialUiState) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("社区")
+            PrimaryTabRow(selectedTabIndex = 0, containerColor = Color.Transparent) {
+                Tab(selected = true, onClick = {}, text = { Text("消息 ${state.unread}") })
+                Tab(selected = false, onClick = {}, text = { Text("关注动态") })
+                Tab(selected = false, onClick = {}, text = { Text("发现") })
+            }
+            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "MessagesTab", null, state)
+        }
+    }
+
+    // ==================== 渲染与截图 ====================
+
+    private fun shoot(name: String, rounds: Int = 30, content: @Composable () -> Unit) {
+        var controller: ActivityController<ComponentActivity>? = null
+        try {
+            controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            val activity = controller.get()
+            activity.setContent { content() }
+            settle(rounds)
+            val size = capture(activity, File(outDir, "$name.png"))
+            note("OK   $name  $size")
+        } catch (t: Throwable) {
+            val cause = (t as? InvocationTargetException)?.targetException ?: t
+            failures += name
+            note("FAIL $name: $cause\n" + StringWriter().also { cause.printStackTrace(PrintWriter(it)) })
+        } finally {
+            runCatching { controller?.pause()?.stop()?.destroy() }
+            runCatching { settle(3) }
+        }
+    }
+
+    /** 推进主线程虚拟时钟，同时给 IO 线程（假接口、协程）留出真实时间把结果投递回主线程。 */
+    private fun settle(rounds: Int) {
+        val looper = shadowOf(Looper.getMainLooper())
+        repeat(rounds) {
+            looper.idleFor(Duration.ofMillis(100))
+            Thread.sleep(10)
+        }
+    }
+
+    /** 按添加顺序把 Activity 窗口及其上的 Dialog / BottomSheet 窗口叠画到一张图上。 */
+    private fun capture(activity: Activity, file: File): String {
+        val root = activity.window.decorView
+        val all = windowRoots()
+        val start = all.indexOfFirst { it.first === root }
+        val windows = if (start >= 0) all.drop(start) else listOf(root to activity.window.attributes)
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.BLACK)
+        val described = mutableListOf<String>()
+        for ((view, params) in windows) {
+            if (view.width == 0 || view.height == 0 || view.visibility != View.VISIBLE) continue
+            if (view !== root && params.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) {
+                canvas.drawColor(android.graphics.Color.argb((params.dimAmount * 255).toInt(), 0, 0, 0))
+            }
+            val location = IntArray(2).also { view.getLocationOnScreen(it) }
+            canvas.save()
+            canvas.translate(location[0].toFloat(), location[1].toFloat())
+            view.draw(canvas)
+            canvas.restore()
+            described += "${view.width}x${view.height}@${location[0]},${location[1]}"
+        }
+        writePng(bitmap, file)
+        return described.joinToString(" + ")
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun windowRoots(): List<Pair<View, WindowManager.LayoutParams>> {
+        val type = Class.forName("android.view.WindowManagerGlobal")
+        val global = type.getMethod("getInstance").invoke(null)
+        fun <T> list(name: String) = type.getDeclaredField(name).apply { isAccessible = true }.get(global) as List<T>
+        val views = list<View>("mViews").toList()
+        val params = list<WindowManager.LayoutParams>("mParams").toList()
+        return views.indices.map { views[it] to params[it] }
+    }
+
+    /** 自带的最小 PNG 编码（8 位 RGB，无滤波）：单元测试的编译路径上没有 java.awt / ImageIO。 */
+    private fun writePng(bitmap: Bitmap, file: File) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val raw = ByteArrayOutputStream()
+        DeflaterOutputStream(raw, Deflater(6)).use { z ->
+            val row = ByteArray(1 + w * 3)
+            for (y in 0 until h) {
+                var i = 1
+                for (x in 0 until w) {
+                    val c = pixels[y * w + x]
+                    row[i++] = (c shr 16).toByte()
+                    row[i++] = (c shr 8).toByte()
+                    row[i++] = c.toByte()
+                }
+                z.write(row)
+            }
+        }
+        DataOutputStream(file.outputStream().buffered()).use { out ->
+            out.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10))
+            fun chunk(type: String, data: ByteArray) {
+                out.writeInt(data.size)
+                val typeBytes = type.toByteArray(Charsets.US_ASCII)
+                out.write(typeBytes)
+                out.write(data)
+                out.writeInt(CRC32().apply { update(typeBytes); update(data) }.value.toInt())
+            }
+            val header = ByteArrayOutputStream()
+            DataOutputStream(header).apply { writeInt(w); writeInt(h); write(byteArrayOf(8, 2, 0, 0, 0)) }
+            chunk("IHDR", header.toByteArray())
+            chunk("IDAT", raw.toByteArray())
+            chunk("IEND", ByteArray(0))
+        }
+    }
+
+    private fun note(line: String) {
+        log.appendLine(line)
+        println("[UiPreview] $line")
+    }
+
+    // ==================== 假依赖 ====================
+
+    /** 所有出站连接都走一个不存在的本地代理：真有漏网请求也只会立刻失败，并记下地址。 */
+    private object NetworkGuard {
+        val blocked = CopyOnWriteArrayList<String>()
+        private var previous: ProxySelector? = null
+
+        fun install() {
+            previous = ProxySelector.getDefault()
+            ProxySelector.setDefault(object : ProxySelector() {
+                override fun select(uri: URI): List<Proxy> {
+                    blocked += uri.toString()
+                    val type = if (uri.scheme.equals("socket", ignoreCase = true)) Proxy.Type.SOCKS else Proxy.Type.HTTP
+                    return listOf(Proxy(type, InetSocketAddress("127.0.0.1", 9)))
+                }
+
+                override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) = Unit
+            })
+        }
+
+        fun uninstall() {
+            ProxySelector.setDefault(previous)
+        }
+    }
+
+    /** 任何网络图片都换成按 URL 现画的渐变图，同一地址每次一样。 */
+    private object FakeImages : coil.intercept.Interceptor {
+        override suspend fun intercept(chain: coil.intercept.Interceptor.Chain): ImageResult {
+            val request = chain.request
+            val key = request.data.toString().takeIf { request.data is String || request.data is android.net.Uri }
+                ?.substringBefore('?')?.takeIf { it.isNotBlank() }
+                ?: return chain.proceed(request)
+            val bitmap = if (key == Fake.WALLPAPER) wallpaper() else art(key)
+            return SuccessResult(BitmapDrawable(request.context.resources, bitmap), request, DataSource.MEMORY_CACHE)
+        }
+
+        private fun art(key: String): Bitmap {
+            val rnd = java.util.Random(key.hashCode().toLong())
+            val size = 360
+            val hue = rnd.nextFloat() * 360f
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.shader = LinearGradient(
+                0f, 0f, size.toFloat(), size.toFloat(),
+                hsv(hue, 0.55f, 0.92f), hsv(hue + 50f + rnd.nextFloat() * 90f, 0.7f, 0.42f), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+            repeat(3) {
+                val x = rnd.nextFloat() * size
+                val y = rnd.nextFloat() * size
+                val r = (0.25f + rnd.nextFloat() * 0.35f) * size
+                val tint = hsv(hue + 180f * rnd.nextFloat(), 0.35f, 1f)
+                paint.shader = RadialGradient(x, y, r, tint and 0x00FFFFFF or (0x88 shl 24), tint and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                canvas.drawCircle(x, y, r, paint)
+            }
+            return bitmap
+        }
+
+        /** 壁纸本身就画成柔和的色块，软件渲染没有 blur 时看起来也接近模糊后的效果。 */
+        private fun wallpaper(): Bitmap {
+            val w = 540
+            val h = 1170
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), hsv(262f, 0.55f, 0.55f), hsv(205f, 0.7f, 0.35f), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            listOf(Triple(0.2f, 0.18f, 330f), Triple(0.85f, 0.42f, 28f), Triple(0.35f, 0.78f, 175f)).forEach { (fx, fy, hue) ->
+                val color = hsv(hue, 0.6f, 0.95f)
+                paint.shader = RadialGradient(fx * w, fy * h, 0.55f * w, color and 0x00FFFFFF or (0xAA shl 24), color and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            }
+            return bitmap
+        }
+
+        private fun hsv(hue: Float, s: Float, v: Float): Int {
+            val h = ((hue % 360f) + 360f) % 360f / 60f
+            val c = v * s
+            val x = c * (1 - abs(h % 2 - 1))
+            val (r, g, b) = when (h.toInt()) {
+                0 -> Triple(c, x, 0f)
+                1 -> Triple(x, c, 0f)
+                2 -> Triple(0f, c, x)
+                3 -> Triple(0f, x, c)
+                4 -> Triple(x, 0f, c)
+                else -> Triple(c, 0f, x)
+            }
+            val m = v - c
+            fun ch(value: Float) = ((value + m) * 255).toInt().coerceIn(0, 255)
+            return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+        }
+    }
+
+    /** B 站接口的固定回包；拦截器从不调用 chain.proceed，所以不会建立任何连接。 */
+    private object FakeBili {
+        fun client(): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            val (code, body) = when {
+                path.endsWith("/x/web-interface/nav") -> 200 to nav()
+                path.endsWith("/x/web-interface/popular") -> 200 to ok { putJsonObject("data") { videos("list"); put("no_more", false) } }
+                else -> 404 to """{"code":-404,"message":"preview"}"""
+            }
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message(if (code == 200) "OK" else "Not Found")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+
+        private fun ok(data: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+            put("code", 0)
+            put("message", "0")
+            data()
+        }.toString()
+
+        private fun nav() = ok {
+            putJsonObject("data") {
+                put("isLogin", true)
+                put("mid", Fake.BILI_MID)
+                put("uname", "夜猫观察员")
+                put("face", Fake.img("bili-face"))
+                putJsonObject("wbi_img") {
+                    put("img_url", "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png")
+                    put("sub_url", "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png")
+                }
+            }
+        }
+
+        private fun JsonObjectBuilder.videos(name: String) = putJsonArray(name) {
+            Fake.videos.forEachIndexed { i, (title, up) ->
+                add(buildJsonObject {
+                    put("aid", 1_000_000L + i)
+                    put("bvid", Fake.bvid(i))
+                    put("title", title)
+                    put("pic", Fake.img("cover-$i"))
+                    putJsonObject("owner") {
+                        put("mid", 300_000L + i)
+                        put("name", up)
+                        put("face", Fake.img("up-$i"))
+                    }
+                    putJsonObject("stat") {
+                        put("view", 3_200L + i * 48_731L % 2_400_000L)
+                        put("danmaku", 18L + i * 377L % 9_000L)
+                    }
+                    put("duration", 95 + i * 137 % 1500)
+                })
+            }
+        }
+    }
+
+    // ==================== 假数据 ====================
+
+    private object Fake {
+        const val BILI_MID = 20240601L
+        const val WALLPAPER = "https://preview.invalid/wallpaper.jpg"
+
+        fun img(name: String) = "https://p1.music.126.net/preview/$name.jpg"
+        fun bvid(i: Int) = "BV1Pv4y1N7a$i"
+
+        private val tracks = listOf(
+            "晴天" to "周杰伦", "后来" to "刘若英", "光年之外" to "G.E.M.邓紫棋", "平凡之路" to "朴树",
+            "小幸运" to "田馥甄", "起风了" to "买辣椒也用券", "稻香" to "周杰伦", "夜曲" to "周杰伦",
+            "演员" to "薛之谦", "年少有为" to "李荣浩", "红豆" to "王菲", "漠河舞厅" to "柳爽",
+            "孤勇者" to "陈奕迅", "如愿" to "王菲", "海阔天空" to "Beyond", "倔强" to "五月天",
+            "七里香" to "周杰伦", "那些年" to "胡夏", "匆匆那年" to "王菲", "温柔" to "五月天"
+        )
+        val songs = tracks.mapIndexed { i, (name, artist) -> Song(id = 186_000L + i, nm = name, ar = artist, pc = img("song-$i")) }
+
+        /** 正在播放的是虚构的歌，歌词也是为预览随手写的。 */
+        val current = Song(id = 1_901_371_647L, nm = "海边的夏天", ar = "椰子汽水乐队", pc = img("now-playing"))
+
+        private val lyricText = listOf(
+            "风把傍晚吹成橘色" to "The wind paints the evening orange",
+            "海浪在脚边写下名字" to "Waves write our names by our feet",
+            "我们数着远处的灯塔" to "We count the lighthouses far away",
+            "一闪一闪像没说完的话" to "Blinking like words left unsaid",
+            "把夏天装进玻璃瓶" to "Put the summer in a glass bottle",
+            "寄给明年的自己" to "And mail it to next year's me",
+            "如果你也在听这首歌" to "If you are listening to this song too",
+            "就当我们又见了一面" to "Let's call it meeting once again",
+            "晚风还在吹" to "The evening breeze keeps blowing",
+            "我们还在这里" to "And we are still here"
+        )
+        val lyrics = lyricText.mapIndexed { i, (text, translation) ->
+            val start = 12.0 + i * 7.5
+            LyricLine(
+                time = start,
+                text = text,
+                words = text.mapIndexed { j, ch -> LyricWord(ch.toString(), start + j * 0.45, 0.45) },
+                translation = translation
+            )
+        }
+        val progress = PlaybackProgress(positionMs = 51_000, durationMs = 245_000, lyricIndex = 5)
+
+        val videos = listOf(
+            "【4K】在京都的雨天，用一整天慢慢散步" to "旅行的猫",
+            "用 30 天自学钢琴，弹给奶奶听的那首歌" to "钢琴小白日记",
+            "【翻唱】深夜的一首歌，送给还没睡的你" to "夜听电台",
+            "我把家里的旧阳台改造成了小花园" to "周末木工房",
+            "【科普】为什么猫咪总喜欢待在纸箱里？" to "猫咪研究所",
+            "一口气看完中国古代建筑的屋顶演变" to "建筑漫游指南",
+            "第一次做红烧肉就成功的秘诀" to "家常菜研究室",
+            "【吉他】十分钟学会一段民谣前奏" to "吉他教室",
+            "城市夜景延时摄影：上海的 24 小时" to "延时摄影师",
+            "【原创动画】一只猫的平凡一天" to "小小动画工作室",
+            "骑行川藏线的第 18 天，终于看到了雪山" to "骑车去远方",
+            "把 1000 张照片拼成一幅画是什么体验" to "手作实验室",
+            "【合集】适合下雨天听的 20 首歌" to "歌单搬运工",
+            "从零开始搭一台安静的桌面电脑" to "数码小课堂",
+            "跟着纪录片去敦煌看壁画" to "文博探访",
+            "冬天一定要吃一次的铜锅涮肉" to "胡同里的吃货",
+            "【舞蹈】青春有你，一镜到底" to "舞蹈社日常",
+            "用乐高还原童年的小卖部" to "积木小镇",
+            "我在东北看了一整晚的极光" to "追光的人",
+            "一个人的露营：雨夜、篝火和泡面" to "山野小记"
+        )
+
+        val actions = object : SongActions {
+            override fun play(song: Song) = Unit
+            override fun playAll(songs: List<Song>) = Unit
+            override fun queue(song: Song) = Unit
+            override fun toggleFav(song: Song) = Unit
+            override fun isFav(song: Song) = song.id % 3L == 0L
+            override fun addToPlaylist(song: Song) = Unit
+        }
+
+        val musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val mineCallbacks = MineCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+        fun uiState(): UiState {
+            val now = System.currentTimeMillis()
+            return UiState(
+                recPlaylists = listOf(
+                    "华语经典｜那些年我们一起听过的歌", "深夜治愈｜写给失眠的你", "通勤必备｜元气满满的早晨",
+                    "古风雅韵｜一曲诗词一场梦", "民谣时光｜吉他与远方", "电子律动｜夜跑专属"
+                ).mapIndexed { i, name -> PersonalizedItem(id = 7_100_000L + i, name = name, picUrl = img("playlist-$i")) },
+                recSongs = songs.drop(4).take(10),
+                queue = listOf(current) + songs.take(12),
+                currentIndex = 0,
+                isPlaying = true,
+                positionMs = progress.positionMs,
+                durationMs = progress.durationMs,
+                lyrics = lyrics,
+                lyricIndex = progress.lyricIndex,
+                history = listOf(current) + songs.take(14),
+                favorites = songs.filter { it.id % 3L == 0L },
+                playlists = listOf(
+                    Playlist("p1", "通勤路上", songs.take(12).toMutableList()),
+                    Playlist("p2", "深夜循环", songs.drop(5).take(8).toMutableList()),
+                    Playlist("p3", "周末午后", songs.drop(2).take(15).toMutableList()),
+                    Playlist("p4", "学习专注", songs.toMutableList())
+                ),
+                user = User(id = "10086", username = "nekofan", nickname = "喵喵不吃鱼", avatar = img("avatar")),
+                loggedIn = true,
+                ncAccount = NcAccountState(userId = 3_221_001L, nickname = "云村喵喵", avatarUrl = img("nc-avatar"), vipType = 11, vipExpireTime = now + 86_400_000L * 120, isValid = true),
+                kgAccount = KgAccountState(userId = 88_001L, nickname = "酷狗喵", avatar = img("kg-avatar"), vipType = 1, isValid = true, platform = 1)
+            )
+        }
+
+        fun social(): SocialUiState {
+            val now = System.currentTimeMillis()
+            fun peer(id: String, name: String, avatar: Boolean = true) =
+                SocialProfile(id = id, username = "user$id", nickname = name, avatar = if (avatar) img("social-$id") else "")
+            fun text(peer: SocialProfile, text: String) = SocialMessage(id = "m-${peer.id}", senderId = peer.id, text = text)
+            val conversations = listOf(
+                SocialConversation("c1", peer("1", "小鱼干"), "1", text(peer("1", "小鱼干"), "今晚一起听歌吗？我新建了一个歌单"), unread = 2, updatedAt = now - 6 * 60_000L),
+                SocialConversation("c2", peer("2", "阿橘"), "2", SocialMessage(id = "m-2", senderId = "2", kind = "song", song = SocialSong(id = 186_000, nm = "晴天", ar = "周杰伦")), unread = 1, updatedAt = now - 47 * 60_000L),
+                SocialConversation("c3", peer("3", "夏天的风"), "3", text(peer("3", "夏天的风"), "谢谢你的推荐，这首真的好好听"), updatedAt = now - 3 * 3_600_000L),
+                SocialConversation("c4", peer("4", "Momo", avatar = false), "4", text(peer("4", "Momo"), "哈哈哈哈好的"), updatedAt = now - 26 * 3_600_000L),
+                SocialConversation("c5", peer("5", "猫猫观察员"), "5", SocialMessage(id = "m-5", senderId = "5", deleted = true), updatedAt = now - 3 * 86_400_000L),
+                SocialConversation("c6", peer("6", "深夜电台主播"), "6", text(peer("6", "深夜电台主播"), "下周的节目想放你分享的那首"), updatedAt = now - 6 * 86_400_000L)
+            )
+            return SocialUiState(started = true, conversations = conversations, unread = 3, online = setOf("1", "3"), sseConnected = true)
+        }
+
+        fun watchHistory(): List<WatchEntry> {
+            val now = System.currentTimeMillis()
+            return videos.take(6).mapIndexed { i, (title, up) ->
+                val duration = 300 + i * 211
+                WatchEntry(
+                    bvid = bvid(i), aid = 1_000_000L + i, cid = 5_000_000L + i, title = title,
+                    cover = img("cover-$i"), upName = up, durationSec = duration,
+                    positionMs = duration * 1000L * (15 + i * 13) / 100, updatedAt = now - i * 3_600_000L
+                )
+            }
+        }
+    }
+
+    // ==================== 反射调用 private 的 @Composable ====================
+
+    /** Compose 编译后的签名是 (参数..., Composer, changed)；private 函数没有空值检查，用不到的 vm 可以传 null。 */
+    @Composable
+    private fun CallPrivate(owner: String, name: String, vararg args: Any?) {
+        val method = remember(owner, name) {
+            Class.forName(owner).declaredMethods.single { it.name == name }.apply { isAccessible = true }
+        }
+        method.invoke(null, *args, currentComposer, 0)
+    }
+
+    companion object {
+        val OUTPUT: String? = System.getenv("NEKO_UI_PREVIEW_DIR")?.takeIf { it.isNotBlank() }
+    }
+}

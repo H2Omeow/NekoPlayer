@@ -106,7 +106,7 @@ fun MineScreen(
             onLogin = { page = MinePage.KUGOU_LOGIN }
         )
         page == MinePage.CLOUD_SYNC -> CloudSyncScreen(vm) { page = MinePage.HOME }
-        page == MinePage.CLOUD_FILES -> CloudFilesScreen { page = MinePage.HOME }
+        page == MinePage.CLOUD_FILES -> CloudFilesScreen(onLogin = onStartSsoLogin) { page = MinePage.HOME }
         openedPlaylist in state.playlists.indices -> PlaylistDetail(
             playlist = state.playlists[openedPlaylist],
             actions = actions,

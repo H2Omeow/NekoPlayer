@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,9 +62,11 @@ fun VideoSearchScreen(
         val target = if (reset) 1 else page + 1
         runCatching { repo.search(submitted, target, order) }
             .onSuccess { r ->
-                results = if (reset) r.items else (results + r.items).distinctBy { it.bvid }
+                val merged = if (reset) r.items else (results + r.items).distinctBy { it.bvid }
+                // 翻页没带回新结果就视为到底，避免自动加载空转
+                hasMore = r.hasMore && r.items.isNotEmpty() && (reset || merged.size > results.size)
+                results = merged
                 page = target
-                hasMore = r.hasMore && r.items.isNotEmpty()
             }
             .onFailure { error = it.message ?: tr("搜索失败") }
         loading = false
@@ -76,6 +79,19 @@ fun VideoSearchScreen(
     }
     LaunchedEffect(submitted, order) {
         if (submitted.isNotBlank()) load(true)
+    }
+
+    // 滑到接近底部时自动加载下一页，不用再手动点「加载更多」
+    val listState = rememberLazyListState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+        }
+    }
+    LaunchedEffect(nearEnd, loading, hasMore, error) {
+        if (nearEnd && !loading && hasMore && error == null && results.isNotEmpty()) load(false)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -117,7 +133,7 @@ fun VideoSearchScreen(
             )
         }
 
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             if (submitted.isBlank()) {
                 if (hotWords.isNotEmpty()) {
                     item {
@@ -187,7 +203,7 @@ fun VideoSearchScreen(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(22.dp)
                             )
-                            error != null -> TextButton(onClick = { scope.launch { load(true) } }) {
+                            error != null -> TextButton(onClick = { scope.launch { load(results.isEmpty()) } }) {
                                 Text(tr("加载失败，点击重试：{reason}", "reason" to (error ?: "")))
                             }
                             results.isEmpty() -> Text(

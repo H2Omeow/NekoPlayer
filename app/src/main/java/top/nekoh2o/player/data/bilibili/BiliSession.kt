@@ -20,6 +20,7 @@ object BiliSession {
     private const val KEY_MID = "mid"
     private const val KEY_NAME = "name"
     private const val KEY_FACE = "face"
+    private const val KEY_DEVICE = "device_cookie"
 
     private var prefs: SharedPreferences? = null
 
@@ -41,6 +42,16 @@ object BiliSession {
     fun isLogin(): Boolean = _account.value.isLogin
 
     fun cookieHeader(): String = prefs?.getString(KEY_COOKIE, "").orEmpty()
+
+    /**
+     * 设备标识（buvid3/buvid4）。只随写操作发送：点赞、投币等接口缺少 buvid3 会被判为
+     * 「账号异常」，而把一个未激活的 buvid3 带到读接口上反而更容易触发风控。
+     */
+    fun deviceCookie(): String = prefs?.getString(KEY_DEVICE, "").orEmpty()
+
+    fun saveDeviceCookie(cookie: String) {
+        prefs?.edit()?.putString(KEY_DEVICE, cookie)?.apply()
+    }
 
     /** 发弹幕/点赞需要的 csrf，就是 bili_jct。 */
     fun csrf(): String = cookieValue("bili_jct")

@@ -1,0 +1,39 @@
+name: Fast checks
+
+# The release pipelines only run for tags and manual dispatches. This workflow
+# is the cheap safety net for everyday pushes and pull requests: no Android or
+# Flutter toolchain, just the checks that finish in about a minute.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify i18n catalog, generated tables and tr() coverage
+        run: python3 -m unittest discover -s tools/i18n -p 'test_*.py' -v
+
+      - name: Verify release tooling and version consistency
+        run: python3 -m unittest discover -s desktop_flutter/tool -p 'test_*.py'
+
+      - name: Verify deployment regression tests
+        run: node --test deploy/*.test.*

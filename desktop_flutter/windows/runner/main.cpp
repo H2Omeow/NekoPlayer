@@ -1,11 +1,43 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <windows.h>
+
+#include <cstring>
+#include <string>
 
 #include "crash_handler.h"
 #include "flutter_window.h"
 #include "utils.h"
+
+namespace {
+
+// Settings > Performance > "Graphics renderer". The Dart side writes "skia" to
+// %LOCALAPPDATA%\NekoPlayer\renderer (next to the saved window size). The
+// renderer has to be chosen before the engine starts, so it is read here.
+bool PreferSkiaRenderer() {
+  PWSTR root = nullptr;
+  if (FAILED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &root)) ||
+      root == nullptr) {
+    if (root != nullptr) ::CoTaskMemFree(root);
+    return false;
+  }
+  const std::wstring path = std::wstring(root) + L"\\NekoPlayer\\renderer";
+  ::CoTaskMemFree(root);
+  HANDLE file = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                              nullptr);
+  if (file == INVALID_HANDLE_VALUE) return false;
+  char content[16] = {};
+  DWORD read = 0;
+  const BOOL ok =
+      ::ReadFile(file, content, sizeof(content) - 1, &read, nullptr);
+  ::CloseHandle(file);
+  return ok && read >= 4 && std::strncmp(content, "skia", 4) == 0;
+}
+
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -28,6 +60,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  if (PreferSkiaRenderer()) {
+    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  }
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

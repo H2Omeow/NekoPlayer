@@ -248,6 +248,35 @@ data class VideoDetail(
     val copyright: Int = 1
 )
 
+/** 当前账号与某个视频的互动状态（`x/web-interface/archive/relation`）。 */
+@Serializable
+data class BiliRelationData(
+    val attention: Boolean = false,
+    val favorite: Boolean = false,
+    val like: Boolean = false,
+    val coin: Int = 0
+)
+
+@Serializable
+data class BiliFavFolder(
+    val id: Long = 0,
+    val attr: Int = 0,
+    val title: String = "",
+    @SerialName("fav_state") val favState: Int = 0
+) {
+    /** attr 第 1 位为 0 表示「默认收藏夹」。 */
+    val isDefault: Boolean get() = (attr shr 1) and 1 == 0
+}
+
+@Serializable
+data class BiliFavFolderList(val list: List<BiliFavFolder>? = null)
+
+data class VideoRelation(
+    val liked: Boolean = false,
+    val coins: Int = 0,
+    val favorited: Boolean = false
+)
+
 data class DanmakuItem(
     val id: Long,
     val progressMs: Long,

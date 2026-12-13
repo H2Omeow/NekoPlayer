@@ -1,8 +1,24 @@
-# 视频模块重构 · 设计方案 v0（待确认）
+# 视频模块重构 · 设计方案（M1–M3 已实施，M4 部分完成）
 
 > 目标：把现有「音乐页里的 MV 弹窗」升级为**独立的视频模块**：桌面端独立视频页 + 播放页，Android 端新增「视频」主 Tab + 全屏播放页 + 弹幕 + B 站账号登录。
-> 本文只做设计与原型，**未改动任何业务代码**（仓库仅新增 `docs/design/video-refactor/`）。
+> 本文最初是动工前的设计稿（v0）；方案已按推荐项落地，正文保留原样作为设计依据，**实际进度以下面的「实施状态」为准**。
 > 原型：`prototypes/*.html`（可直接用浏览器打开交互查看），截图：`screenshots/*.png`。
+
+## 实施状态（核对于 v1.5.1）
+
+| 阶段 | 状态 | 代码落点 |
+| --- | --- | --- |
+| M1 骨架与搜索 | ✅ 双端已实施 | Android `ui/screens/video/{VideoHomeScreen,VideoSearchScreen}.kt`、主 Tab `VIDEO`；桌面 `lib/ui/video/{video_page,video_search_page}.dart` |
+| M2 播放与弹幕 | ✅ 双端已实施 | Android `VideoPlayerBox.kt`、`DanmakuOverlay.kt`、`VideoSettingsSheets.kt`；桌面 `danmaku_overlay.dart`、`lib/video/video_settings.dart`（含播放进度） |
+| M3 登录与互动 | ✅ 双端已实施 | 扫码 + 网页登录 + Cookie 导入、点赞/投币/收藏/关注、发弹幕：`data/bilibili/BiliClient.kt`、`lib/video/bili_client.dart` |
+| M4 体验打磨 | ⚠️ 部分完成 | 见下 |
+
+M4 明细：
+
+- ✅ 已做：Android 手势（双击跳转、长按倍速、亮度）、横屏自动全屏、观看历史与进度记忆；桌面快捷键（空格、←/→、F、D、Esc）。
+- ❌ 未做：桌面画中画小窗、桌面剧场模式（Q6）、「稍后再看」、移动端投屏。
+
+§11 的待确认项按推荐方案落地：Q1 新增「视频」主 Tab、Q3 扫码与 Cookie 导入都做、Q4 游客 720P、Q5 高级弹幕（mode 7/8/9）直接丢弃。
 
 ---
 
@@ -289,4 +305,4 @@ Android（Compose）：
 - **Q6 桌面剧场模式**：播放页是否需要"侧栏完全收起 + 视频铺满"的剧场模式？→ 我推荐做（成本低，观感提升明显）。
 - **Q7 视觉细节**：原型里的圆角/间距/配色是否 OK？特别是：① 首页大图 Hero 卡是否需要；② 播放页动作栏用"图标+数字"还是"图标+文字"；③ 弹幕设置是否需要"恢复默认"按钮。
 
-> 确认后我按 M1 → M4 开始实现；如有调整，先改原型再改代码。
+> 以上问题已随 M1–M3 实施定案，见文首「实施状态」。后续（M4 剩余项）如有调整，仍然先改原型再改代码。

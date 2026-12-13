@@ -4,6 +4,7 @@ import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
 import '../neko_theme.dart';
+import 'video_page.dart' show BiliLoginDialog;
 import 'video_widgets.dart';
 
 /// 「我的」页：账号、观看历史、云存储与设置入口。
@@ -49,7 +50,7 @@ class VideoProfilePage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: NekoSpace.lg),
-                _AccountCard(onChanged: () {}),
+                _AccountCard(client: client, onChanged: () {}),
                 const SizedBox(height: NekoSpace.xl),
                 if (onOpenCloud != null)
                   _EntryTile(
@@ -150,8 +151,9 @@ class VideoProfilePage extends StatelessWidget {
 }
 
 class _AccountCard extends StatelessWidget {
-  const _AccountCard({required this.onChanged});
+  const _AccountCard({required this.client, required this.onChanged});
 
+  final BiliClient client;
   final VoidCallback onChanged;
 
   @override
@@ -213,6 +215,15 @@ class _AccountCard extends StatelessWidget {
                     }
                   },
                   child: Text(tr('退出登录')),
+                )
+              else
+                // 未登录时必须有入口：登录对话框以前写好了却没有任何地方打开它
+                FilledButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => BiliLoginDialog(client: client),
+                  ),
+                  child: Text(tr('登录')),
                 ),
             ],
           ),

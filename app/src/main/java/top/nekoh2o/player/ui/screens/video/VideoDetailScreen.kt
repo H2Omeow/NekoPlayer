@@ -28,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +43,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.nekoh2o.player.data.bilibili.BiliAccount
+import top.nekoh2o.player.data.bilibili.BiliClient
+import top.nekoh2o.player.data.bilibili.BiliHttpException
+import top.nekoh2o.player.data.bilibili.VideoRelation
 import top.nekoh2o.player.data.bilibili.CommentItem
 import top.nekoh2o.player.data.bilibili.DanmakuFilter
 import top.nekoh2o.player.data.bilibili.DanmakuItem
@@ -94,8 +100,11 @@ fun VideoDetailScreen(
     var retryKey by remember { mutableIntStateOf(0) }
     var sendingDanmaku by remember { mutableStateOf(false) }
     var qualityStep by remember { mutableIntStateOf(0) }
+    var relation by remember { mutableStateOf(VideoRelation()) }
+    var actionBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(bvid) {
+        relation = VideoRelation()
         loading = true
         error = null
         detail = null
@@ -122,6 +131,31 @@ fun VideoDetailScreen(
             }
             .onFailure { error = it.message ?: tr("加载失败") }
         loading = false
+    }
+
+    // 已点赞/已投币/已收藏：登录后才有意义，切换视频或登录态变化时重新取
+    val relationAid = detail?.item?.aid
+    LaunchedEffect(relationAid, account.isLogin) {
+        relation = if (relationAid != null && account.isLogin) {
+            runCatching { repo.relation(relationAid) }.getOrDefault(VideoRelation())
+        } else {
+            VideoRelation()
+        }
+    }
+
+    // 点赞/投币/收藏共用：未登录去登录，进行中不重复提交，失败时说出真实原因
+    fun interact(action: String, block: suspend () -> Unit) {
+        if (!account.isLogin) {
+            onLogin()
+            return
+        }
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            runCatching { block() }
+                .onFailure { showToast(context, actionError(action, it)) }
+            actionBusy = false
+        }
     }
 
     // 播放失败时换一次新直链，再失败就逐级降清晰度
@@ -252,10 +286,44 @@ fun VideoDetailScreen(
                     item {
                         DetailActions(
                             d = d,
+                            relation = relation,
                             loggedIn = account.isLogin,
-                            onLike = { scope.launch { toast(context, runCatching { repo.like(d.item.aid) }.getOrDefault(false), tr("点赞")) } },
-                            onCoin = { scope.launch { toast(context, runCatching { repo.coin(d.item.aid) }.getOrDefault(false), tr("投币")) } },
-                            onFavorite = { scope.launch { toast(context, runCatching { repo.favorite(d.item.aid) }.getOrDefault(false), tr("收藏")) } },
+                            onLike = {
+                                interact(tr("点赞")) {
+                                    val next = !relation.liked
+                                    repo.like(d.item.aid, next)
+                                    relation = relation.copy(liked = next)
+                                    detail = d.copy(stat = d.stat.copy(like = (d.stat.like + if (next) 1 else -1).coerceAtLeast(0)))
+                                }
+                            },
+                            onCoin = {
+                                if (relation.coins >= 2) {
+                                    showToast(context, tr("这个视频已经投满 2 个币了"))
+                                } else {
+                                    interact(tr("投币")) {
+                                        repo.coin(d.item.aid)
+                                        // 投币接口带 select_like=1，会顺带点赞
+                                        val newlyLiked = !relation.liked
+                                        relation = relation.copy(coins = relation.coins + 1, liked = true)
+                                        detail = d.copy(
+                                            stat = d.stat.copy(
+                                                coin = d.stat.coin + 1,
+                                                like = d.stat.like + if (newlyLiked) 1 else 0
+                                            )
+                                        )
+                                        showToast(context, tr("{action}成功", "action" to tr("投币")))
+                                    }
+                                }
+                            },
+                            onFavorite = {
+                                interact(tr("收藏")) {
+                                    val next = !relation.favorited
+                                    repo.favorite(d.item.aid, next)
+                                    relation = relation.copy(favorited = next)
+                                    detail = d.copy(stat = d.stat.copy(favorite = (d.stat.favorite + if (next) 1 else -1).coerceAtLeast(0)))
+                                    showToast(context, if (next) tr("已收藏到默认收藏夹") else tr("已取消收藏"))
+                                }
+                            },
                             onShare = {
                                 val url = "https://www.bilibili.com/video/" + d.item.bvid
                                 val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -353,9 +421,21 @@ private fun Context.activity(): ComponentActivity? {
     return null
 }
 
-private fun toast(context: android.content.Context, ok: Boolean, action: String) {
-    val msg = if (ok) tr("{action}成功", "action" to action) else tr("{action}失败，请先登录 B 站账号", "action" to action)
-    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+private fun showToast(context: android.content.Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
+/** 把互动失败翻译成用户能据此行动的话，而不是一律「请先登录」。 */
+private fun actionError(action: String, error: Throwable): String {
+    val e = error as? BiliHttpException
+    return when {
+        e == null -> tr("{action}失败，请检查网络后重试", "action" to action)
+        e.code == BiliClient.CODE_NO_CSRF ->
+            tr("当前登录信息缺少 bili_jct，无法{action}。请改用扫码登录，或重新导入完整 Cookie", "action" to action)
+        e.code == -101 || e.code == -111 -> tr("登录状态已失效，请重新登录 B 站账号")
+        e.message.isNotBlank() -> tr("{action}失败：{reason}", "action" to action, "reason" to e.message)
+        else -> tr("{action}失败，请检查网络后重试", "action" to action)
+    }
 }
 
 @Composable
@@ -391,6 +471,7 @@ private fun DetailHeader(
 @Composable
 private fun DetailActions(
     d: VideoDetail,
+    relation: VideoRelation,
     loggedIn: Boolean,
     onLike: () -> Unit,
     onCoin: () -> Unit,
@@ -404,11 +485,20 @@ private fun DetailActions(
             .padding(horizontal = NekoSpace.lg, vertical = NekoSpace.md),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        ActionItem(Icons.Outlined.FavoriteBorder, formatCount(d.stat.like), onLike)
-        ActionItem(Icons.Outlined.MonetizationOn, formatCount(d.stat.coin), onCoin)
-        ActionItem(Icons.Outlined.StarBorder, formatCount(d.stat.favorite), onFavorite)
-        ActionItem(Icons.Outlined.Share, tr("分享"), onShare)
-        ActionItem(Icons.Outlined.Subtitles, tr("弹幕设置"), onDanmakuSettings)
+        ActionItem(
+            if (relation.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            formatCount(d.stat.like), tr("点赞"), relation.liked, onLike
+        )
+        ActionItem(
+            if (relation.coins > 0) Icons.Filled.MonetizationOn else Icons.Outlined.MonetizationOn,
+            formatCount(d.stat.coin), tr("投币"), relation.coins > 0, onCoin
+        )
+        ActionItem(
+            if (relation.favorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
+            formatCount(d.stat.favorite), tr("收藏"), relation.favorited, onFavorite
+        )
+        ActionItem(Icons.Outlined.Share, tr("分享"), tr("分享"), false, onShare)
+        ActionItem(Icons.Outlined.Subtitles, tr("弹幕设置"), tr("弹幕设置"), false, onDanmakuSettings)
     }
     if (!loggedIn) {
         Text(
@@ -421,17 +511,34 @@ private fun DetailActions(
 }
 
 @Composable
-private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun ActionItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(NekoRadius.card))
+            .clickable(onClickLabel = description, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+        // 数字只是计数，读屏要念的是动作名；已点赞/已收藏用主色实心图标区分
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = if (active) colors.primary else colors.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
         Spacer(Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) colors.primary else colors.onSurfaceVariant
+        )
     }
 }
 
@@ -472,67 +579,83 @@ private fun UpRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Text(
-            when {
-                !account.isLogin -> tr("登录")
-                following -> tr("已关注")
-                else -> tr("关注")
-            },
-            style = MaterialTheme.typography.labelLarge,
-            color = if (following) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
+                .defaultMinSize(minWidth = 72.dp, minHeight = 36.dp)
+                .alpha(if (busy) 0.6f else 1f)
                 .clip(RoundedCornerShape(50))
                 .background(
                     if (following) MaterialTheme.colorScheme.surfaceContainerHighest
                     else MaterialTheme.colorScheme.primary
                 )
-                .clickable(enabled = !busy) {
+                .clickable(enabled = !busy, role = Role.Button) {
                     if (!account.isLogin) {
                         onLogin()
                     } else {
                         busy = true
                         scope.launch {
                             val next = !following
-                            val ok = runCatching { repo.follow(d.owner.mid, next) }.getOrDefault(false)
-                            if (ok) following = next
-                            else toast(context, false, tr("关注失败"))
+                            runCatching { repo.follow(d.owner.mid, next) }
+                                .onSuccess { following = next }
+                                .onFailure { showToast(context, actionError(tr("关注"), it)) }
                             busy = false
                         }
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-        )
+                .padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)
+        ) {
+            Text(
+                when {
+                    !account.isLogin -> tr("登录")
+                    following -> tr("已关注")
+                    else -> tr("关注")
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = if (following) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary
+            )
+        }
     }
 }
 
 @Composable
 private fun DetailTabs(tab: Int, commentCount: Int, onSelect: (Int) -> Unit) {
     val labels = listOf(tr("简介"), tr("评论 {count}", "count" to formatCount(commentCount.toLong())), tr("相关推荐"))
-    Row(Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)) {
-        labels.forEachIndexed { i, label ->
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onSelect(i) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (tab == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = NekoSpace.sm)) {
+            labels.forEachIndexed { i, label ->
+                val selected = tab == i
+                // 三个标签等分整行，每个都有 48dp 高的可点区域，单手更容易点中
+                Column(
                     Modifier
-                        .width(18.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (tab == i) MaterialTheme.colorScheme.primary else Color.Transparent)
-                )
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(NekoRadius.control))
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(NekoSpace.xs))
+                    Box(
+                        Modifier
+                            .width(24.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) colors.primary else Color.Transparent)
+                    )
+                }
             }
         }
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
     }
 }
 
@@ -553,8 +676,9 @@ private fun DescriptionBlock(d: VideoDetail) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clickable { expanded = !expanded }
-                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(NekoRadius.control))
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(vertical = NekoSpace.sm)
             )
         }
         Spacer(Modifier.height(NekoSpace.sm))

@@ -45,6 +45,8 @@ class SongRow extends StatefulWidget {
   final String? artwork;
   final String? artworkSeed;
   final int? index;
+  /// 专辑列。为 null 时不占位；空字符串会留出空白列，让同一列表里有专辑和
+  /// 没专辑的行仍然对齐。行本身够宽时才显示。
   final String? album;
   final bool playing;
   final bool? favorite;
@@ -78,7 +80,6 @@ class _SongRowState extends State<SongRow> {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final palette = NekoPalette.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= 1000;
     final showControls = hovered || widget.playing;
     final leading = widget.index == null
         ? null
@@ -124,7 +125,9 @@ class _SongRowState extends State<SongRow> {
                 horizontal: NekoSpace.sm,
                 vertical: 6,
               ),
-              child: Row(
+              // 按这一行实际的宽度决定要不要专辑列：窄的播放队列面板里不挤专辑
+              child: LayoutBuilder(
+                builder: (context, constraints) => Row(
                 children: [
                   if (leading != null) ...[
                     leading,
@@ -160,7 +163,7 @@ class _SongRowState extends State<SongRow> {
                       ],
                     ),
                   ),
-                  if (wide && (widget.album?.isNotEmpty ?? false)) ...[
+                  if (constraints.maxWidth >= 640 && widget.album != null) ...[
                     const SizedBox(width: NekoSpace.lg),
                     Expanded(
                       flex: 3,
@@ -204,6 +207,7 @@ class _SongRowState extends State<SongRow> {
                       ),
                     ),
                 ],
+              ),
               ),
             ),
           ),

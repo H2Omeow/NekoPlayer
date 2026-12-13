@@ -1,7 +1,6 @@
 import '../i18n/tr.dart';
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
@@ -49,6 +48,8 @@ import 'shell/player_bar.dart';
 import 'shell/queue_panel.dart';
 import 'shell/sidebar.dart';
 import 'social/social_page.dart';
+import 'video/video_fullscreen.dart';
+import 'widgets/blurred_image.dart';
 import 'widgets/settings_list.dart';
 
 export 'now_playing/now_playing_page.dart' show FullPlayer, LyricsView;
@@ -135,26 +136,18 @@ class _NekoAppState extends State<NekoApp> {
               fit: StackFit.expand,
               children: [
                 if (wallpaper) ...[
-                  ClipRect(
-                    child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(
-                        sigmaX: appearance.effectiveBlur(
-                          appearance.blur,
-                          MediaQuery.devicePixelRatioOf(context),
-                        ),
-                        sigmaY: appearance.effectiveBlur(
-                          appearance.blur,
-                          MediaQuery.devicePixelRatioOf(context),
-                        ),
-                      ),
-                      child: Image.file(
-                        File(appearance.wallpaper!),
-                        cacheWidth: 1920,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => ColoredBox(
-                          color: Theme.of(context).colorScheme.surface,
-                        ),
-                      ),
+                  // 预先算好的模糊图，不再每帧实时模糊（见 BlurredImage）
+                  BlurredImage(
+                    image: ResizeImage(
+                      FileImage(File(appearance.wallpaper!)),
+                      width: 1920,
+                    ),
+                    sigma: appearance.effectiveBlur(
+                      appearance.blur,
+                      MediaQuery.devicePixelRatioOf(context),
+                    ),
+                    fallback: ColoredBox(
+                      color: Theme.of(context).colorScheme.surface,
                     ),
                   ),
                   ColoredBox(
@@ -226,6 +219,7 @@ class _PlayerShellState extends State<PlayerShell> {
   @override
   void initState() {
     super.initState();
+    videoFullscreen.addListener(videoFullscreenChanged);
     catalog = controller.onlineSource is NativeMusicCatalog
         ? controller.onlineSource as NativeMusicCatalog
         : NativeMusicCatalog();
@@ -348,8 +342,13 @@ class _PlayerShellState extends State<PlayerShell> {
     );
   }
 
+  void videoFullscreenChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    videoFullscreen.removeListener(videoFullscreenChanged);
     widget.language.removeListener(languageChanged);
     widget.deepLinks?.removeListener(deepLinkChanged);
     site.removeListener(siteChanged);
@@ -710,6 +709,11 @@ class _PlayerShellState extends State<PlayerShell> {
             error: controller.error,
             onDismissError: controller.dismissError,
           );
+          if (videoFullscreen.value) {
+            // 视频全屏：只画内容区。内容区的 Navigator 带 GlobalKey，换位置时
+            // 播放页不会被重建，视频接着播。
+            return ColoredBox(color: Colors.black, child: content);
+          }
           final bar = PlayerBar(
             controller: controller,
             onOpenPlayer: openPlayer,

@@ -34,13 +34,19 @@ typedef struct _VideoOutputConfiguration {
   std::optional<int64_t> width;
   std::optional<int64_t> height;
   bool enable_hardware_acceleration;
+  // NekoPlayer: skip the zero-copy shared texture and hand Flutter RGBA pixels
+  // read back from the GPU renderer. Slower; a user-facing escape hatch for
+  // drivers where the shared texture shows a black picture.
+  bool force_pixel_transfer;
 
   _VideoOutputConfiguration(std::optional<int64_t> width = std::nullopt,
                             std::optional<int64_t> height = std::nullopt,
-                            bool enable_hardware_acceleration = true)
+                            bool enable_hardware_acceleration = true,
+                            bool force_pixel_transfer = false)
       : width(width),
         height(height),
-        enable_hardware_acceleration(enable_hardware_acceleration) {}
+        enable_hardware_acceleration(enable_hardware_acceleration),
+        force_pixel_transfer(force_pixel_transfer) {}
 } VideoOutputConfiguration;
 
 class VideoOutput {
@@ -74,6 +80,7 @@ class VideoOutput {
   std::optional<int64_t> height_ = std::nullopt;
   software_video::Size output_size_{0, 0};
   const bool prefer_hardware_;
+  const bool force_pixel_transfer_;
   bool readback_ = false;
   bool has_video_size_ = false;
   bool has_rendered_frame_ = false;

@@ -130,6 +130,14 @@ void MediaKitVideoPlugin::HandleMethodCall(
     }
     configuration_value.enable_hardware_acceleration =
         configuration_enable_hardware_acceleration;
+    // Optional key: older Dart callers do not send it.
+    const auto pixel_transfer =
+        configuration.find(flutter::EncodableValue("forcePixelTransfer"));
+    if (pixel_transfer != configuration.end() &&
+        std::holds_alternative<bool>(pixel_transfer->second)) {
+      configuration_value.force_pixel_transfer =
+          std::get<bool>(pixel_transfer->second);
+    }
 
     video_output_manager_->Create(
         handle_value, configuration_value,

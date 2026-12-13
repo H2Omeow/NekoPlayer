@@ -132,6 +132,10 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
         );
       }
       final all = tracks;
+      // 只要有一首带专辑，整张列表都留出专辑列，各行才对得齐
+      final albumColumn = all.any(
+        (track) => track.online?.album.isNotEmpty ?? false,
+      );
       final needle = query.trim().toLowerCase();
       final indices = [
         for (var index = 0; index < all.length; index++)
@@ -175,6 +179,7 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
                     context,
                     all[index],
                     index: index,
+                    albumColumn: albumColumn,
                     playlistId: widget.playlistId,
                     onTap: () => unawaited(player.play(all, index)),
                   );

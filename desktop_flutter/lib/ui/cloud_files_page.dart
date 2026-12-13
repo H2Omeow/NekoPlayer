@@ -14,12 +14,21 @@ import '../i18n/tr.dart';
 import 'neko_theme.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
+import 'widgets/empty_state.dart';
 
 /// 云存储：文件、额度与赞赏。与 Android 端共用 player.nekoh2o.top 的接口。
 class CloudFilesPage extends StatefulWidget {
-  const CloudFilesPage({super.key, required this.accounts, this.social});
+  const CloudFilesPage({
+    super.key,
+    required this.accounts,
+    this.social,
+    this.onLogin,
+  });
   final AccountStore accounts;
   final SocialController? social;
+
+  /// 打开 NekoPlayer 账号登录页；不提供时未登录状态只提示去设置里登录。
+  final VoidCallback? onLogin;
 
   @override
   State<CloudFilesPage> createState() => _CloudFilesPageState();
@@ -41,19 +50,42 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
   List<CloudOrder> _orders = const [];
   bool _sponsorRequested = false;
 
+  late bool _signedIn = widget.accounts.siteToken.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
+    widget.accounts.addListener(_accountsChanged);
     _reload();
   }
 
   @override
   void dispose() {
+    widget.accounts.removeListener(_accountsChanged);
     _tabs.dispose();
     super.dispose();
   }
 
+  // 在别的页面登录或退出后回来，直接切换状态，不用手动刷新
+  void _accountsChanged() {
+    final signedIn = widget.accounts.siteToken.isNotEmpty;
+    if (signedIn == _signedIn || !mounted) return;
+    _signedIn = signedIn;
+    _reload();
+  }
+
   Future<void> _reload() async {
+    if (!_signedIn) {
+      setState(() {
+        _loading = false;
+        _needSkland = false;
+        _error = null;
+        _files = const [];
+        _quota = null;
+        _usage = null;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -180,16 +212,33 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       actions: [
         IconButton(
           tooltip: tr('上传'),
-          onPressed: _needSkland ? null : _pickAndUpload,
+          onPressed: _needSkland || !_signedIn ? null : _pickAndUpload,
           icon: const Icon(Icons.cloud_upload_outlined),
         ),
         IconButton(
           tooltip: tr('刷新'),
-          onPressed: _reload,
+          onPressed: _signedIn ? _reload : null,
           icon: const Icon(Icons.refresh_rounded),
         ),
       ],
-      children: [
+      children: !_signedIn
+          ? [
+              // 未登录时额度、上传都没有意义，只给登录入口
+              EmptyState(
+                icon: Icons.cloud_off_outlined,
+                title: tr('登录后使用云存储'),
+                description: widget.onLogin == null
+                    ? tr('上传文件、生成分享链接。请先在“设置 → 账号与同步”中登录 NekoPlayer 账号。')
+                    : tr('上传文件、生成分享链接，在设备之间取用。'),
+                action: widget.onLogin == null
+                    ? null
+                    : FilledButton(
+                        onPressed: widget.onLogin,
+                        child: Text(tr('登录 NekoPlayer 账号')),
+                      ),
+              ),
+            ]
+          : [
         TabBar(
           controller: _tabs,
           isScrollable: true,

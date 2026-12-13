@@ -45,7 +45,11 @@ class _SocialPageState extends State<SocialPage> {
   @override
   void initState() {
     super.initState();
-    if (social.feed.isEmpty) unawaited(social.loadFeed());
+    // loadFeed 会立刻通知「开始加载」，外壳也在监听 social；
+    // 放在首帧之后，避免外壳在构建过程中 setState。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && social.feed.isEmpty) unawaited(social.loadFeed());
+    });
   }
 
   @override

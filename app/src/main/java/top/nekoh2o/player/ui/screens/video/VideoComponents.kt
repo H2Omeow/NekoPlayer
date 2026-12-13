@@ -201,6 +201,20 @@ fun VideoGridCard(
     }
 }
 
+/** 加载占位：形状与 [VideoGridCard] 一致，内容到达时原位替换，页面不会跳动。 */
+@Composable
+fun VideoGridCardSkeleton(modifier: Modifier = Modifier) {
+    val tone = MaterialTheme.colorScheme.surfaceContainerHigh
+    val bar = RoundedCornerShape(NekoRadius.cover)
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(bar).background(tone))
+        Spacer(Modifier.height(NekoSpace.sm))
+        Box(Modifier.fillMaxWidth().height(14.dp).clip(bar).background(tone))
+        Spacer(Modifier.height(NekoSpace.sm))
+        Box(Modifier.fillMaxWidth(0.6f).height(12.dp).clip(bar).background(tone))
+    }
+}
+
 /** 列表行卡片，搜索结果/相关推荐用。 */
 @Composable
 fun VideoListRow(

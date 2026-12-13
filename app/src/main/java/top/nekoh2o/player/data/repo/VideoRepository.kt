@@ -10,6 +10,7 @@ import top.nekoh2o.player.data.bilibili.QrState
 import top.nekoh2o.player.data.bilibili.QrTicket
 import top.nekoh2o.player.data.bilibili.VideoDetail
 import top.nekoh2o.player.data.bilibili.VideoItem
+import top.nekoh2o.player.data.bilibili.VideoRelation
 
 /**
  * 视频模块的对外门面：页面只依赖这里，换实现（插件/代理）不影响 UI。
@@ -59,9 +60,10 @@ class VideoRepository(
         color: Int = 0xFFFFFF
     ): Boolean = api.postDanmaku(cid, aid, content, progressMs, mode, fontSize, color)
 
-    suspend fun like(aid: Long): Boolean = api.like(aid)
+    suspend fun relation(aid: Long): VideoRelation = api.relation(aid)
+    suspend fun like(aid: Long, liked: Boolean = true): Boolean = api.like(aid, liked)
     suspend fun coin(aid: Long): Boolean = api.coin(aid)
-    suspend fun favorite(aid: Long): Boolean = api.favorite(aid)
+    suspend fun favorite(aid: Long, add: Boolean = true): Boolean = api.favorite(aid, add)
     suspend fun isFollowing(mid: Long): Boolean = api.isFollowing(mid)
     suspend fun follow(mid: Long, follow: Boolean): Boolean = api.follow(mid, follow)
 
@@ -69,14 +71,24 @@ class VideoRepository(
 
     suspend fun qrPoll(key: String): QrState = api.qrPoll(key)
 
-    /** 手动导入 Cookie：写入后立即拉一次 nav 补全昵称头像。 */
+    /**
+     * 手动导入 Cookie：写入后立即用 nav 校验。服务端不认（过期、抄错、被踢下线）就撤销，
+     * 否则界面显示「已登录」，点赞、投币、发弹幕却全部失败。
+     */
     suspend fun importCookie(raw: String): Boolean {
         if (!BiliSession.importCookie(raw)) return false
-        return runCatching { api.nav() }.isSuccess
+        val nav = runCatching { api.nav() }.getOrElse {
+            BiliSession.logout()
+            throw it
+        }
+        if (nav?.isLogin == true) return true
+        BiliSession.logout()
+        return false
     }
 
+    /** 进入视频页时校验一次登录态；Cookie 失效时 [BiliClient.nav] 会如实退出登录。 */
     suspend fun refreshAccount() {
-        runCatching { api.nav() }
+        if (BiliSession.isLogin()) runCatching { api.nav() }
     }
 }
 

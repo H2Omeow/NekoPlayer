@@ -209,7 +209,12 @@ bool ANGLESurfaceManager::Draw(const std::function<void()>& callback) {
     return false;
   }
   callback();
-  glFinish();
+  // glFlush, not glFinish: ANGLE renders on device_, and both consumers of the
+  // frame (ReadPixels and SharedFrame::CopyForFlutter) copy it on the same
+  // immediate context under the same mutex, so the GPU already runs the copy
+  // after the render. glFinish made this highest-priority thread spin until the
+  // GPU was done, while holding the mutex Flutter's raster thread waits on.
+  glFlush();
   return MakeCurrent(false) && SUCCEEDED(device_->GetDeviceRemovedReason());
 }
 
@@ -262,7 +267,15 @@ bool ANGLESurfaceManager::SharedFrame::CanImportOnRasterThread() {
   const auto display = eglGetCurrentDisplay();
   const auto raster_context = eglGetCurrentContext();
   if (display == EGL_NO_DISPLAY || raster_context == EGL_NO_CONTEXT) {
-    return false;
+    // Flutter's engine links its own copy of ANGLE into flutter_windows.dll,
+    // so its raster context is normally invisible through the ANGLE this
+    // plugin loads. Failing here sent every frame through the GPU->CPU->GPU
+    // pixel-transfer path (stutter, pegged GPU). The shared texture is created
+    // on Flutter's own adapter, which is what opening the handle requires, so
+    // trust it as releases before 1.5.1 did. Users whose driver still shows a
+    // black picture can turn on the compatibility switch in the video settings,
+    // which sets force_pixel_transfer.
+    return true;
   }
   if (display == raster_display_ && raster_context == raster_context_) {
     return true;

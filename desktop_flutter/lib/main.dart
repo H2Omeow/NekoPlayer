@@ -17,6 +17,8 @@ import 'data/plugin_subscriptions.dart';
 import 'data/plugins/plugin_runtime.dart';
 import 'deep_links.dart';
 import 'download_controller.dart';
+import 'playback/desktop_renderer.dart';
+import 'playback/desktop_video_controller.dart';
 import 'playback/effects_playback_engine.dart';
 import 'player_controller.dart';
 import 'ui/neko_app.dart';
@@ -33,6 +35,8 @@ Future<void> _start(List<String> arguments) async {
   if (deepLinks == null) return;
   final language = AppLanguage();
   await language.initialize();
+  await loadVideoOutputCompat();
+  await loadDesktopRenderer();
   registerBundledFontLicense();
   try {
     MediaKit.ensureInitialized();
