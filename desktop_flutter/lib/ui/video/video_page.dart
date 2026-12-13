@@ -13,6 +13,7 @@ import '../../diagnostics/crash_log.dart';
 import '../../diagnostics/mpv_logging.dart';
 import '../../playback/desktop_video_controller.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_playback.dart';
 import '../../video/video_settings.dart';
 import '../cloud_files_page.dart';
 import '../neko_theme.dart';
@@ -833,6 +834,19 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   int coins = 0;
   bool actionBusy = false;
   BiliPlaySource? source;
+
+  // 当前实际交给播放器的视频/音频地址（换过备用 CDN 后与 source 的主地址不同）
+  String _activeVideoUrl = '';
+  String _activeAudioUrl = '';
+  /// 每次换源（首次打开、切清晰度）加一，用来丢弃过期的异步结果。
+  int _openGeneration = 0;
+  /// 本次播放源是否已经换过备用地址：只换一轮，地址都失效时不会来回重试。
+  bool _backupTried = false;
+  bool _switchingBackup = false;
+  /// 新打开的文件是否已经加载出时长；换备用地址时据此决定从哪里续播。
+  bool _streamLoaded = false;
+  Duration? _openStart;
+  bool _openPlay = true;
   final danmakuFocus = FocusNode();
   int likeCount = 0;
   int coinCount = 0;
@@ -871,6 +885,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       positionTick.value = value;
     }));
     subscriptions.add(player.stream.duration.listen((value) {
+      if (value > Duration.zero) _streamLoaded = true;
       if (mounted) setState(() => duration = value);
     }));
     subscriptions.add(player.stream.playing.listen((value) {
@@ -879,7 +894,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       _revealControls();
     }));
     subscriptions.add(player.stream.error.listen((message) {
-      if (mounted) setState(() => error = message);
+      if (!mounted || _tryBackupStreams(message)) return;
+      setState(() => error = message);
     }));
     autosave = Timer.periodic(const Duration(seconds: 5), (_) {
       final d = detail;
@@ -954,13 +970,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       );
       if (!mounted) return;
       setState(() => source = playSource);
-      await player.open(
-        Media(
-          playSource.url,
-          httpHeaders: _cdnHeaders,
-          // 起播位置交给播放器，而不是 open 之后立刻 seek（那时文件还没加载完，会被丢掉）
-          start: resume > 3000 ? Duration(milliseconds: resume) : null,
-        ),
+      await _openSource(
+        playSource,
+        // 起播位置交给播放器，而不是 open 之后立刻 seek（那时文件还没加载完，会被丢掉）
+        start: resume > 3000 ? Duration(milliseconds: resume) : null,
         play: true,
       );
       await player.setRate(settings.rate);
@@ -981,16 +994,63 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     }
   }
 
-  /// 取流请求头。不能自己写死 `Range: bytes=0-`：FFmpeg 会原样重发它，
-  /// 拖动进度条或续播时请求的仍是文件开头，表现为跳转失败或从头播放。
-  /// 不写的话 FFmpeg 会自己带上正确偏移的 Range。
-  static const _cdnHeaders = {
-    'Referer': 'https://www.bilibili.com/',
-    'Origin': 'https://www.bilibili.com',
-    'Accept': '*/*',
-    'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  };
+  /// 打开一个新的播放源（首次进入、切清晰度）。CDN 请求头和外挂音轨见 [openBiliStreams]。
+  Future<void> _openSource(BiliPlaySource next, {Duration? start, required bool play}) async {
+    _openGeneration++;
+    _backupTried = false;
+    _switchingBackup = false;
+    _openStart = start;
+    _openPlay = play;
+    CrashLog.info(
+      'mpv-video',
+      'bili source qn=${next.quality} dash=${next.dash} codec=${next.codecId} '
+          'audio=${next.audioId} backups=${next.videoUrls.length - 1}/${next.audioUrls.isEmpty ? 0 : next.audioUrls.length - 1}',
+    );
+    await _openStreams(next.url, next.audioUrl, start: start, play: play);
+  }
+
+  Future<void> _openStreams(String videoUrl, String audioUrl, {Duration? start, required bool play}) {
+    _activeVideoUrl = videoUrl;
+    _activeAudioUrl = audioUrl;
+    _streamLoaded = false;
+    return openBiliStreams(player, videoUrl: videoUrl, audioUrl: audioUrl, start: start, play: play);
+  }
+
+  /// 播放器报错时先试 `backup_url`。返回 true 表示这条错误已经接手处理，不用显示。
+  ///
+  /// 每个播放源只换一轮：探测出能用的视频/音频地址后从当前位置重新打开；
+  /// 探测下来还是原来的地址（说明不是 CDN 的问题）或都不通，就照常显示错误。
+  bool _tryBackupStreams(String message) {
+    // 正在换地址：这期间的报错属于上一次尝试（视频和外挂音轨各报一次），不用管
+    if (_switchingBackup) return true;
+    final current = source;
+    if (current == null || _backupTried || !current.hasBackups) return false;
+    _backupTried = true;
+    _switchingBackup = true;
+    unawaited(_switchToBackups(current, message));
+    return true;
+  }
+
+  Future<void> _switchToBackups(BiliPlaySource current, String message) async {
+    final generation = _openGeneration;
+    final resumeAt = _streamLoaded && position > Duration.zero ? position : _openStart;
+    final resumePlay = _streamLoaded ? playing : _openPlay;
+    try {
+      final video = await firstReachableUrl(current.videoUrls, probeBiliStream);
+      final audio = current.audioUrls.isEmpty ? '' : await firstReachableUrl(current.audioUrls, probeBiliStream);
+      if (!mounted || generation != _openGeneration) return;
+      if (video == null || audio == null || (video == _activeVideoUrl && audio == _activeAudioUrl)) {
+        setState(() => error = message);
+        return;
+      }
+      CrashLog.warn('mpv-video', 'bili CDN stream failed, switching to a backup URL');
+      await _openStreams(video, audio, start: resumeAt, play: resumePlay);
+    } catch (_) {
+      if (mounted && generation == _openGeneration) setState(() => error = message);
+    } finally {
+      _switchingBackup = false;
+    }
+  }
 
   void _toggleFullscreen() {
     setState(() => fullscreen = !fullscreen);
@@ -1838,7 +1898,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               onPressed: () => Navigator.of(context).pop(qn),
               child: Row(
                 children: [
-                  Expanded(child: Text(qualityLabel(qn))),
+                  Expanded(child: Text(source?.labelFor(qn) ?? qualityLabel(qn))),
                   if (qn == source?.quality) Icon(Icons.check, size: 18, color: Theme.of(context).colorScheme.primary),
                 ],
               ),
@@ -1866,12 +1926,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       final next = await widget.client.playUrl(widget.video.bvid, d.cid, qn: choice);
       if (!mounted) return;
       setState(() => source = next);
-      await player.open(
-        Media(
-          next.url,
-          httpHeaders: _cdnHeaders,
-          start: resumeAt > Duration.zero ? resumeAt : null,
-        ),
+      await _openSource(
+        next,
+        start: resumeAt > Duration.zero ? resumeAt : null,
         play: wasPlaying,
       );
     } catch (failure) {

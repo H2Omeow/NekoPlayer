@@ -28,6 +28,8 @@ import '../social_controller.dart';
 import '../sync/account_verifier.dart';
 import '../sync/cloud_sync_controller.dart';
 import '../sync/sync_state_store.dart';
+import '../update/update_checker.dart';
+import '../update/update_controller.dart';
 import 'account_music_page.dart';
 import 'catalog_browse_page.dart';
 import 'comments_page.dart';
@@ -43,6 +45,7 @@ import 'now_playing/now_playing_page.dart';
 import 'online_search_page.dart';
 import 'plugin_subscriptions_page.dart';
 import 'settings/settings_page.dart';
+import 'settings/update_dialog.dart';
 import 'shell/destinations.dart';
 import 'shell/player_bar.dart';
 import 'shell/queue_panel.dart';
@@ -164,6 +167,7 @@ class _NekoAppState extends State<NekoApp> {
           controller: widget.controller,
           deepLinks: widget.deepLinks,
           language: widget.language,
+          checkForUpdates: true,
         ),
       );
     },
@@ -178,11 +182,16 @@ class PlayerShell extends StatefulWidget {
     required this.controller,
     this.deepLinks,
     AppLanguage? language,
+    this.checkForUpdates = false,
   }) : language = language ?? AppLanguage();
 
   final PlayerController controller;
   final DeepLinkRouter? deepLinks;
   final AppLanguage language;
+
+  /// 启动后是否在后台自动检查更新（还要看设置里的开关）。只有正式启动的应用打开，
+  /// 界面测试里构造的外壳不会联网。
+  final bool checkForUpdates;
 
   @override
   State<PlayerShell> createState() => _PlayerShellState();
@@ -207,6 +216,9 @@ class _PlayerShellState extends State<PlayerShell> {
   late final CloudSyncController cloudSync;
   late final DesktopIntegration integration;
   late final LibraryActions actions;
+  late final UpdateController updates;
+  /// 自动检查发现新版本时视频正处于全屏，等退出全屏再弹窗。
+  ReleaseInfo? pendingUpdate;
   final contentNavigator = GlobalKey<NavigatorState>();
   bool _profileOpen = false;
 
@@ -248,6 +260,11 @@ class _PlayerShellState extends State<PlayerShell> {
     );
     integration.onUri = (uri) => widget.deepLinks?.open(uri);
     unawaited(integration.initialize());
+    updates = UpdateController(
+      store: PreferencesUpdateStore(SharedPreferencesAsync()),
+    );
+    unawaited(updates.load());
+    if (widget.checkForUpdates) updates.scheduleAutoCheck(offerUpdate);
     widget.language.addListener(languageChanged);
     actions = LibraryActions(
       player: controller,
@@ -344,6 +361,21 @@ class _PlayerShellState extends State<PlayerShell> {
 
   void videoFullscreenChanged() {
     if (mounted) setState(() {});
+    final pending = pendingUpdate;
+    if (pending != null && !videoFullscreen.value) {
+      pendingUpdate = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => offerUpdate(pending));
+    }
+  }
+
+  /// 自动检查发现新版本：弹出更新提示（全屏看视频时先不打扰）。
+  void offerUpdate(ReleaseInfo release) {
+    if (!mounted) return;
+    if (videoFullscreen.value) {
+      pendingUpdate = release;
+      return;
+    }
+    unawaited(showUpdateDialog(context, controller: updates, release: release));
   }
 
   @override
@@ -356,6 +388,7 @@ class _PlayerShellState extends State<PlayerShell> {
     social.dispose();
     unawaited(dynamicLyrics.dispose());
     integration.dispose();
+    updates.dispose();
     catalog.subscriptions?.removeListener(subscriptionChanged);
     onlineSearch.dispose();
     cloudSync.dispose();
@@ -638,6 +671,7 @@ class _PlayerShellState extends State<PlayerShell> {
       integration: integration,
       language: widget.language,
       social: social,
+      updates: updates,
     ),
     _ => collectionPage(destination),
   };

@@ -9,7 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// 桌面端直接走 B 站的公开 Web 接口，不依赖 JS 插件：
 /// * 搜索 / 详情 / 相关推荐 / 热门走 `x/web-interface/*`；
-/// * 取流走 `x/player/wbi/playurl`（`fnval=1` 拿 mp4 直链，mpv 可直接放）；
+/// * 取流走 `x/player/wbi/playurl`：优先要 DASH（`fnval=4048`，视频、音频分开的两路流，
+///   1080P 及以上只有 DASH 才给），没有 DASH 时退回 `fnval=1` 的 mp4 单文件；
 /// * 弹幕走 `x/v2/dm/web/seg.so`，返回 protobuf，这里手写解码（不引第三方）。
 ///
 /// wbi 签名（`w_rid`）只在少数接口上强制，但带上更稳，所以统一加。
@@ -128,13 +129,113 @@ class BiliPlaySource {
     required this.label,
     required this.acceptQuality,
     required this.acceptLabels,
+    this.backupUrls = const [],
+    this.audioUrl = '',
+    this.audioBackupUrls = const [],
+    this.dash = false,
+    this.codecId = 0,
+    this.audioId = 0,
   });
 
+  /// DASH 时是纯视频流；durl（mp4 单文件）时音视频在同一个文件里。
   final String url;
   final int quality;
   final String label;
+
+  /// 清晰度菜单可选的档位（qn，从高到低），与 [acceptLabels] 按下标一一对应。
   final List<int> acceptQuality;
   final List<String> acceptLabels;
+
+  /// 视频的备用 CDN 地址（`backup_url`），主地址失败时依次尝试。
+  final List<String> backupUrls;
+
+  /// 独立的音频流（只有 DASH 才有）；空字符串表示没有独立音频。
+  final String audioUrl;
+  final List<String> audioBackupUrls;
+
+  /// 是否来自 DASH（视频和音频分开）。
+  final bool dash;
+
+  /// 视频编码：7=AVC/H.264，12=HEVC，13=AV1；durl 时为 0。
+  final int codecId;
+
+  /// 音频流 id：30216=64K，30232=132K，30280=192K；没有独立音频时为 0。
+  final int audioId;
+
+  /// 视频的主地址在前、备用地址在后（去重、去空）。
+  List<String> get videoUrls => distinctUrls([url, ...backupUrls]);
+
+  /// 音频的主地址在前、备用地址在后；没有独立音频时为空。
+  List<String> get audioUrls =>
+      audioUrl.isEmpty ? const [] : distinctUrls([audioUrl, ...audioBackupUrls]);
+
+  /// 视频或音频是否还有备用地址可换。
+  bool get hasBackups => videoUrls.length > 1 || audioUrls.length > 1;
+
+  /// 清晰度菜单里某一档的名称：优先用接口给的 `accept_description`，取不到时用内置名称。
+  String labelFor(int qn) {
+    final index = acceptQuality.indexOf(qn);
+    if (index >= 0 && index < acceptLabels.length && acceptLabels[index].isNotEmpty) {
+      return acceptLabels[index];
+    }
+    return qualityLabel(qn);
+  }
+}
+
+/// DASH 里的一路视频流或音频流。
+class BiliDashStream {
+  const BiliDashStream({
+    required this.id,
+    required this.url,
+    this.backupUrls = const [],
+    this.bandwidth = 0,
+    this.codecId = 0,
+    this.width = 0,
+    this.height = 0,
+    this.frameRate = '',
+  });
+
+  /// 视频流是清晰度 qn（80=1080P、112=1080P+…），音频流是音质 id（30280=192K…）。
+  final int id;
+  final String url;
+  final List<String> backupUrls;
+  final int bandwidth;
+
+  /// 7=AVC/H.264，12=HEVC，13=AV1；音频流通常为 0。
+  final int codecId;
+  final int width;
+  final int height;
+  final String frameRate;
+
+  /// 主地址在前、备用地址在后（去重、去空）。
+  List<String> get urls => distinctUrls([url, ...backupUrls]);
+
+  /// 解析 `dash.video[]` / `dash.audio[]` 的一项。
+  ///
+  /// 接口里同一个字段有下划线（`base_url`、`backup_url`）和驼峰（`baseUrl`、`backupUrl`）
+  /// 两种写法，有时还同时出现，两种都认。没有任何可用地址时返回 null。
+  static BiliDashStream? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final urls = distinctUrls([
+      for (final key in const ['base_url', 'baseUrl'])
+        if (raw[key] is String) normalizeUrl(raw[key] as String),
+      for (final key in const ['backup_url', 'backupUrl'])
+        if (raw[key] is List)
+          for (final item in raw[key] as List)
+            if (item is String) normalizeUrl(item),
+    ]);
+    if (urls.isEmpty) return null;
+    return BiliDashStream(
+      id: _asInt(raw['id']),
+      url: urls.first,
+      backupUrls: urls.skip(1).toList(growable: false),
+      bandwidth: _asInt(raw['bandwidth']),
+      codecId: _asInt(raw['codecid'] ?? raw['codecId']),
+      width: _asInt(raw['width']),
+      height: _asInt(raw['height']),
+      frameRate: '${raw['frame_rate'] ?? raw['frameRate'] ?? ''}',
+    );
+  }
 }
 
 class BiliAccount {
@@ -444,31 +545,14 @@ class BiliClient {
     return list.whereType<Map>().map(_videoFromSearch).toList(growable: false);
   }
 
-  Future<BiliPlaySource> playUrl(String bvid, int cid, {int qn = 80}) async {
-    final body = await _getJson(
+  Future<BiliPlaySource> playUrl(String bvid, int cid, {int qn = 80}) => resolvePlaySource(
+    (fnval) => _getJson(
       'https://api.bilibili.com/x/player/wbi/playurl'
-      '?bvid=$bvid&cid=$cid&qn=$qn&fnval=1&fnver=0&fourk=1',
+      '?bvid=$bvid&cid=$cid&qn=$qn&fnval=$fnval&fnver=0&fourk=1',
       signed: true,
-    );
-    final data = body['data'];
-    if (data is! Map) throw const BiliException('取播放地址失败（可能需要登录或视频受限）');
-    final durl = data['durl'];
-    String url = '';
-    if (durl is List && durl.isNotEmpty && durl.first is Map) {
-      url = normalizeUrl(((durl.first as Map)['url'] as String?) ?? '');
-    }
-    if (url.isEmpty) throw const BiliException('该视频暂无可用直链');
-    final quality = (data['quality'] as num?)?.toInt() ?? qn;
-    final accepts = (data['accept_quality'] as List?)?.map((e) => (e as num).toInt()).toList() ?? const <int>[];
-    final labels = (data['accept_description'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
-    return BiliPlaySource(
-      url: url,
-      quality: quality,
-      label: qualityLabel(quality),
-      acceptQuality: accepts,
-      acceptLabels: labels,
-    );
-  }
+    ),
+    qn: qn,
+  );
 
   Future<List<BiliDanmaku>> danmaku(int cid, int aid, {int segment = 1}) async {
     final uri = Uri.parse(
@@ -910,6 +994,164 @@ String wbiQuery(Map<String, String> params) {
   final sorted = params.keys.toList()..sort();
   return sorted.map((k) => '${Uri.encodeComponent(k)}=${Uri.encodeComponent(params[k]!.replaceAll(strip, ''))}').join('&');
 }
+
+// ==================== 取流（DASH / durl） ====================
+
+/// DASH 取流参数：16(DASH) | 64(HDR) | 128(4K) | 256(杜比音频) | 512(杜比视界) | 1024(8K) | 2048(AV1)。
+const biliDashFnval = 4048;
+
+/// 不支持 DASH 时的旧参数：mp4 单文件（最高只给 720P/1080P）。
+const biliDurlFnval = 1;
+
+/// 不提供的档位：125=HDR、126=杜比视界、127=8K（需要专门的解码和显示链路）。安卓端同一套规则。
+const biliExcludedQualities = {125, 126, 127};
+
+/// 同一档清晰度内的编码优先级：AVC 兼容性最好（几乎所有显卡都能硬解），其次 HEVC，最后 AV1。
+int _codecRank(int codecId) => switch (codecId) {
+  7 => 0,
+  12 => 1,
+  13 => 2,
+  _ => 3,
+};
+
+/// 取流：先要 DASH；响应里没有 `dash`（或过滤后没有视频流）时，用 `fnval=1` 再请求一次走 durl。
+///
+/// [fetch] 按给定的 fnval 请求 playurl 并返回整个响应体（测试里换成假数据）。
+Future<BiliPlaySource> resolvePlaySource(
+  Future<Map<String, dynamic>> Function(int fnval) fetch, {
+  required int qn,
+}) async {
+  final body = await fetch(biliDashFnval);
+  final data = body['data'];
+  if (data is Map) {
+    final dash = parseDashPlaySource(data, qn: qn);
+    if (dash != null) return dash;
+  }
+  // 少数视频（老视频、部分付费或试看内容）不给 DASH，按旧方式要 mp4 单文件
+  final legacy = await fetch(biliDurlFnval);
+  final legacyData = legacy['data'];
+  if (legacyData is! Map) throw const BiliException('取播放地址失败（可能需要登录或视频受限）');
+  return parseDurlPlaySource(legacyData, qn: qn);
+}
+
+/// 按 qn 分组，每组按编码优先级 AVC > HEVC > AV1 只留一路，去掉 125/126/127；结果按 qn 从高到低。
+List<BiliDashStream> pickDashVideos(Iterable<BiliDashStream> videos) {
+  final best = <int, BiliDashStream>{};
+  for (final video in videos) {
+    if (video.id <= 0 || biliExcludedQualities.contains(video.id)) continue;
+    final current = best[video.id];
+    if (current == null || _codecRank(video.codecId) < _codecRank(current.codecId)) {
+      best[video.id] = video;
+    }
+  }
+  return best.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+}
+
+/// 目标清晰度：有请求的档位就用它；否则用不超过请求档位的最高档；再没有就用最低档。
+int? pickTargetQuality(Iterable<int> available, int requested) {
+  final list = available.toList();
+  if (list.isEmpty) return null;
+  if (list.contains(requested)) return requested;
+  final lower = list.where((qn) => qn <= requested).toList();
+  if (lower.isNotEmpty) return lower.reduce((a, b) => a > b ? a : b);
+  return list.reduce((a, b) => a < b ? a : b);
+}
+
+/// 音频取 bandwidth 最高的一路（不看 `dash.dolby` / `dash.flac`）。
+BiliDashStream? pickDashAudio(Iterable<BiliDashStream> audios) {
+  BiliDashStream? best;
+  for (final audio in audios) {
+    if (best == null || audio.bandwidth > best.bandwidth) best = audio;
+  }
+  return best;
+}
+
+/// `accept_quality` 与 `accept_description` 按下标对应成 qn → 名称；对不上的下标跳过。
+Map<int, String> acceptLabelMap(Map data) {
+  final qualities = data['accept_quality'];
+  final labels = data['accept_description'];
+  if (qualities is! List || labels is! List) return const {};
+  return {
+    for (var i = 0; i < qualities.length && i < labels.length; i++)
+      if (_asInt(qualities[i]) > 0 && '${labels[i]}'.isNotEmpty) _asInt(qualities[i]): '${labels[i]}',
+  };
+}
+
+List<BiliDashStream> _dashStreams(Object? raw) => raw is List
+    ? raw.map(BiliDashStream.fromJson).whereType<BiliDashStream>().toList(growable: false)
+    : const [];
+
+/// 解析 `data.dash`。没有 dash 或过滤后没有视频流时返回 null（调用方回退 durl）。
+///
+/// 清晰度菜单只列 `dash.video` 里真正有流的档位（从高到低）。
+BiliPlaySource? parseDashPlaySource(Map data, {required int qn}) {
+  final dash = data['dash'];
+  if (dash is! Map) return null;
+  final videos = pickDashVideos(_dashStreams(dash['video']));
+  if (videos.isEmpty) return null;
+  final qualities = [for (final video in videos) video.id];
+  final target = pickTargetQuality(qualities, qn)!;
+  final video = videos.firstWhere((item) => item.id == target);
+  final audio = pickDashAudio(_dashStreams(dash['audio']));
+  final labels = acceptLabelMap(data);
+  return BiliPlaySource(
+    url: video.url,
+    backupUrls: video.backupUrls,
+    audioUrl: audio?.url ?? '',
+    audioBackupUrls: audio?.backupUrls ?? const [],
+    quality: target,
+    label: qualityLabel(target),
+    acceptQuality: qualities,
+    acceptLabels: [for (final item in qualities) labels[item] ?? qualityLabel(item)],
+    dash: true,
+    codecId: video.codecId,
+    audioId: audio?.id ?? 0,
+  );
+}
+
+/// 解析旧的 `data.durl`（mp4 单文件，音视频在一起）。没有地址时抛出 [BiliException]。
+BiliPlaySource parseDurlPlaySource(Map data, {required int qn}) {
+  final durl = data['durl'];
+  final first = durl is List && durl.isNotEmpty && durl.first is Map ? durl.first as Map : const {};
+  final urls = distinctUrls([
+    if (first['url'] is String) normalizeUrl(first['url'] as String),
+    for (final key in const ['backup_url', 'backupUrl'])
+      if (first[key] is List)
+        for (final item in first[key] as List)
+          if (item is String) normalizeUrl(item),
+  ]);
+  if (urls.isEmpty) throw const BiliException('该视频暂无可用直链');
+  final quality = data['quality'] is num ? _asInt(data['quality']) : qn;
+  final labels = acceptLabelMap(data);
+  final accepts = [
+    if (data['accept_quality'] is List)
+      for (final item in data['accept_quality'] as List)
+        if (_asInt(item) > 0 && !biliExcludedQualities.contains(_asInt(item))) _asInt(item),
+  ];
+  return BiliPlaySource(
+    url: urls.first,
+    backupUrls: urls.skip(1).toList(growable: false),
+    quality: quality,
+    label: qualityLabel(quality),
+    acceptQuality: accepts,
+    acceptLabels: [for (final item in accepts) labels[item] ?? qualityLabel(item)],
+  );
+}
+
+/// 去掉空串和重复项，保持原顺序。
+List<String> distinctUrls(Iterable<String> urls) {
+  final seen = <String>{};
+  return [
+    for (final url in urls)
+      if (url.isNotEmpty && seen.add(url)) url,
+  ];
+}
+
+int _asInt(Object? value) => switch (value) {
+  num() => value.toInt(),
+  String() => int.tryParse(value.trim()) ?? 0,
+  _ => 0,
+};
 
 String keyFromUrl(String url) {
   final file = url.split('/').last;

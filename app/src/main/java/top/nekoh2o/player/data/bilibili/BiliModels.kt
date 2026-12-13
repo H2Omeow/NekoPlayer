@@ -110,8 +110,33 @@ data class BiliPlayData(
     @SerialName("accept_quality") val acceptQuality: List<Int> = emptyList(),
     @SerialName("accept_description") val acceptDescription: List<String> = emptyList(),
     val durl: List<BiliDurl> = emptyList(),
+    val dash: BiliDash? = null,
     val timelength: Long = 0
 )
+
+/** DASH 取流（fnval=4048）：音视频分开，1080P 以上只在这里有。 */
+@Serializable
+data class BiliDash(
+    val video: List<BiliDashStream> = emptyList(),
+    val audio: List<BiliDashStream> = emptyList()
+)
+
+/** 同一字段网页接口有时给 snake_case、有时给 camelCase，两种都收。 */
+@Serializable
+data class BiliDashStream(
+    val id: Int = 0,
+    @SerialName("base_url") val baseUrlSnake: String = "",
+    @SerialName("baseUrl") val baseUrlCamel: String = "",
+    @SerialName("backup_url") val backupSnake: List<String> = emptyList(),
+    @SerialName("backupUrl") val backupCamel: List<String> = emptyList(),
+    val bandwidth: Long = 0,
+    val codecid: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0
+) {
+    val url: String get() = baseUrlSnake.ifEmpty { baseUrlCamel }
+    val backups: List<String> get() = backupSnake.ifEmpty { backupCamel }
+}
 
 @Serializable
 data class BiliRelatedData(
@@ -293,7 +318,12 @@ data class PlaySource(
     val qualityLabel: String,
     val backupUrl: String = "",
     val acceptQuality: List<Int> = emptyList(),
-    val acceptLabels: List<String> = emptyList()
+    val acceptLabels: List<String> = emptyList(),
+    /** DASH 时的独立音轨；为空表示 [url] 本身带声音（MP4 直链）。 */
+    val audioUrl: String = "",
+    val audioBackupUrl: String = "",
+    /** 视频编码：7=AVC，12=HEVC，13=AV1；MP4 直链为 0。 */
+    val codecId: Int = 0
 )
 
 data class BiliAccount(

@@ -114,7 +114,7 @@ fun PlayerSettingsSheet(
                 SheetTitle(tr("播放设置"), action = tr("恢复默认"), onAction = onReset)
                 ChoiceRow(
                     tr("默认清晰度"),
-                    listOf("1080P" to 80f, "720P" to 64f, "480P" to 32f, "360P" to 16f),
+                    listOf("4K" to 120f, "1080P+" to 112f, "1080P" to 80f, "720P" to 64f, "480P" to 32f, "360P" to 16f),
                     p.defaultQuality.toFloat()
                 ) { v -> set { it.copy(defaultQuality = v.toInt()) } }
                 ChoiceRow(
@@ -210,12 +210,17 @@ private fun SliderRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceRow(label: String, options: List<Pair<String, T>>, value: T, onChange: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = 6.dp)) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 选项多时（如清晰度）自动换行，窄屏不会被挤出屏幕
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             options.forEach { (text, v) ->
                 val selected = v == value
                 Text(

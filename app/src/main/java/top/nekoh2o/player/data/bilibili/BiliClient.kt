@@ -88,32 +88,34 @@ class BiliClient(
         )
     }
 
-    suspend fun playUrl(bvid: String, cid: Long, qn: Int = 80): PlaySource {
+    /**
+     * 取播放地址。先要 DASH（音视频分开，1080P 及以上只在这里有）；
+     * 没有 DASH 或本机解不了其中任何一条视频流时，再退回 MP4 直链（只有 360P/720P）。
+     */
+    suspend fun playUrl(
+        bvid: String,
+        cid: Long,
+        qn: Int = 80,
+        codecs: Set<Int> = VideoCodecs.supported
+    ): PlaySource {
+        val dash = requestPlay(bvid, cid, qn, fnval = "4048")
+        pickDash(dash, qn, codecs)?.let { return it }
+        return pickDurl(requestPlay(bvid, cid, qn, fnval = "1"))
+    }
+
+    private suspend fun requestPlay(bvid: String, cid: Long, qn: Int, fnval: String): BiliPlayData {
         val params = linkedMapOf(
             "bvid" to bvid,
             "cid" to cid.toString(),
             "qn" to qn.toString(),
-            "fnval" to "1",   // 1 = mp4 直链，ExoPlayer 单个 MediaItem 即可播
+            "fnval" to fnval,
             "fnver" to "0",
-            "fourk" to "0"
+            "fourk" to "1"
         )
         val text = getJson("https://api.bilibili.com/x/player/wbi/playurl?${signed(params)}")
         val resp = json.decodeFromString<BiliResp<BiliPlayData>>(text)
         if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
-        val d = resp.data ?: throw BiliHttpException(-404, "无播放地址")
-        val first = d.durl.firstOrNull() ?: throw BiliHttpException(-404, "无播放地址")
-        val label = d.acceptQuality.indexOf(d.quality)
-            .takeIf { it >= 0 && it < d.acceptDescription.size }
-            ?.let { d.acceptDescription[it] }
-            ?: qualityLabel(d.quality)
-        return PlaySource(
-            url = first.url,
-            backupUrl = first.backupUrl.firstOrNull().orEmpty(),
-            quality = d.quality,
-            qualityLabel = label,
-            acceptQuality = d.acceptQuality,
-            acceptLabels = d.acceptDescription
-        )
+        return resp.data ?: throw BiliHttpException(-404, "无播放地址")
     }
 
     // ==================== 弹幕 ====================
@@ -563,6 +565,59 @@ class BiliClient(
             raw.startsWith("http") -> raw
             else -> raw
         }
+
+        /** HDR / 杜比视界 / 8K：需要对应屏幕和解码能力，普通手机放出来颜色发灰或卡顿，不提供。 */
+        private val SKIPPED_QUALITIES = setOf(125, 126, 127)
+
+        /**
+         * 从 DASH 里选流：每个清晰度按 [VideoCodecs.PREFERENCE] 取本机能解的一条；
+         * 有请求的清晰度就用它，否则用不超过它的最高一档，再没有就用最低档。音频取码率最高的一条。
+         */
+        internal fun pickDash(d: BiliPlayData, qn: Int, codecs: Set<Int>): PlaySource? {
+            val dash = d.dash ?: return null
+            val byQuality = dash.video
+                .filter { it.id !in SKIPPED_QUALITIES && it.url.isNotEmpty() && it.codecid in codecs }
+                .groupBy { it.id }
+                .mapValues { (_, streams) ->
+                    streams.minBy { VideoCodecs.PREFERENCE.indexOf(it.codecid).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+                }
+            if (byQuality.isEmpty()) return null
+            val qualities = byQuality.keys.sortedDescending()
+            val chosen = qualities.firstOrNull { it == qn } ?: qualities.firstOrNull { it < qn } ?: qualities.last()
+            val video = byQuality.getValue(chosen)
+            val audio = dash.audio.filter { it.url.isNotEmpty() }.maxByOrNull { it.bandwidth }
+            return PlaySource(
+                url = normalizeUrl(video.url),
+                backupUrl = video.backups.firstOrNull()?.let(::normalizeUrl).orEmpty(),
+                quality = chosen,
+                qualityLabel = labelFor(d, chosen),
+                acceptQuality = qualities,
+                acceptLabels = qualities.map { labelFor(d, it) },
+                audioUrl = audio?.url?.let(::normalizeUrl).orEmpty(),
+                audioBackupUrl = audio?.backups?.firstOrNull()?.let(::normalizeUrl).orEmpty(),
+                codecId = video.codecid
+            )
+        }
+
+        /** MP4 直链（fnval=1）：一个地址同时带音视频，B 站只给 360P/720P。 */
+        internal fun pickDurl(d: BiliPlayData): PlaySource {
+            val first = d.durl.firstOrNull() ?: throw BiliHttpException(-404, "无播放地址")
+            return PlaySource(
+                url = first.url,
+                backupUrl = first.backupUrl.firstOrNull().orEmpty(),
+                quality = d.quality,
+                qualityLabel = labelFor(d, d.quality),
+                acceptQuality = d.acceptQuality,
+                acceptLabels = d.acceptDescription
+            )
+        }
+
+        private fun labelFor(d: BiliPlayData, qn: Int): String =
+            d.acceptQuality.indexOf(qn)
+                .takeIf { it >= 0 && it < d.acceptDescription.size }
+                ?.let { d.acceptDescription[it] }
+                ?.takeIf { it.isNotBlank() }
+                ?: qualityLabel(qn)
 
         fun qualityLabel(qn: Int): String = when (qn) {
             127 -> "8K"

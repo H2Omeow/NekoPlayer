@@ -18,6 +18,7 @@ import '../../player_controller.dart';
 import '../../site_controller.dart';
 import '../../sync/cloud_sync_controller.dart';
 import '../../sync/sync_section.dart';
+import '../../update/update_controller.dart';
 import '../accounts_panel.dart';
 import '../appearance_page.dart';
 import '../audio_cache_page.dart';
@@ -34,6 +35,7 @@ import '../plugin_subscriptions_page.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/page_layout.dart';
 import '../widgets/settings_list.dart';
+import 'update_dialog.dart';
 
 final qualities = [
   ('standard', tr('标准')),
@@ -59,6 +61,7 @@ class SettingsPage extends StatelessWidget {
     required this.integration,
     required this.language,
     this.social,
+    this.updates,
   });
 
   final PlayerController player;
@@ -68,6 +71,9 @@ class SettingsPage extends StatelessWidget {
   final CloudSyncController cloudSync;
   final DesktopIntegration integration;
   final AppLanguage language;
+
+  /// 检查更新；为 null 时不显示更新相关的设置项。
+  final UpdateController? updates;
 
   void push(BuildContext context, Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -134,6 +140,7 @@ class SettingsPage extends StatelessWidget {
       catalog.accounts,
       integration,
       language,
+      ?updates,
     ]),
     builder: (context, _) {
       final appearance = AppearanceScope.maybeOf(context);
@@ -462,6 +469,42 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
               ),
+              if (updates case final updates?) ...[
+                SettingsTile(
+                  icon: Icons.system_update_alt_rounded,
+                  title: tr('检查更新'),
+                  subtitle: updates.checking
+                      ? tr('正在检查…')
+                      : tr('从 GitHub 获取最新正式版'),
+                  trailing: updates.checking
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: updates.checking
+                      ? null
+                      : () => unawaited(
+                          checkForUpdatesManually(context, updates),
+                        ),
+                ),
+                SettingsSwitchTile(
+                  icon: Icons.update_rounded,
+                  title: tr('自动检查更新'),
+                  subtitle: tr('启动时检查，一天最多一次；有新版本时提醒'),
+                  value: updates.autoCheck,
+                  onChanged: (value) => unawaited(updates.setAutoCheck(value)),
+                ),
+                SettingsTile(
+                  icon: Icons.public_rounded,
+                  title: tr('更新源'),
+                  subtitle: tr('GitHub 在国内较慢时，可改用镜像检查和下载'),
+                  value: updates.sourceChoice == 'custom'
+                      ? updates.customMirror
+                      : updateSourceLabel(updates.sourceChoice),
+                  onTap: () => unawaited(pickUpdateSource(context, updates)),
+                ),
+              ],
               SettingsTile(
                 icon: Icons.info_outline_rounded,
                 title: tr('版本'),

@@ -62,9 +62,10 @@ import top.nekoh2o.player.ui.Immersive
 import top.nekoh2o.player.ui.theme.NekoSolid
 import top.nekoh2o.player.ui.theme.NekoSpace
 
-private fun qualityFor(base: Int, step: Int): Int {
-    val order = intArrayOf(80, 64, 32, 16)
-    val start = order.indexOf(base).coerceAtLeast(0)
+/** 默认清晰度逐级降档：播放失败一次降一档（直链失效、本机解不了 4K 等）。 */
+internal fun qualityFor(base: Int, step: Int): Int {
+    val order = intArrayOf(120, 112, 80, 64, 32, 16)
+    val start = order.indexOfFirst { it <= base }.let { if (it < 0) order.size - 1 else it }
     return order[(start + step).coerceAtMost(order.size - 1)]
 }
 
@@ -270,7 +271,7 @@ fun VideoDetailScreen(
                             },
                             onProgress = { pos, _ -> positionMs = pos; onProgress(pos, d.item.durationSec * 1000L) },
                             onFatalError = {
-                                if (qualityStep < 2) {
+                                if (qualityStep < 3) {
                                     qualityStep += 1
                                     retryKey += 1
                                 }

@@ -35,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -43,6 +45,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.coroutineScope
@@ -57,6 +61,16 @@ import top.nekoh2o.player.data.store.PlayerSettings
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+private val RetryableErrors = setOf(
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+)
 
 /** B 站视频源需要的请求头；缺失会被 403。 */
 private fun biliHeaders(): Map<String, String> {
@@ -96,15 +110,25 @@ fun VideoPlayerBox(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
 
-    val exo = remember {
+    val dataSource = remember {
         val http = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(biliHeaders())
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(20_000)
-        val ds = DefaultDataSource.Factory(context, http)
+        DefaultDataSource.Factory(context, http)
+    }
+    val exo = remember {
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(ds))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            // 申请音频焦点：开始放视频时后台音乐会暂停，不再两路声音叠在一起（叠加后响处容易削波破音）
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true
+            )
             .build()
             .apply {
                 repeatMode = Player.REPEAT_MODE_OFF
@@ -147,12 +171,8 @@ fun VideoPlayerBox(
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 errorText = error.errorCodeName + "：" + (error.message ?: tr("播放失败"))
                 buffering = false
-                if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
-                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
-                ) {
-                    onFatalError()
-                }
+                // 直链失效、或本机解不了这一档（如 4K）时，交给上层换链接并降一档清晰度
+                if (error.errorCode in RetryableErrors) onFatalError()
             }
         }
         exo.addListener(listener)
@@ -161,8 +181,8 @@ fun VideoPlayerBox(
 
     // 媒体源切换：只在首次使用导航带入的进度，之后换源/重试都从当前位置继续
     var startConsumed by remember { mutableStateOf(false) }
-    LaunchedEffect(source?.url) {
-        val url = source?.url ?: return@LaunchedEffect
+    LaunchedEffect(source?.url, source?.audioUrl) {
+        val src = source ?: return@LaunchedEffect
         val resumeAt = when {
             !startConsumed && startPositionMs > 0 -> startPositionMs
             else -> exo.currentPosition.coerceAtLeast(0L)
@@ -170,7 +190,20 @@ fun VideoPlayerBox(
         startConsumed = true
         ended = false
         errorText = null
-        exo.setMediaItem(MediaItem.fromUri(url))
+        if (src.audioUrl.isNotEmpty()) {
+            // DASH：视频和音频是两条 fMP4，各自按字节范围加载，合成一个播放源
+            val progressive = ProgressiveMediaSource.Factory(dataSource)
+            exo.setMediaSource(
+                MergingMediaSource(
+                    true,
+                    true,
+                    progressive.createMediaSource(MediaItem.fromUri(src.url)),
+                    progressive.createMediaSource(MediaItem.fromUri(src.audioUrl))
+                )
+            )
+        } else {
+            exo.setMediaItem(MediaItem.fromUri(src.url))
+        }
         exo.prepare()
         if (resumeAt > 0) exo.seekTo(resumeAt)
         exo.playWhenReady = true
@@ -231,12 +264,10 @@ fun VideoPlayerBox(
                 detectTapGestures(
                     onTap = {
                         if (errorText != null) {
+                            // 出错后播放器仍保留当前播放源（DASH 时是合并后的音视频），原地重新准备即可
                             errorText = null
-                            source?.url?.let {
-                                exo.setMediaItem(MediaItem.fromUri(it))
-                                exo.prepare()
-                                exo.playWhenReady = true
-                            }
+                            exo.prepare()
+                            exo.playWhenReady = true
                         } else {
                             controlsVisible = !controlsVisible
                         }

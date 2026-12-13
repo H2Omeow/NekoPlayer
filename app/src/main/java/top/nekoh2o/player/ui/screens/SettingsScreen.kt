@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Palette
@@ -63,6 +64,8 @@ import top.nekoh2o.player.ui.components.SettingsTile
 import top.nekoh2o.player.ui.theme.CustomFont
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoSpace
+import top.nekoh2o.player.update.UpdateManager
+import top.nekoh2o.player.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,7 +85,8 @@ enum class SettingsDestination(private val rawTitle: String) {
     ADVANCED("后台播放"),
     BACKUP("数据与备份"),
     CACHE("缓存管理"),
-    DOWNLOADS("下载管理");
+    DOWNLOADS("下载管理"),
+    ABOUT("关于");
 
     val title: String get() = tr(rawTitle)
 }
@@ -116,13 +120,18 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 AudioEffectEngine.NATIVE_CPP -> tr("专业音效")
             }
             val qLabel = qualityLevels().firstOrNull { it.first == state.quality }?.second ?: state.quality
+            val update by UpdateManager.state.collectAsState()
+            val context = LocalContext.current
+            val currentVersion = remember { UpdateManager.currentVersion(context) }
+            val aboutLabel = if (update is UpdateState.Available) tr("有新版本") else currentVersion
             SettingsHome(
                 conflicts = sync.conflictCount,
                 onOpen = open,
                 onBack = onBack,
                 languageLabel = langLabel,
                 audioEffectLabel = fxLabel,
-                qualityLabel = qLabel
+                qualityLabel = qLabel,
+                aboutLabel = aboutLabel
             )
         }
         SettingsDestination.CLOUD_SYNC -> CloudSyncScreen(vm, back)
@@ -142,6 +151,7 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 }
                 SettingsDestination.ADVANCED -> AdvancedSettings(vm, LocalContext.current)
                 SettingsDestination.BACKUP -> BackupSettings(LocalContext.current)
+                SettingsDestination.ABOUT -> AboutSettings()
                 else -> Unit
             }
         }
@@ -156,7 +166,8 @@ fun SettingsHome(
     onBack: () -> Unit,
     languageLabel: String? = null,
     audioEffectLabel: String? = null,
-    qualityLabel: String? = null
+    qualityLabel: String? = null,
+    aboutLabel: String? = null
 ) {
     DetailPage(title = tr("设置"), onBack = onBack) {
         SettingsSection(title = tr("外观")) {
@@ -218,6 +229,13 @@ fun SettingsHome(
                 icon = Icons.Outlined.BatteryChargingFull,
                 onClick = { onOpen(SettingsDestination.ADVANCED) }
             )
+            SettingsTile(
+                title = tr("关于 NekoPlayer"),
+                subtitle = tr("版本、检查更新与项目主页"),
+                value = aboutLabel,
+                icon = Icons.Outlined.Info,
+                onClick = { onOpen(SettingsDestination.ABOUT) }
+            )
         }
     }
 }
@@ -259,7 +277,7 @@ private fun PersonalizationSettings(vm: PlayerViewModel, s: AppSettings) {
     } ?: tr("跟随系统")
     SettingsSection(
         title = tr("界面语言"),
-        description = tr("默认跟随系统。Android 13 以下启动器名称仍由系统语言决定。")
+        description = tr("默认跟随系统；切换后立即生效")
     ) {
         SettingsTile(
             title = tr("语言"),

@@ -88,6 +88,7 @@ import top.nekoh2o.player.data.social.SocialSong
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
 import top.nekoh2o.player.data.store.WatchEntry
+import top.nekoh2o.player.ui.components.DetailPage
 import top.nekoh2o.player.ui.components.LocalSongShareHandler
 import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.components.SongActions
@@ -103,6 +104,7 @@ import top.nekoh2o.player.ui.screens.MusicCallbacks
 import top.nekoh2o.player.ui.screens.MusicContent
 import top.nekoh2o.player.ui.screens.MusicSource
 import top.nekoh2o.player.ui.screens.PlayerControls
+import top.nekoh2o.player.ui.screens.AboutSettings
 import top.nekoh2o.player.ui.screens.SettingsHome
 import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
 import top.nekoh2o.player.ui.screens.greeting
@@ -231,8 +233,14 @@ class UiPreviewTest {
                 AppFrame(variant, NavTab.MINE, s) {
                     SettingsHome(
                         conflicts = 1, onOpen = {}, onBack = {},
-                        languageLabel = "跟随系统", audioEffectLabel = "关闭", qualityLabel = "极高"
+                        languageLabel = "跟随系统", audioEffectLabel = "关闭", qualityLabel = "极高",
+                        aboutLabel = "有新版本"
                     )
+                }
+            }
+            shoot("$size-about-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    DetailPage(title = "关于", onBack = {}) { AboutSettings() }
                 }
             }
             shoot("$size-cloud-files-$v") {

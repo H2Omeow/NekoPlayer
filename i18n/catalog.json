@@ -12404,6 +12404,226 @@
       "en": "Upload files and create share links. Sign in to your NekoPlayer account under “Settings → Account and sync” first.",
       "ja": "ファイルのアップロードと共有リンクの作成ができます。先に「設定 → アカウントと同期」で NekoPlayer アカウントにログインしてください。",
       "zh-TW": "上傳檔案、產生分享連結。請先在「設定 → 帳號與同步」中登入 NekoPlayer 帳號。"
+    },
+    "检查更新失败": {
+      "en": "Couldn't check for updates",
+      "ja": "アップデートを確認できませんでした",
+      "zh-TW": "檢查更新失敗"
+    },
+    "版本 {version}": {
+      "en": "Version {version}",
+      "ja": "バージョン {version}",
+      "zh-TW": "版本 {version}"
+    },
+    "音乐与视频播放器 · Android / Windows / Linux": {
+      "en": "Music and video player · Android / Windows / Linux",
+      "ja": "音楽・動画プレーヤー · Android / Windows / Linux",
+      "zh-TW": "音樂與影片播放器 · Android / Windows / Linux"
+    },
+    "从 GitHub 获取最新正式版": {
+      "en": "Gets the latest stable release from GitHub",
+      "ja": "GitHub から最新の正式版を取得します",
+      "zh-TW": "從 GitHub 取得最新正式版"
+    },
+    "正在检查…": {
+      "en": "Checking…",
+      "ja": "確認しています…",
+      "zh-TW": "正在檢查…"
+    },
+    "已是最新版本": {
+      "en": "You're on the latest version",
+      "ja": "最新バージョンです",
+      "zh-TW": "已是最新版本"
+    },
+    "发现新版本，点按查看": {
+      "en": "New version available. Tap to view",
+      "ja": "新しいバージョンがあります。タップして表示",
+      "zh-TW": "發現新版本，點按查看"
+    },
+    "自动检查更新": {
+      "en": "Check for updates automatically",
+      "ja": "アップデートを自動で確認",
+      "zh-TW": "自動檢查更新"
+    },
+    "启动时检查，一天最多一次；有新版本时提醒": {
+      "en": "Checks at launch, at most once a day, and tells you when a new version is out",
+      "ja": "起動時に 1 日 1 回まで確認し、新しいバージョンがあればお知らせします",
+      "zh-TW": "啟動時檢查，一天最多一次；有新版本時提醒"
+    },
+    "链接": {
+      "en": "Links",
+      "ja": "リンク",
+      "zh-TW": "連結"
+    },
+    "项目主页": {
+      "en": "Project page",
+      "ja": "プロジェクトページ",
+      "zh-TW": "專案首頁"
+    },
+    "历史版本": {
+      "en": "All releases",
+      "ja": "過去のバージョン",
+      "zh-TW": "歷史版本"
+    },
+    "全部版本与更新说明": {
+      "en": "Every version and its release notes",
+      "ja": "すべてのバージョンと更新内容",
+      "zh-TW": "全部版本與更新說明"
+    },
+    "问题反馈": {
+      "en": "Report a problem",
+      "ja": "問題を報告",
+      "zh-TW": "問題回報"
+    },
+    "在 GitHub 上提交问题": {
+      "en": "Open an issue on GitHub",
+      "ja": "GitHub で Issue を作成",
+      "zh-TW": "在 GitHub 上提交問題"
+    },
+    "官网": {
+      "en": "Website",
+      "ja": "公式サイト",
+      "zh-TW": "官網"
+    },
+    "发现新版本 {version}": {
+      "en": "Version {version} is available",
+      "ja": "新しいバージョン {version} があります",
+      "zh-TW": "發現新版本 {version}"
+    },
+    "当前 {version}": {
+      "en": "Current {version}",
+      "ja": "現在 {version}",
+      "zh-TW": "目前 {version}"
+    },
+    "发布于 {date}": {
+      "en": "Released {date}",
+      "ja": "{date} 公開",
+      "zh-TW": "發布於 {date}"
+    },
+    "安装包 {size}": {
+      "en": "Download {size}",
+      "ja": "パッケージ {size}",
+      "zh-TW": "安裝包 {size}"
+    },
+    "下载更新": {
+      "en": "Download update",
+      "ja": "アップデートをダウンロード",
+      "zh-TW": "下載更新"
+    },
+    "忽略此版本": {
+      "en": "Skip this version",
+      "ja": "このバージョンをスキップ",
+      "zh-TW": "忽略此版本"
+    },
+    "没有可以打开链接的应用": {
+      "en": "No app can open this link",
+      "ja": "リンクを開けるアプリがありません",
+      "zh-TW": "沒有可以開啟連結的應用程式"
+    },
+    "有新版本": {
+      "en": "Update available",
+      "ja": "新しいバージョンあり",
+      "zh-TW": "有新版本"
+    },
+    "关于 NekoPlayer": {
+      "en": "About NekoPlayer",
+      "ja": "NekoPlayer について",
+      "zh-TW": "關於 NekoPlayer"
+    },
+    "版本、检查更新与项目主页": {
+      "en": "Version, updates and project page",
+      "ja": "バージョン、アップデート確認、プロジェクトページ",
+      "zh-TW": "版本、檢查更新與專案首頁"
+    },
+    "更新源": {
+      "en": "Update source",
+      "ja": "アップデートの取得元",
+      "zh-TW": "更新來源"
+    },
+    "GitHub 在国内较慢时，可改用镜像检查和下载": {
+      "en": "Use a mirror to check and download if GitHub is slow where you are",
+      "ja": "GitHub が遅い地域では、ミラーを使って確認・ダウンロードできます",
+      "zh-TW": "GitHub 在中國大陸較慢時，可改用鏡像檢查和下載"
+    },
+    "连不上 GitHub 和镜像，请检查网络，或在「更新源」里换一个镜像": {
+      "en": "Can't reach GitHub or the mirrors. Check your network, or pick another mirror under Update source",
+      "ja": "GitHub にもミラーにも接続できません。ネットワークを確認するか、「アップデートの取得元」で別のミラーを選んでください",
+      "zh-TW": "連不上 GitHub 和鏡像，請檢查網路，或在「更新來源」裡換一個鏡像"
+    },
+    "经 {mirror}": {
+      "en": "via {mirror}",
+      "ja": "{mirror} 経由",
+      "zh-TW": "經 {mirror}"
+    },
+    "换个下载源": {
+      "en": "Download from another source",
+      "ja": "別の取得元からダウンロード",
+      "zh-TW": "換個下載來源"
+    },
+    "GitHub 直连": {
+      "en": "GitHub (direct)",
+      "ja": "GitHub に直接接続",
+      "zh-TW": "GitHub 直連"
+    },
+    "自定义镜像": {
+      "en": "Custom mirror",
+      "ja": "カスタムミラー",
+      "zh-TW": "自訂鏡像"
+    },
+    "自动（推荐）": {
+      "en": "Automatic (recommended)",
+      "ja": "自動（おすすめ）",
+      "zh-TW": "自動（推薦）"
+    },
+    "依次尝试 GitHub 和内置镜像": {
+      "en": "Tries GitHub, then the built-in mirrors",
+      "ja": "GitHub と内蔵ミラーを順に試します",
+      "zh-TW": "依序嘗試 GitHub 和內建鏡像"
+    },
+    "镜像地址": {
+      "en": "Mirror address",
+      "ja": "ミラーのアドレス",
+      "zh-TW": "鏡像位址"
+    },
+    "镜像地址需以 http:// 或 https:// 开头": {
+      "en": "The mirror address must start with http:// or https://",
+      "ja": "ミラーのアドレスは http:// または https:// で始めてください",
+      "zh-TW": "鏡像位址需以 http:// 或 https:// 開頭"
+    },
+    "暂未找到正式发布的版本": {
+      "en": "No stable release has been published yet",
+      "ja": "正式リリースはまだ公開されていません",
+      "zh-TW": "目前還沒有正式發布的版本"
+    },
+    "GitHub 或镜像返回错误（HTTP {code}）": {
+      "en": "GitHub or the mirror returned an error (HTTP {code})",
+      "ja": "GitHub またはミラーがエラーを返しました（HTTP {code}）",
+      "zh-TW": "GitHub 或鏡像回傳錯誤（HTTP {code}）"
+    },
+    "无法解析更新信息": {
+      "en": "Couldn't read the update information",
+      "ja": "アップデート情報を解析できませんでした",
+      "zh-TW": "無法解析更新資訊"
+    },
+    "Linux 版会打开发布页，请按发行版选择 deb、rpm 或 tar.gz 安装包。": {
+      "en": "On Linux, the release page will open. Choose the deb, rpm or tar.gz package for your distribution.",
+      "ja": "Linux 版ではリリースページを開きます。ディストリビューションに合わせて deb・rpm・tar.gz のパッケージを選んでください。",
+      "zh-TW": "Linux 版會開啟發布頁面，請依發行版選擇 deb、rpm 或 tar.gz 安裝套件。"
+    },
+    "没有找到适合本机的安装包，将打开发布页。": {
+      "en": "No installer for this computer was found, so the release page will open.",
+      "ja": "この PC に合うインストーラーが見つからないため、リリースページを開きます。",
+      "zh-TW": "找不到適合這台電腦的安裝檔，將開啟發布頁面。"
+    },
+    "此版本没有更新说明。": {
+      "en": "This version has no release notes.",
+      "ja": "このバージョンには更新内容の説明がありません。",
+      "zh-TW": "此版本沒有更新說明。"
+    },
+    "下载源：{source}": {
+      "en": "Download source: {source}",
+      "ja": "ダウンロード元：{source}",
+      "zh-TW": "下載來源：{source}"
     }
   },
   "sourceLocale": "zh-CN",

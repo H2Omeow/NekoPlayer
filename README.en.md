@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.5.2** (Android `versionCode 41`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.5.2 release notes (Chinese)](docs/RELEASE_v1.5.2.md)
+The current release is **v1.5.3** (Android `versionCode 42`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.5.3 release notes (Chinese)](docs/RELEASE_v1.5.3.md)
 
 ## Download and install
 
@@ -14,16 +14,16 @@ The current release is **v1.5.2** (Android `versionCode 41`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.2/NekoPlayer-v1.5.2.apk) · [v1.5.2 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.2) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.3/NekoPlayer-v1.5.3.apk) · [v1.5.3 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.3) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new in v1.5.2
+## What's new in v1.5.3
 
-- Fixed Bilibili like, coin, favorite and danmaku actions failing with "please sign in" while signed in (Android and desktop).
-- Fixed Android video fullscreen jumping back to the video home page after rotating to landscape.
-- Windows video uses zero-copy output again, no longer blocks the interface while waiting on the GPU, and caches background blur, reducing stutter and GPU load. New "Graphics renderer" and "Video compatibility mode" settings.
-- Refined the interface on both platforms, with layouts adapted for tablets and landscape.
+- Bilibili videos now use DASH streams, so signed-in users can choose 1080P and higher (previously only 720P and 360P) (Android and desktop).
+- Fixed crackling audio in Bilibili videos on Android: playing a video now pauses background music instead of mixing both.
+- New About page with update checks, including automatic checks. Built-in GitHub mirrors (gh-proxy.com, ghfast.top and more) plus a custom mirror option (Android and desktop).
+- The Android app is now named NekoPlayer in every language.
 
-See the [v1.5.2 release notes](docs/RELEASE_v1.5.2.md) (Chinese).
+See the [v1.5.3 release notes](docs/RELEASE_v1.5.3.md) (Chinese).
 
 ## Features
 
