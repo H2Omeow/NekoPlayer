@@ -15,6 +15,8 @@ import 'package:path/path.dart' as p;
 import 'fakes.dart';
 
 const tag = 'v1.6.0';
+/// 便携版只有 Linux 有；用到 GNU tar 和 chmod 的测试在 Windows 上跑不了。
+final linuxOnly = Platform.isWindows ? '便携版更新只用于 Linux' : null;
 const debName = 'NekoPlayer-$tag-linux-x64.deb';
 final content = List<int>.generate(5000, (index) => index % 251);
 final goodSum = '${sha256.convert(content)}';
@@ -603,7 +605,7 @@ void main() {
         expect(siblings(), ['我的 播放器'], reason: entry.key);
         expect(processes.detached, isEmpty);
       }
-    });
+    }, skip: linuxOnly);
 
     test('换不上新目录时改回原来的', () async {
       final package = archive();
@@ -629,7 +631,7 @@ void main() {
       }
       expect(processes.detached.single, ['/bin/xdg-open', root.path]);
       expect(versionOf(current.path), '1.5.2');
-    });
+    }, skip: linuxOnly);
 
     test('不是发布包的目录（比如开发构建）认不出来', () async {
       File(p.join(current.path, 'release-info.json')).deleteSync();

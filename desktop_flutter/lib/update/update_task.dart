@@ -410,7 +410,9 @@ class UpdateTask extends ChangeNotifier {
         if (_received > (asset.size > 0 ? asset.size : _maxSize)) {
           throw const HttpException('response too large');
         }
-        if (DateTime.now().difference(_notifiedAt).inMilliseconds >= 100) {
+        // 第一段数据马上显示，之后每 0.1 秒最多刷新一次
+        if (_received == chunk.length ||
+            DateTime.now().difference(_notifiedAt).inMilliseconds >= 100) {
           _notify();
         }
       }
