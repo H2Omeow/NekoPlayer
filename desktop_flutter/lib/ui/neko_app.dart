@@ -39,6 +39,9 @@ import 'library/home_page.dart';
 import 'library/library_actions.dart';
 import 'library/track_collection_page.dart';
 import 'music_videos_page.dart';
+import 'video/video_bar.dart';
+import '../video/bili_client.dart';
+import 'video/video_hub.dart';
 import 'video/video_page.dart';
 import 'neko_theme.dart';
 import 'now_playing/now_playing_page.dart';
@@ -183,6 +186,7 @@ class PlayerShell extends StatefulWidget {
     this.deepLinks,
     AppLanguage? language,
     this.checkForUpdates = false,
+    this.createVideoHub,
   }) : language = language ?? AppLanguage();
 
   final PlayerController controller;
@@ -192,6 +196,9 @@ class PlayerShell extends StatefulWidget {
   /// 启动后是否在后台自动检查更新（还要看设置里的开关）。只有正式启动的应用打开，
   /// 界面测试里构造的外壳不会联网。
   final bool checkForUpdates;
+
+  /// B 站视频用哪套接口和播放器；测试里换成假的，不联网。
+  final VideoHub Function(PlayerController music)? createVideoHub;
 
   @override
   State<PlayerShell> createState() => _PlayerShellState();
@@ -217,6 +224,10 @@ class _PlayerShellState extends State<PlayerShell> {
   late final DesktopIntegration integration;
   late final LibraryActions actions;
   late final UpdateController updates;
+
+  /// 正在放的 B 站视频；离开视频页也接着放，由底部播放条接管。
+  late final videoHub =
+      widget.createVideoHub?.call(controller) ?? VideoHub(music: controller);
   /// 自动检查发现新版本时视频正处于全屏，等退出全屏再弹窗。
   ReleaseInfo? pendingUpdate;
   final contentNavigator = GlobalKey<NavigatorState>();
@@ -263,6 +274,7 @@ class _PlayerShellState extends State<PlayerShell> {
     updates = UpdateController(
       store: PreferencesUpdateStore(SharedPreferencesAsync()),
     );
+    updates.task.onReady = offerUpdate;
     unawaited(updates.load());
     if (widget.checkForUpdates) updates.scheduleAutoCheck(offerUpdate);
     widget.language.addListener(languageChanged);
@@ -368,7 +380,7 @@ class _PlayerShellState extends State<PlayerShell> {
     }
   }
 
-  /// 自动检查发现新版本：弹出更新提示（全屏看视频时先不打扰）。
+  /// 自动检查发现新版本，或后台下载好了：弹出更新提示（全屏看视频时先不打扰）。
   void offerUpdate(ReleaseInfo release) {
     if (!mounted) return;
     if (videoFullscreen.value) {
@@ -387,6 +399,7 @@ class _PlayerShellState extends State<PlayerShell> {
     social.removeListener(socialChanged);
     social.dispose();
     unawaited(dynamicLyrics.dispose());
+    videoHub.dispose();
     integration.dispose();
     updates.dispose();
     catalog.subscriptions?.removeListener(subscriptionChanged);
@@ -627,7 +640,20 @@ class _PlayerShellState extends State<PlayerShell> {
         catalog: catalog,
         provider: onlineSearch.provider,
         volume: controller.volume,
-        pauseMusic: controller.pause,
+        onOpenBili: (context, video) => videoHub.openVideo(
+          context,
+          BiliVideo(
+            bvid: video.id,
+            aid: 0,
+            title: video.title,
+            cover: video.artwork,
+            upName: video.artist,
+          ),
+        ),
+        pauseMusic: () async {
+          await controller.pause();
+          await videoHub.session?.pause();
+        },
       ),
     ),
     onPlay: (songs, index) =>
@@ -647,7 +673,7 @@ class _PlayerShellState extends State<PlayerShell> {
     ),
     Section.discover => searchPage(),
     Section.video => VideoPage(
-      onPauseMusic: () => unawaited(controller.pause()),
+      hub: videoHub,
       accounts: catalog.accounts,
     ),
     Section.social => SocialPage(
@@ -721,11 +747,23 @@ class _PlayerShellState extends State<PlayerShell> {
       const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
           navigate(const Destination(Section.discover)),
       const SingleActivator(LogicalKeyboardKey.space, control: true): () =>
-          unawaited(controller.toggle()),
+          unawaited(
+            videoHub.showVideo
+                ? videoHub.session!.toggle()
+                : controller.toggle(),
+          ),
       const SingleActivator(LogicalKeyboardKey.arrowRight, control: true): () =>
-          unawaited(controller.next()),
+          unawaited(
+            videoHub.showVideo
+                ? videoHub.session!.playNext()
+                : controller.next(),
+          ),
       const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () =>
-          unawaited(controller.previous()),
+          unawaited(
+            videoHub.showVideo
+                ? videoHub.session!.playPrevious()
+                : controller.previous(),
+          ),
     },
     child: Focus(
       autofocus: true,
@@ -748,7 +786,7 @@ class _PlayerShellState extends State<PlayerShell> {
             // 播放页不会被重建，视频接着播。
             return ColoredBox(color: Colors.black, child: content);
           }
-          final bar = PlayerBar(
+          final musicBar = PlayerBar(
             controller: controller,
             onOpenPlayer: openPlayer,
             onShare: openShareTrack,
@@ -771,6 +809,19 @@ class _PlayerShellState extends State<PlayerShell> {
                 );
               }
             },
+          );
+          // 谁最后开始放，底部就显示谁
+          final bar = ListenableBuilder(
+            listenable: videoHub,
+            builder: (context, _) => videoHub.showVideo
+                ? VideoBar(
+                    hub: videoHub,
+                    onOpen: () {
+                      final navigator = contentNavigator.currentState;
+                      if (navigator != null) videoHub.showPage(navigator);
+                    },
+                  )
+                : musicBar,
           );
           if (compact) {
             return Scaffold(

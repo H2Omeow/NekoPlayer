@@ -33,252 +33,59 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.isActive
 import top.nekoh2o.player.data.bilibili.DanmakuItem
-import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.data.store.DanmakuSettings
 import top.nekoh2o.player.data.store.PlayerSettings
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
-private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-
-private val RetryableErrors = setOf(
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
-)
-
-/** B 站视频源需要的请求头；缺失会被 403。 */
-private fun biliHeaders(): Map<String, String> {
-    val headers = mutableMapOf(
-        "Referer" to "https://www.bilibili.com/",
-        "Origin" to "https://www.bilibili.com",
-        "User-Agent" to UA,
-        "Accept" to "*/*",
-        // B 站 CDN 对没有 Range 的请求会直接返回 567/403，必须带上初始 Range
-        "Range" to "bytes=0-"
-    )
-    val cookie = runCatching { BiliSession.cookieHeader() }.getOrDefault("")
-    if (cookie.isNotBlank()) headers["Cookie"] = cookie
-    return headers
-}
-
-/** 播放器的暂停状态和恢复入口，供视频页收起播放器、显示「继续播放」条时使用。 */
-@Stable
-class VideoPlayerHandle {
-    /** 用户暂停或已播放完毕；缓冲中不算暂停。 */
-    var paused by mutableStateOf(false)
-        internal set
-    var ended by mutableStateOf(false)
-        internal set
-    internal var onResume: () -> Unit = {}
-    internal var readPosition: () -> Long? = { null }
-
-    fun resume() = onResume()
-
-    /** 此刻的播放进度；播放器还没建好时为 null。 */
-    fun currentPosition(): Long? = readPosition()
-}
-
 private const val LONG_PRESS_MS = 420L
 
+/**
+ * 播放器画面和控制条。播放器本体是 [core]，不归这里管：画面离开界面时只摘下画面，声音继续。
+ */
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerBox(
+    core: VideoCore,
     source: PlaySource?,
     title: String,
     danmaku: List<DanmakuItem>,
     danmakuSettings: DanmakuSettings,
     playerSettings: PlayerSettings,
-    startPositionMs: Long,
     fullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     onBack: () -> Unit,
-    onEnded: () -> Unit,
-    onProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onOpenDanmakuSettings: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     onSelectQuality: (Int) -> Unit = {},
-    onFatalError: () -> Unit = {},
     /** 连播放地址都没取到时的原因，点画面重试。 */
     loadError: String? = null,
     onRetryLoad: () -> Unit = {},
     onToggleDanmaku: (Boolean) -> Unit = {},
-    handle: VideoPlayerHandle = remember { VideoPlayerHandle() },
     /** 播放器正在收起（高度小于完整高度）：不显示控制条，也不响应亮度/音量滑动。 */
     collapsing: Boolean = false,
-    modifier: Modifier = Modifier
+    /** 互动视频播完后由 [overlay] 给出选项，不显示「重新播放」。 */
+    showEnded: Boolean = true,
+    modifier: Modifier = Modifier,
+    /** 叠在画面和控制条之上的内容：续播提示、互动视频的选项。 */
+    overlay: @Composable BoxScope.(controlsVisible: Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val exo = core.exo
+    val isPlaying = core.isPlaying
+    val durationMs = core.durationMs
 
-    val dataSource = remember {
-        val http = DefaultHttpDataSource.Factory()
-            .setDefaultRequestProperties(biliHeaders())
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(20_000)
-        DefaultDataSource.Factory(context, http)
-    }
-    val exo = remember {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            // 申请音频焦点：开始放视频时后台音乐会暂停，不再两路声音叠在一起（叠加后响处容易削波破音）
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                true
-            )
-            .build()
-            .apply {
-                repeatMode = Player.REPEAT_MODE_OFF
-                playWhenReady = true
-                setHandleAudioBecomingNoisy(true)
-            }
-    }
-    DisposableEffect(exo) {
-        onDispose { exo.release() }
-    }
-
-    var isPlaying by remember { mutableStateOf(false) }
-    var durationMs by remember { mutableLongStateOf(0L) }
-    var positionMs by remember { mutableLongStateOf(startPositionMs) }
-    var bufferedMs by remember { mutableLongStateOf(0L) }
-    var buffering by remember { mutableStateOf(true) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-    var ended by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(playerSettings.defaultSpeed) }
-
-    // 监听器和手势识别器都只创建一次，里面要用到最新的回调、设置和收起状态
-    val currentOnEnded by rememberUpdatedState(onEnded)
-    val currentOnFatalError by rememberUpdatedState(onFatalError)
-    val currentOnProgress by rememberUpdatedState(onProgress)
+    // 手势识别器只创建一次，里面要用到最新的回调、设置和收起状态
     val currentLoadError by rememberUpdatedState(loadError)
     val currentOnRetryLoad by rememberUpdatedState(onRetryLoad)
     val currentSettings by rememberUpdatedState(playerSettings)
     val currentCollapsing by rememberUpdatedState(collapsing)
-
-    // 播放器事件
-    DisposableEffect(exo) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                buffering = state == Player.STATE_BUFFERING
-                // 播完后往回拖进度会离开 ENDED，「已播放完毕」要跟着消失
-                ended = state == Player.STATE_ENDED
-                if (ended) currentOnEnded()
-                if (state == Player.STATE_READY) {
-                    errorText = null
-                    durationMs = exo.duration.coerceAtLeast(0L)
-                }
-            }
-
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onEvents(player: Player, events: Player.Events) {
-                val finished = player.playbackState == Player.STATE_ENDED
-                handle.ended = finished
-                handle.paused = finished || !player.playWhenReady
-            }
-
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                errorText = error.errorCodeName + "：" + (error.message ?: tr("播放失败"))
-                buffering = false
-                // 直链失效、或本机解不了这一档（如 4K）时，交给上层换链接并降一档清晰度
-                if (error.errorCode in RetryableErrors) currentOnFatalError()
-            }
-        }
-        exo.addListener(listener)
-        // 切到另一个视频会换一个播放器，别把上一个的暂停状态带过来
-        handle.paused = false
-        handle.ended = false
-        handle.readPosition = { exo.currentPosition.coerceAtLeast(0L) }
-        handle.onResume = {
-            if (exo.playbackState == Player.STATE_ENDED) {
-                ended = false
-                exo.seekTo(0)
-            }
-            exo.play()
-        }
-        onDispose {
-            exo.removeListener(listener)
-            handle.onResume = {}
-            handle.readPosition = { null }
-        }
-    }
-
-    // 媒体源切换：只在首次使用导航带入的进度，之后换源/重试都从当前位置继续
-    var startConsumed by remember { mutableStateOf(false) }
-    LaunchedEffect(source?.url, source?.audioUrl) {
-        val src = source ?: return@LaunchedEffect
-        val resumeAt = when {
-            !startConsumed && startPositionMs > 0 -> startPositionMs
-            else -> exo.currentPosition.coerceAtLeast(0L)
-        }
-        startConsumed = true
-        ended = false
-        errorText = null
-        if (src.audioUrl.isNotEmpty()) {
-            // DASH：视频和音频是两条 fMP4，各自按字节范围加载，合成一个播放源
-            val progressive = ProgressiveMediaSource.Factory(dataSource)
-            exo.setMediaSource(
-                MergingMediaSource(
-                    true,
-                    true,
-                    progressive.createMediaSource(MediaItem.fromUri(src.url)),
-                    progressive.createMediaSource(MediaItem.fromUri(src.audioUrl))
-                )
-            )
-        } else {
-            exo.setMediaItem(MediaItem.fromUri(src.url))
-        }
-        exo.prepare()
-        if (resumeAt > 0) exo.seekTo(resumeAt)
-        exo.playWhenReady = true
-        exo.setPlaybackSpeed(speed)
-    }
-
-    // 播放进度轮询（驱动控制条与弹幕层）
-    LaunchedEffect(exo) {
-        while (isActive) {
-            positionMs = exo.currentPosition.coerceAtLeast(0L)
-            bufferedMs = exo.bufferedPosition.coerceAtLeast(0L)
-            if (exo.duration > 0) durationMs = exo.duration
-            delay(120)
-        }
-    }
-
-    // 进度回传（每 2 秒一次，供历史记录落盘）
-    LaunchedEffect(exo) {
-        while (isActive) {
-            delay(2000)
-            if (durationMs > 0) currentOnProgress(positionMs, durationMs)
-        }
-    }
 
     // 播放中常亮，离开页面时恢复
     DisposableEffect(isPlaying) {
@@ -324,22 +131,19 @@ fun VideoPlayerBox(
     Box(
         modifier
             .background(Color.Black)
-            .pointerInput(Unit) {
+            .pointerInput(core) {
                 detectVideoGestures(
                     longPressMillis = LONG_PRESS_MS,
                     boostEnabled = { currentSettings.longPressSpeed > 1f },
                     dragEnabled = { !currentCollapsing },
                     onTap = {
-                        if (errorText != null) {
-                            // 出错后播放器仍保留当前播放源（DASH 时是合并后的音视频），原地重新准备即可
-                            errorText = null
-                            exo.prepare()
-                            exo.playWhenReady = true
+                        if (core.errorText != null) {
+                            core.retry()
                         } else if (currentLoadError != null) {
                             currentOnRetryLoad()
                         } else if (currentCollapsing) {
                             // 收起途中没有控制条，点画面就是继续播放（随后自动展开）
-                            handle.resume()
+                            core.resume()
                         } else {
                             controlsVisible = !controlsVisible
                         }
@@ -348,24 +152,22 @@ fun VideoPlayerBox(
                         val half = size.width / 2f
                         val step = currentSettings.doubleTapSeekSec.coerceIn(3, 60) * 1000L
                         if (offset.x < half * 0.72f) {
-                            exo.seekTo((exo.currentPosition - step).coerceAtLeast(0))
+                            core.seekTo((exo.currentPosition - step).coerceAtLeast(0))
                             seekHint = tr("◀◀ 后退 {seconds} 秒", "seconds" to step / 1000)
                         } else if (offset.x > size.width - half * 0.72f) {
-                            exo.seekTo((exo.currentPosition + step).coerceAtMost(durationMs.coerceAtLeast(0)))
+                            core.seekTo((exo.currentPosition + step).coerceAtMost(core.durationMs.coerceAtLeast(0)))
                             seekHint = tr("快进 {seconds} 秒 ▶▶", "seconds" to step / 1000)
                         } else {
-                            if (handle.paused) handle.resume() else exo.pause()
+                            core.togglePlay()
                         }
                     },
                     onBoostStart = {
-                        speedBeforeBoost = speed
-                        speed = currentSettings.longPressSpeed
-                        exo.setPlaybackSpeed(speed)
-                        gestureHint = tr("{speed}× 倍速播放中", "speed" to speed)
+                        speedBeforeBoost = core.speed
+                        core.changeSpeed(currentSettings.longPressSpeed)
+                        gestureHint = tr("{speed}× 倍速播放中", "speed" to core.speed)
                     },
                     onBoostEnd = {
-                        speed = speedBeforeBoost
-                        exo.setPlaybackSpeed(speed)
+                        core.changeSpeed(speedBeforeBoost)
                         gestureHint = null
                     },
                     onDragStart = { offset ->
@@ -400,7 +202,6 @@ fun VideoPlayerBox(
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
-                    player = exo
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
@@ -411,6 +212,8 @@ fun VideoPlayerBox(
                     setBackgroundColor(android.graphics.Color.BLACK)
                 }
             },
+            // 同一个页面里换视频时播放器会换，画面要跟着接到新的上
+            update = { it.player = exo },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.player = null }
         )
@@ -419,7 +222,7 @@ fun VideoPlayerBox(
         DanmakuOverlay(
             items = danmaku,
             settings = danmakuSettings,
-            positionProvider = { positionMs },
+            positionProvider = { core.positionMs },
             modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)
         )
 
@@ -440,11 +243,11 @@ fun VideoPlayerBox(
                 )
                 PlayerChrome(
                     title = title,
-                    isPlaying = !handle.paused,
-                    positionMs = seekPreviewMs ?: positionMs,
+                    isPlaying = !core.paused,
+                    positionMs = seekPreviewMs ?: core.positionMs,
                     durationMs = durationMs,
-                    bufferedMs = bufferedMs,
-                    speed = speed,
+                    bufferedMs = core.bufferedMs,
+                    speed = core.speed,
                     qualityLabel = source?.qualityLabel.orEmpty().ifBlank { tr("自动") },
                     acceptQuality = source?.acceptQuality.orEmpty(),
                     acceptLabels = source?.acceptLabels.orEmpty(),
@@ -452,19 +255,12 @@ fun VideoPlayerBox(
                     danmakuOn = danmakuSettings.enabled,
                     fullscreen = fullscreen,
                     onBack = onBack,
-                    onTogglePlay = { if (handle.paused) handle.resume() else exo.pause() },
+                    onTogglePlay = core::togglePlay,
                     onSeekPreview = { seekPreviewMs = it },
-                    onSeek = { ms ->
-                        // 先把显示的进度挪过去，不然松手后圆点会闪回原来的位置
-                        positionMs = ms
-                        exo.seekTo(ms)
-                    },
+                    onSeek = core::seekTo,
                     onToggleDanmaku = onToggleDanmaku,
                     onOpenDanmakuSettings = onOpenDanmakuSettings,
-                    onSpeed = { next ->
-                        speed = next
-                        exo.setPlaybackSpeed(next)
-                    },
+                    onSpeed = core::changeSpeed,
                     onMenuOpen = { menuOpen = it },
                     onToggleFullscreen = onToggleFullscreen,
                     onOpenPlayerSettings = onOpenPlayerSettings
@@ -472,8 +268,8 @@ fun VideoPlayerBox(
             }
         }
 
-        val problem = errorText ?: loadError
-        if (buffering && problem == null) {
+        val problem = core.errorText ?: loadError
+        if (core.buffering && problem == null) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
                 strokeWidth = 3.dp,
@@ -519,7 +315,7 @@ fun VideoPlayerBox(
             }
         }
 
-        if (ended) {
+        if (core.ended && showEnded) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
                 contentAlignment = Alignment.Center
@@ -534,16 +330,14 @@ fun VideoPlayerBox(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickableNoRipple {
-                                ended = false
-                                exo.seekTo(0)
-                                exo.play()
-                            }
+                            .clickableNoRipple(core::resume)
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                     )
                 }
             }
         }
+
+        overlay(controlsVisible && !collapsing)
     }
 }
 

@@ -5,7 +5,9 @@ import top.nekoh2o.player.ui.components.EmptyState
 import top.nekoh2o.player.ui.components.NekoChip
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -164,20 +170,24 @@ fun VideoCover(item: VideoItem, modifier: Modifier = Modifier, showProgress: Flo
 }
 
 /** 双列/多列网格卡片。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoGridCard(
     item: VideoItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     progress: Float? = null,
-    subtitle: String? = null
+    subtitle: String? = null,
+    onOpenUp: ((Long) -> Unit)? = null
 ) {
+    var menu by remember { mutableStateOf(false) }
     Column(
         modifier
             .clip(RoundedCornerShape(NekoRadius.card))
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClickLabel = tr("更多"), onLongClick = { menu = true }, onClick = onClick)
             .padding(bottom = 2.dp)
     ) {
+        VideoCardMenu(item, menu, { menu = false }, onOpenUp)
         VideoCover(item, Modifier.fillMaxWidth(), progress)
         Spacer(Modifier.height(NekoSpace.sm))
         Text(
@@ -217,22 +227,30 @@ fun VideoGridCardSkeleton(modifier: Modifier = Modifier) {
 }
 
 /** 列表行卡片，搜索结果/相关推荐用。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoListRow(
     item: VideoItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    progress: Float? = null,
+    onOpenUp: ((Long) -> Unit)? = null,
+    /** 代替播放量和弹幕数的说明，如「看到 12:34」。 */
+    note: String? = null,
+    showUp: Boolean = true,
     trailing: @Composable (() -> Unit)? = null
 ) {
+    var menu by remember { mutableStateOf(false) }
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NekoRadius.card))
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClickLabel = tr("更多"), onLongClick = { menu = true }, onClick = onClick)
             .padding(vertical = NekoSpace.sm)
     ) {
         Box(Modifier.width(142.dp)) {
-            VideoCover(item, Modifier.fillMaxWidth())
+            VideoCover(item, Modifier.fillMaxWidth(), progress)
+            VideoCardMenu(item, menu, { menu = false }, onOpenUp)
         }
         Spacer(Modifier.width(NekoSpace.md))
         Column(Modifier.weight(1f)) {
@@ -245,9 +263,18 @@ fun VideoListRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(item.upFace, 20.dp)
-                Spacer(Modifier.width(6.dp))
+            if (showUp) Row(
+                if (onOpenUp != null && item.upMid != 0L) {
+                    Modifier
+                        .clip(RoundedCornerShape(NekoRadius.control))
+                        .clickable(onClickLabel = tr("打开主页")) { onOpenUp(item.upMid) }
+                } else Modifier,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (item.upFace.isNotBlank()) {
+                    Avatar(item.upFace, 20.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     text = item.upName.ifBlank { "bilibili" },
                     style = MaterialTheme.typography.bodySmall,
@@ -259,14 +286,14 @@ fun VideoListRow(
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                if (note == null) Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "${formatCount(item.views)} · " + tr("弹幕 {count}", "count" to formatCount(item.danmakuCount)),
+                    text = note ?: "${formatCount(item.views)} · " + tr("弹幕 {count}", "count" to formatCount(item.danmakuCount)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

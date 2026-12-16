@@ -146,6 +146,12 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        // 真正退出才停视频；转屏重建时播放器接着用
+        if (isFinishing) top.nekoh2o.player.ui.screens.video.VideoNow.close()
+        super.onDestroy()
+    }
+
     // 已在栈顶（singleTop）时，回跳深链通过 onNewIntent 送达
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

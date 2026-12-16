@@ -27,9 +27,16 @@ object DanmakuFilter {
     fun apply(items: List<DanmakuItem>, settings: DanmakuSettings): List<DanmakuItem> {
         val filtered = items.filter { allows(it, settings) }.sortedBy { it.progressMs }
         if (!settings.mergeDuplicate) return filtered
-        val seen = HashSet<String>(filtered.size)
-        return filtered.filter { seen.add(it.content) }
+        // 只合并挨得很近的刷屏；几分钟后又出现的同一句是别人的新反应，不该消失
+        val lastShown = HashMap<String, Long>(filtered.size)
+        return filtered.filter { item ->
+            val time = item.progressMs.toLong()
+            val last = lastShown[item.content]
+            (last == null || time - last > MERGE_WINDOW_MS).also { if (it) lastShown[item.content] = time }
+        }
     }
+
+    private const val MERGE_WINDOW_MS = 10_000L
 
     /** 渲染层同屏裁剪：保留 weight 高的前 [limit] 条。 */
     fun capByDensity(items: List<DanmakuItem>, limit: Int): List<DanmakuItem> =

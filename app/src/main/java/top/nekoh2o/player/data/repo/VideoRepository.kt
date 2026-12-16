@@ -1,17 +1,8 @@
 package top.nekoh2o.player.data.repo
 
-import top.nekoh2o.player.data.bilibili.BiliClient
-import top.nekoh2o.player.data.bilibili.BiliSearchPage
+import top.nekoh2o.player.data.bilibili.*
 import top.nekoh2o.player.data.bilibili.CommentItem
-import top.nekoh2o.player.data.bilibili.BiliSession
-import top.nekoh2o.player.data.bilibili.DanmakuItem
-import top.nekoh2o.player.data.bilibili.PlaySource
-import top.nekoh2o.player.data.bilibili.QrState
-import top.nekoh2o.player.data.bilibili.QrTicket
-import top.nekoh2o.player.data.bilibili.UpCard
-import top.nekoh2o.player.data.bilibili.VideoDetail
-import top.nekoh2o.player.data.bilibili.VideoItem
-import top.nekoh2o.player.data.bilibili.VideoRelation
+import top.nekoh2o.player.data.bilibili.CommentPage
 
 /**
  * 视频模块的对外门面：页面只依赖这里，换实现（插件/代理）不影响 UI。
@@ -47,7 +38,29 @@ class VideoRepository(
 
     suspend fun related(bvid: String): List<VideoItem> = api.related(bvid)
 
-    suspend fun comments(aid: Long): Pair<List<CommentItem>, Int> = api.comments(aid)
+    suspend fun comments(aid: Long, sort: CommentSort, next: Int = 0): CommentPage = api.comments(aid, sort, next)
+    suspend fun commentReplies(aid: Long, root: Long, page: Int): CommentPage = api.commentReplies(aid, root, page)
+    suspend fun likeComment(aid: Long, rpid: Long, liked: Boolean): Boolean = api.likeComment(aid, rpid, liked)
+    suspend fun postComment(aid: Long, message: String, root: Long = 0, parent: Long = 0): CommentItem? =
+        api.postComment(aid, message, root, parent)
+
+    suspend fun suggest(term: String): List<SearchSuggestion> = api.suggest(term)
+
+    suspend fun playerInfo(bvid: String, aid: Long, cid: Long): PlayerInfo = api.playerInfo(bvid, aid, cid)
+    suspend fun reportProgress(aid: Long, cid: Long, progressSec: Long): Boolean = api.reportProgress(aid, cid, progressSec)
+    suspend fun steinNode(bvid: String, graphVersion: Long, edgeId: Long): SteinNode = api.steinNode(bvid, graphVersion, edgeId)
+
+    suspend fun upProfile(mid: Long): UpProfile = api.upProfile(mid)
+    suspend fun upVideos(mid: Long, page: Int, order: SpaceOrder, keyword: String): BiliSearchPage =
+        api.upVideos(mid, page, order, keyword)
+    suspend fun upDynamics(mid: Long, offset: String): DynamicPage = api.upDynamics(mid, offset)
+
+    suspend fun myProfile(): MyProfile? = api.myProfile()
+    suspend fun watchHistory(cursor: HistoryCursor): HistoryPage = api.watchHistory(cursor)
+    suspend fun favoriteFolders(mid: Long): List<FavoriteFolder> = api.favoriteFolderList(mid)
+    suspend fun favoriteVideos(folder: Long, page: Int): SavedPage = api.favoriteVideos(folder, page)
+    suspend fun watchLater(): List<SavedVideo> = api.watchLater()
+    suspend fun followedUps(mid: Long, page: Int): Pair<List<FollowedUp>, Boolean> = api.followedUps(mid, page)
 
     suspend fun searchSquare(): List<String> = api.searchSquare()
 

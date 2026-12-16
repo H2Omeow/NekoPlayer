@@ -443,7 +443,17 @@ class PlayerController extends ChangeNotifier {
   Future<void> play(List<Track> list, int index) =>
       perform(() => _play(list, index));
 
-  Future<void> _play(List<Track> list, int index) async {
+  /// 从 [position] 开始播，用在「视频转成音乐接着听」。
+  Future<void> playFrom(List<Track> list, int index, Duration position) =>
+      perform(() async {
+        await _play(list, index, position: position);
+      });
+
+  Future<void> _play(
+    List<Track> list,
+    int index, {
+    Duration position = Duration.zero,
+  }) async {
     if (list.length > PlaybackSession.maxQueueLength) {
       throw       MusicSearchException(tr('播放队列最多 100000 项。'));
     }
@@ -464,7 +474,14 @@ class PlayerController extends ChangeNotifier {
     _historyPath = null;
     await engine.setRepeatMode(repeat);
     try {
-      await _startWithFade(() => engine.open(queue, index));
+      if (position > Duration.zero) {
+        // 先停着打开、跳过去再出声，否则会先听到一小段开头
+        await engine.open(queue, index, play: false);
+        await engine.seek(position);
+        await _startWithFade(engine.toggle);
+      } else {
+        await _startWithFade(() => engine.open(queue, index));
+      }
     } catch (_) {
       queue = previousQueue;
       rethrow;
@@ -589,6 +606,34 @@ class PlayerController extends ChangeNotifier {
         !tracks.any((item) => item.path == track.path)) {
       tracks = [...tracks, track];
     }
+    _persist();
+    _notify();
+  });
+
+  /// 一次加入多首，从不顺带开始播放：看着视频点「加入播放列表」时不能把视频打断。
+  Future<void> enqueueAll(List<Track> added) => perform(() async {
+    if (added.isEmpty) return;
+    if (queue.length + added.length > PlaybackSession.maxQueueLength) {
+      throw MusicSearchException(tr('播放队列最多 100000 项。'));
+    }
+    final pending = [...queue, ...added];
+    final session = _pendingSession;
+    if (session != null || queue.isEmpty || current == null) {
+      _pendingSession = PlaybackSession(
+        paths: pending.map((track) => track.path).toList(),
+        index: session?.index ?? 0,
+        position: session?.position ?? Duration.zero,
+      );
+    } else {
+      await engine.replaceQueue(pending, engine.index);
+    }
+    queue = pending;
+    final known = {for (final track in tracks) track.path};
+    tracks = [
+      ...tracks,
+      for (final track in added)
+        if (known.add(track.path)) track,
+    ];
     _persist();
     _notify();
   });

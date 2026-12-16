@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../neko_theme.dart';
+import 'video_hub.dart';
 import 'video_watch_layout.dart';
 import 'video_widgets.dart';
 
@@ -271,6 +272,8 @@ class VideoActionBar extends StatelessWidget {
     required this.onCoin,
     required this.onFavorite,
     required this.onShare,
+    this.onListen,
+    this.menuBuilder,
   });
 
   final int likes;
@@ -284,6 +287,12 @@ class VideoActionBar extends StatelessWidget {
   final VoidCallback onCoin;
   final VoidCallback onFavorite;
   final VoidCallback onShare;
+
+  /// 「听视频」：转成音乐接着放。没有音乐播放器时不显示。
+  final VoidCallback? onListen;
+
+  /// 「更多」里的菜单；不给就没有这个按钮。
+  final PopupMenuItemBuilder<VoidCallback>? menuBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -323,6 +332,24 @@ class VideoActionBar extends StatelessWidget {
             tooltip: tr('分享'),
             onTap: onShare,
           ),
+          if (onListen != null)
+            _Action(
+              icon: _Action.glyph(Icons.headphones_outlined),
+              label: tr('听视频'),
+              tooltip: tr('转成音乐接着放，视频停掉'),
+              onTap: onListen!,
+            ),
+          if (menuBuilder != null)
+            SizedBox(
+              height: 42,
+              child: PopupMenuButton<VoidCallback>(
+                tooltip: tr('更多'),
+                icon: Icon(Icons.more_horiz, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                constraints: const BoxConstraints(minWidth: 220, maxWidth: 360),
+                onSelected: (run) => run(),
+                itemBuilder: menuBuilder!,
+              ),
+            ),
         ],
       ),
     );
@@ -478,8 +505,11 @@ class UploaderCard extends StatelessWidget {
     required this.card,
     required this.following,
     required this.onFollow,
+    this.onOpen,
   });
 
+  /// 点头像和名字进 UP 主主页。
+  final VoidCallback? onOpen;
   final String name;
   final String face;
   final BiliUpCard? card;
@@ -499,17 +529,25 @@ class UploaderCard extends StatelessWidget {
     );
     return Row(
       children: [
-        VideoAvatar(url: face, radius: 24),
+        InkWell(
+          onTap: onOpen,
+          customBorder: const CircleBorder(),
+          child: VideoAvatar(url: face, radius: 24),
+        ),
         const SizedBox(width: NekoSpace.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
+              InkWell(
+                onTap: onOpen,
+                borderRadius: BorderRadius.circular(4),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
+                ),
               ),
               if (info != null) ...[
                 const SizedBox(height: 2),
@@ -540,9 +578,10 @@ class UploaderCard extends StatelessWidget {
 
 /// 推荐视频：左边小封面，右边两行标题、UP 主、播放和弹幕数。
 class RelatedVideoTile extends StatelessWidget {
-  const RelatedVideoTile({super.key, required this.video, required this.onTap});
+  const RelatedVideoTile({super.key, required this.video, required this.onTap, this.hub});
 
   final BiliVideo video;
+  final VideoHub? hub;
   final VoidCallback onTap;
 
   @override
@@ -550,33 +589,37 @@ class RelatedVideoTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final small = theme.textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w400);
-    return InkWell(
-      borderRadius: BorderRadius.circular(NekoRadius.control),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            VideoCoverThumb(video: video, width: 142),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    video.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.35, fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(video.upName, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
-                  const SizedBox(height: 2),
-                  VideoStatsRow(video: video, style: small),
-                ],
+    return VideoMenuRegion(
+      hub: hub,
+      video: video,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(NekoRadius.control),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              VideoCoverThumb(video: video, width: 142),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      video.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(height: 1.35, fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 4),
+                    UploaderName(video: video, hub: hub, style: small),
+                    const SizedBox(height: 2),
+                    VideoStatsRow(video: video, style: small),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

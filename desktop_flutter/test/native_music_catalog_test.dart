@@ -134,7 +134,7 @@ void main() {
     expect(result.songs[3].artwork, isEmpty);
   });
 
-  test('Bilibili gateway audio carries CDN playback headers', () async {
+  test('gateway audio has no extra playback headers', () async {
     final catalog = NativeMusicCatalog(
       initializeSessions: false,
       transport: (request) async {
@@ -147,18 +147,6 @@ void main() {
         };
       },
     );
-    final bilibili = await catalog.resolve(
-      const OnlineSong(
-        provider: MusicProvider.gatewayBilibili,
-        id: 'BV1Ek4y1r7Rg',
-        title: '夜曲',
-        artist: '周杰伦',
-      ),
-    );
-    expect(bilibili.headers['Range'], 'bytes=0-');
-    expect(bilibili.headers['Referer'], 'https://www.bilibili.com/');
-    expect(bilibili.headers['User-Agent'], contains('Mozilla/5.0'));
-
     final kugou = await catalog.resolve(
       const OnlineSong(
         provider: MusicProvider.gatewayKugou,

@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.AnimemusicRepository
 import top.nekoh2o.player.ui.a11y.clickableRow
@@ -182,6 +183,7 @@ fun songKey(song: Song): String = song.source + ":" + song.hash.ifBlank { song.i
 fun songSourceLabel(song: Song): String = when {
     song.source == "netease" -> tr("网易云")
     song.source == "kugou" -> tr("酷狗")
+    song.source == BiliMusic.SOURCE -> tr("B站")
     song.source.startsWith("animemusic-") -> tr("内置插件·{source}", "source" to AnimemusicRepository.label(song.providerSource))
     else -> song.source
 }

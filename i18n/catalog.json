@@ -12664,6 +12664,801 @@
       "zh-TW": "已裝填 {count} 則彈幕",
       "en": "{count} comments loaded",
       "ja": "コメント {count} 件を読み込み済み"
+    },
+    "B 站的音频服务器暂时连不上，请稍后重试": {
+      "zh-TW": "B 站的音訊伺服器暫時連不上，請稍後重試",
+      "en": "Bilibili's audio server can't be reached right now. Please try again later.",
+      "ja": "Bilibiliの音声サーバーに接続できません。しばらくしてからお試しください"
+    },
+    "这首歌缺少 B 站视频编号": {
+      "zh-TW": "這首歌缺少 B 站影片編號",
+      "en": "This song has no Bilibili video ID",
+      "ja": "この曲にはBilibiliの動画 ID がありません"
+    },
+    "这个分 P 已经不在了": {
+      "zh-TW": "這個分 P 已經不在了",
+      "en": "This part is no longer available",
+      "ja": "このパートはもうありません"
+    },
+    "这个视频没有可以播放的声音": {
+      "zh-TW": "這部影片沒有可以播放的聲音",
+      "en": "This video has no playable audio",
+      "ja": "この動画には再生できる音声がありません"
+    },
+    "视频已失效": {
+      "zh-TW": "影片已失效",
+      "en": "Video unavailable",
+      "ja": "動画は利用できません"
+    },
+    "需要登录 B 站账号才能播放": {
+      "zh-TW": "需要登入 B 站帳號才能播放",
+      "en": "Sign in to Bilibili to play this",
+      "ja": "再生するにはBilibiliへのログインが必要です"
+    },
+    "B 站暂时限制了访问，登录后再试": {
+      "zh-TW": "B 站暫時限制了存取，登入後再試",
+      "en": "Bilibili is limiting access right now. Sign in and try again.",
+      "ja": "Bilibiliがアクセスを一時的に制限しています。ログインしてからお試しください"
+    },
+    "B 站返回错误 {code}": {
+      "zh-TW": "B 站回傳錯誤 {code}",
+      "en": "Bilibili returned error {code}",
+      "ja": "Bilibiliがエラー {code} を返しました"
+    },
+    "流畅 64k": {
+      "zh-TW": "流暢 64k",
+      "en": "Low 64k",
+      "ja": "低音質 64k"
+    },
+    "回到视频": {
+      "zh-TW": "回到影片",
+      "en": "Back to video",
+      "ja": "動画に戻る"
+    },
+    "关闭视频": {
+      "zh-TW": "關閉影片",
+      "en": "Close video",
+      "ja": "動画を閉じる"
+    },
+    "每次打开软件时检查，有新版本时提醒": {
+      "zh-TW": "每次開啟軟體時檢查，有新版本時提醒",
+      "en": "Checks each time the app opens and tells you when there is a new version",
+      "ja": "アプリを開くたびに確認し、新しいバージョンがあればお知らせします"
+    },
+    "打不开系统安装器": {
+      "zh-TW": "打不開系統安裝器",
+      "en": "Couldn't open the system installer",
+      "ja": "システムのインストーラーを開けません"
+    },
+    "正在校验…": {
+      "zh-TW": "正在校驗…",
+      "en": "Verifying…",
+      "ja": "確認中…"
+    },
+    "安装包已下载好，点「安装」后按系统提示操作。": {
+      "zh-TW": "安裝包已下載好，點「安裝」後依系統提示操作。",
+      "en": "The update is ready. Tap Install and follow the system prompts.",
+      "ja": "更新の準備ができました。「インストール」をタップし、画面の案内に従ってください。"
+    },
+    "打开发布页": {
+      "zh-TW": "開啟發佈頁",
+      "en": "Open release page",
+      "ja": "リリースページを開く"
+    },
+    "安装": {
+      "zh-TW": "安裝",
+      "en": "Install",
+      "ja": "インストール"
+    },
+    "重新下载": {
+      "zh-TW": "重新下載",
+      "en": "Download again",
+      "ja": "再ダウンロード"
+    },
+    "立即更新": {
+      "zh-TW": "立即更新",
+      "en": "Update now",
+      "ja": "今すぐ更新"
+    },
+    "后台下载": {
+      "zh-TW": "背景下載",
+      "en": "Download in background",
+      "ja": "バックグラウンドでダウンロード"
+    },
+    "正在下载…": {
+      "zh-TW": "正在下載…",
+      "en": "Downloading…",
+      "ja": "ダウンロード中…"
+    },
+    "查看图片": {
+      "zh-TW": "檢視圖片",
+      "en": "View image",
+      "ja": "画像を表示"
+    },
+    "登录已过期，请重新登录 B 站账号": {
+      "zh-TW": "登入已過期，請重新登入 B 站帳號",
+      "en": "Your sign-in expired. Please sign in to Bilibili again.",
+      "ja": "ログインの有効期限が切れました。Bilibiliに再ログインしてください"
+    },
+    "这条线走到结局了": {
+      "zh-TW": "這條線走到結局了",
+      "en": "You've reached an ending",
+      "ja": "このルートの結末です"
+    },
+    "回到上一个选择": {
+      "zh-TW": "回到上一個選擇",
+      "en": "Back to last choice",
+      "ja": "前の選択に戻る"
+    },
+    "从头开始": {
+      "zh-TW": "從頭開始",
+      "en": "Start over",
+      "ja": "最初から"
+    },
+    "剧情加载失败：{reason}": {
+      "zh-TW": "劇情載入失敗：{reason}",
+      "en": "Couldn't load the story: {reason}",
+      "ja": "ストーリーを読み込めません：{reason}"
+    },
+    "{level} 级": {
+      "zh-TW": "{level} 級",
+      "en": "Level {level}",
+      "ja": "レベル {level}"
+    },
+    "打开主页": {
+      "zh-TW": "開啟主頁",
+      "en": "Open profile",
+      "ja": "プロフィールを開く"
+    },
+    "置顶": {
+      "zh-TW": "置頂",
+      "en": "Pinned",
+      "ja": "固定"
+    },
+    "UP 主觉得很赞，并回复了": {
+      "zh-TW": "UP 主覺得很讚，並回覆了",
+      "en": "Liked and replied by the creator",
+      "ja": "UP主が高評価・返信しました"
+    },
+    "UP 主觉得很赞": {
+      "zh-TW": "UP 主覺得很讚",
+      "en": "Liked by the creator",
+      "ja": "UP主が高評価"
+    },
+    "UP 主回复了": {
+      "zh-TW": "UP 主回覆了",
+      "en": "The creator replied",
+      "ja": "UP主が返信しました"
+    },
+    "共 {count} 条回复": {
+      "zh-TW": "共 {count} 則回覆",
+      "en": "{count} replies",
+      "ja": "返信 {count} 件"
+    },
+    "还没有回复": {
+      "zh-TW": "還沒有回覆",
+      "en": "No replies yet",
+      "ja": "返信はまだありません"
+    },
+    "还没有评论，来说两句吧": {
+      "zh-TW": "還沒有留言，來說兩句吧",
+      "en": "No comments yet. Say something!",
+      "ja": "コメントはまだありません。最初のコメントをどうぞ"
+    },
+    "发一条友善的评论": {
+      "zh-TW": "發一則友善的留言",
+      "en": "Write a friendly comment",
+      "ja": "やさしいコメントを書く"
+    },
+    "最新": {
+      "zh-TW": "最新",
+      "en": "Newest",
+      "ja": "新しい順"
+    },
+    "评论已发送": {
+      "zh-TW": "留言已送出",
+      "en": "Comment sent",
+      "ja": "コメントを送信しました"
+    },
+    "已跳到上次看到的 {time}": {
+      "zh-TW": "已跳到上次看到的 {time}",
+      "en": "Resumed at {time}",
+      "ja": "前回の続き {time} から再生しています"
+    },
+    "从头播放": {
+      "zh-TW": "從頭播放",
+      "en": "Play from start",
+      "ja": "最初から再生"
+    },
+    "听视频": {
+      "zh-TW": "聽影片",
+      "en": "Listen",
+      "ja": "音声で聴く"
+    },
+    "加入播放列表": {
+      "zh-TW": "加入播放清單",
+      "en": "Add to play queue",
+      "ja": "再生キューに追加"
+    },
+    "全部分 P 加入播放列表": {
+      "zh-TW": "全部分 P 加入播放清單",
+      "en": "Add all parts to play queue",
+      "ja": "全パートを再生キューに追加"
+    },
+    "收藏为歌曲": {
+      "zh-TW": "收藏為歌曲",
+      "en": "Save as a song",
+      "ja": "曲としてお気に入りに追加"
+    },
+    "取消收藏歌曲": {
+      "zh-TW": "取消收藏歌曲",
+      "en": "Remove from saved songs",
+      "ja": "曲のお気に入りを解除"
+    },
+    "这里是本软件的歌单，和 B 站收藏夹无关": {
+      "zh-TW": "這裡是本軟體的歌單，和 B 站收藏夾無關",
+      "en": "These are playlists in this app, not your Bilibili favorites",
+      "ja": "このアプリ内のプレイリストで、Bilibiliのお気に入りとは別です"
+    },
+    "选集": {
+      "zh-TW": "選集",
+      "en": "Parts",
+      "ja": "パート"
+    },
+    "合集 · {title}": {
+      "zh-TW": "合集 · {title}",
+      "en": "Series · {title}",
+      "ja": "シリーズ · {title}"
+    },
+    "自动连播": {
+      "zh-TW": "自動連播",
+      "en": "Autoplay",
+      "ja": "連続再生"
+    },
+    "全部当音乐播放": {
+      "zh-TW": "全部當音樂播放",
+      "en": "Play all as music",
+      "ja": "すべて音楽として再生"
+    },
+    "今天": {
+      "zh-TW": "今天",
+      "en": "Today",
+      "ja": "今日"
+    },
+    "昨天": {
+      "zh-TW": "昨天",
+      "en": "Yesterday",
+      "ja": "昨日"
+    },
+    "更早": {
+      "zh-TW": "更早",
+      "en": "Earlier",
+      "ja": "それ以前"
+    },
+    "已看完": {
+      "zh-TW": "已看完",
+      "en": "Finished",
+      "ja": "視聴済み"
+    },
+    "看到 {time}": {
+      "zh-TW": "看到 {time}",
+      "en": "Watched to {time}",
+      "ja": "{time} まで視聴"
+    },
+    "当音乐播放": {
+      "zh-TW": "當音樂播放",
+      "en": "Play as music",
+      "ja": "音楽として再生"
+    },
+    "查看 UP 主": {
+      "zh-TW": "檢視 UP 主",
+      "en": "View creator",
+      "ja": "UP主を見る"
+    },
+    "账号在各个设备上看过的视频": {
+      "zh-TW": "帳號在各個裝置上看過的影片",
+      "en": "Videos watched on this account across devices",
+      "ja": "このアカウントで視聴した動画"
+    },
+    "B 站收藏夹，可以全部当音乐播放": {
+      "zh-TW": "B 站收藏夾，可以全部當音樂播放",
+      "en": "Your Bilibili favorites; can be played as music",
+      "ja": "Bilibiliのお気に入り。まとめて音楽として再生できます"
+    },
+    "在 B 站加入稍后再看的视频": {
+      "zh-TW": "在 B 站加入稍後再看的影片",
+      "en": "Videos you saved for later on Bilibili",
+      "ja": "Bilibiliで「後で見る」に追加した動画"
+    },
+    "本机观看历史": {
+      "zh-TW": "本機觀看歷史",
+      "en": "Watched on this device",
+      "ja": "この端末の視聴履歴"
+    },
+    "历史记录": {
+      "zh-TW": "歷史記錄",
+      "en": "History",
+      "ja": "履歴"
+    },
+    "收藏夹": {
+      "zh-TW": "收藏夾",
+      "en": "Favorites",
+      "ja": "お気に入り"
+    },
+    "稍后再看": {
+      "zh-TW": "稍後再看",
+      "en": "Watch later",
+      "ja": "後で見る"
+    },
+    "关注的 UP 主": {
+      "zh-TW": "關注的 UP 主",
+      "en": "Following",
+      "ja": "フォロー中のUP主"
+    },
+    "{count} 硬币": {
+      "zh-TW": "{count} 硬幣",
+      "en": "{count} coins",
+      "ja": "コイン {count} 枚"
+    },
+    "填入输入框": {
+      "zh-TW": "填入輸入框",
+      "en": "Copy to search box",
+      "ja": "検索欄に入れる"
+    },
+    "自动连播分 P 和合集": {
+      "zh-TW": "自動連播分 P 和合集",
+      "en": "Autoplay parts and series",
+      "ja": "パートとシリーズを連続再生"
+    },
+    "同步观看记录到 B 站": {
+      "zh-TW": "同步觀看記錄到 B 站",
+      "en": "Sync watch history to Bilibili",
+      "ja": "視聴履歴をBilibiliと同期"
+    },
+    "操作失败：{reason}": {
+      "zh-TW": "操作失敗：{reason}",
+      "en": "Action failed: {reason}",
+      "ja": "操作に失敗しました：{reason}"
+    },
+    "还没有投稿视频": {
+      "zh-TW": "還沒有投稿影片",
+      "en": "No videos yet",
+      "ja": "投稿動画はまだありません"
+    },
+    "还没有发过动态": {
+      "zh-TW": "還沒有發過動態",
+      "en": "No posts yet",
+      "ja": "投稿はまだありません"
+    },
+    "{count} 获赞": {
+      "zh-TW": "{count} 獲讚",
+      "en": "{count} likes",
+      "ja": "高評価 {count}"
+    },
+    "搜索这位 UP 主的视频": {
+      "zh-TW": "搜尋這位 UP 主的影片",
+      "en": "Search this creator's videos",
+      "ja": "このUP主の動画を検索"
+    },
+    "最新发布": {
+      "zh-TW": "最新發佈",
+      "en": "Newest",
+      "ja": "新しい順"
+    },
+    "最多播放": {
+      "zh-TW": "最多播放",
+      "en": "Most played",
+      "ja": "再生回数順"
+    },
+    "最多收藏": {
+      "zh-TW": "最多收藏",
+      "en": "Most saved",
+      "ja": "お気に入り数順"
+    },
+    "原动态已被删除": {
+      "zh-TW": "原動態已被刪除",
+      "en": "The original post was deleted",
+      "ja": "元の投稿は削除されました"
+    },
+    "在 B 站查看": {
+      "zh-TW": "在 B 站檢視",
+      "en": "View on Bilibili",
+      "ja": "Bilibiliで見る"
+    },
+    "下载失败，请检查网络": {
+      "zh-TW": "下載失敗，請檢查網路",
+      "en": "Download failed. Check your connection.",
+      "ja": "ダウンロードに失敗しました。ネットワークをご確認ください"
+    },
+    "这个版本没有安卓安装包": {
+      "zh-TW": "這個版本沒有安卓安裝包",
+      "en": "This release has no Android package",
+      "ja": "このバージョンには Android 用パッケージがありません"
+    },
+    "安装包保存失败，请检查存储空间": {
+      "zh-TW": "安裝包儲存失敗，請檢查儲存空間",
+      "en": "Couldn't save the update. Check your free storage.",
+      "ja": "更新を保存できません。空き容量をご確認ください"
+    },
+    "所有下载源都失败了，请检查网络后重试": {
+      "zh-TW": "所有下載來源都失敗了，請檢查網路後重試",
+      "en": "Every download source failed. Check your connection and try again.",
+      "ja": "すべてのダウンロード元で失敗しました。ネットワークを確認してもう一度お試しください"
+    },
+    "安装包校验没通过，可能下载不完整或被改动过，已删除": {
+      "zh-TW": "安裝包校驗沒通過，可能下載不完整或被改動過，已刪除",
+      "en": "The update failed verification. It may be incomplete or altered, so it was deleted.",
+      "ja": "更新の検証に失敗しました。不完全か改変された可能性があるため削除しました"
+    },
+    "下载到的不是有效的安装包，已删除": {
+      "zh-TW": "下載到的不是有效的安裝包，已刪除",
+      "en": "The downloaded file isn't a valid package, so it was deleted.",
+      "ja": "ダウンロードしたファイルは有効なパッケージではないため削除しました"
+    },
+    "下载到的版本不比当前新，已删除": {
+      "zh-TW": "下載到的版本不比目前新，已刪除",
+      "en": "The downloaded version isn't newer than this one, so it was deleted.",
+      "ja": "ダウンロードしたバージョンは現在より新しくないため削除しました"
+    },
+    "安装包签名和当前软件不一致，已删除": {
+      "zh-TW": "安裝包簽章和目前軟體不一致，已刪除",
+      "en": "The package's signature doesn't match this app, so it was deleted.",
+      "ja": "パッケージの署名がこのアプリと一致しないため削除しました"
+    },
+    "正在安装…": {
+      "zh-TW": "正在安裝…",
+      "en": "Installing…",
+      "ja": "インストール中…"
+    },
+    "安装包已下载好，安装时软件会自动重启。": {
+      "zh-TW": "安裝套件已下載完成，安裝時軟體會自動重新啟動。",
+      "en": "The update is downloaded. The app will restart when you install it.",
+      "ja": "アップデートのダウンロードが完了しました。インストール時にアプリが再起動します。"
+    },
+    "已打开安装包，请在系统里完成安装，然后重新打开软件。": {
+      "zh-TW": "已開啟安裝套件，請在系統中完成安裝，然後重新開啟軟體。",
+      "en": "The package has been opened. Finish installing it in your system, then reopen the app.",
+      "ja": "パッケージを開きました。システム側でインストールを完了してから、アプリを開き直してください。"
+    },
+    "无法识别当前的安装方式，请到发布页下载安装包。": {
+      "zh-TW": "無法識別目前的安裝方式，請到發布頁面下載安裝套件。",
+      "en": "Can't tell how this app was installed. Download the package from the release page.",
+      "ja": "現在のインストール方法を判別できません。リリースページからパッケージをダウンロードしてください。"
+    },
+    "下载的安装包和官方校验值不一致，已删除。请换个下载源重新下载。": {
+      "zh-TW": "下載的安裝套件與官方驗證值不一致，已刪除。請換個下載來源重新下載。",
+      "en": "The downloaded package didn't match the official checksum and was deleted. Try again from another source.",
+      "ja": "ダウンロードしたパッケージが公式のチェックサムと一致しないため削除しました。別のダウンロード元でやり直してください。"
+    },
+    "暂时无法核对安装包是否完整可信，没有自动安装。可以稍后重试，或到发布页下载。": {
+      "zh-TW": "暫時無法核對安裝套件是否完整可信，未自動安裝。可以稍後重試，或到發布頁面下載。",
+      "en": "The package can't be verified right now, so it wasn't installed. Try again later or download it from the release page.",
+      "ja": "現在パッケージの安全性を確認できないため、インストールしていません。後でもう一度試すか、リリースページからダウンロードしてください。"
+    },
+    "安装包保存失败，请检查磁盘空间。": {
+      "zh-TW": "安裝套件儲存失敗，請檢查磁碟空間。",
+      "en": "Couldn't save the package. Check your disk space.",
+      "ja": "パッケージを保存できませんでした。ディスクの空き容量を確認してください。"
+    },
+    "安装没有完成，请重试，或到发布页下载安装包。": {
+      "zh-TW": "安裝沒有完成，請重試，或到發布頁面下載安裝套件。",
+      "en": "The installation didn't finish. Try again, or download the package from the release page.",
+      "ja": "インストールが完了しませんでした。もう一度試すか、リリースページからパッケージをダウンロードしてください。"
+    },
+    "各个来源都下载失败，请检查网络后重试。": {
+      "zh-TW": "各個來源都下載失敗，請檢查網路後重試。",
+      "en": "The download failed from every source. Check your network and try again.",
+      "ja": "すべてのダウンロード元で失敗しました。ネットワークを確認してもう一度お試しください。"
+    },
+    "加载失败，请检查网络后重试": {
+      "zh-TW": "載入失敗，請檢查網路後重試",
+      "en": "Couldn't load. Check your connection and try again.",
+      "ja": "読み込めませんでした。ネットワークを確認して再試行してください"
+    },
+    "上一个": {
+      "zh-TW": "上一個",
+      "en": "Previous",
+      "ja": "前へ"
+    },
+    "下一个": {
+      "zh-TW": "下一個",
+      "en": "Next",
+      "ja": "次へ"
+    },
+    "还可以输入 {count} 字": {
+      "zh-TW": "還可以輸入 {count} 字",
+      "en": "{count} characters left",
+      "ja": "あと {count} 文字入力できます"
+    },
+    "超出 {count} 字，发不出去": {
+      "zh-TW": "超出 {count} 字，無法傳送",
+      "en": "{count} characters over the limit",
+      "ja": "{count} 文字超過しているため送信できません"
+    },
+    "发送中…": {
+      "zh-TW": "傳送中…",
+      "en": "Sending…",
+      "ja": "送信中…"
+    },
+    "回复已发送": {
+      "zh-TW": "回覆已傳送",
+      "en": "Reply posted",
+      "ja": "返信を投稿しました"
+    },
+    "登录后可以发评论": {
+      "zh-TW": "登入後可以留言",
+      "en": "Sign in to comment",
+      "ja": "ログインするとコメントできます"
+    },
+    "登录后可查看更多评论": {
+      "zh-TW": "登入後可查看更多留言",
+      "en": "Sign in to see more comments",
+      "ja": "ログインするとさらにコメントを表示できます"
+    },
+    "没有更多评论了": {
+      "zh-TW": "沒有更多留言了",
+      "en": "No more comments",
+      "ja": "これ以上コメントはありません"
+    },
+    "回复 @{name}": {
+      "zh-TW": "回覆 @{name}",
+      "en": "Reply to @{name}",
+      "ja": "@{name} に返信"
+    },
+    "查看更多回复": {
+      "zh-TW": "查看更多回覆",
+      "en": "Show more replies",
+      "ja": "返信をさらに表示"
+    },
+    "这种动态暂时无法在软件里显示": {
+      "zh-TW": "這種動態暫時無法在軟體裡顯示",
+      "en": "This type of post can't be shown in the app yet",
+      "ja": "この種類の投稿はまだアプリで表示できません"
+    },
+    "视频选集": {
+      "zh-TW": "影片選集",
+      "en": "Episodes",
+      "ja": "パート一覧"
+    },
+    "上一张": {
+      "zh-TW": "上一張",
+      "en": "Previous image",
+      "ja": "前の画像"
+    },
+    "下一张": {
+      "zh-TW": "下一張",
+      "en": "Next image",
+      "ja": "次の画像"
+    },
+    "这个视频已经失效了": {
+      "zh-TW": "這部影片已經失效了",
+      "en": "This video is no longer available",
+      "ja": "この動画は視聴できなくなりました"
+    },
+    "我的 B 站": {
+      "zh-TW": "我的 B 站",
+      "en": "My Bilibili",
+      "ja": "マイ Bilibili"
+    },
+    "视频设置": {
+      "zh-TW": "影片設定",
+      "en": "Video settings",
+      "ja": "動画の設定"
+    },
+    "登录后可以看历史记录、收藏夹、稍后再看和关注": {
+      "zh-TW": "登入後可以看歷史記錄、收藏夾、稍後再看和追蹤",
+      "en": "Sign in to see your history, favorites, watch later list and the people you follow",
+      "ja": "ログインすると、履歴、お気に入り、後で見る、フォロー中を表示できます"
+    },
+    "还没有收藏夹": {
+      "zh-TW": "還沒有收藏夾",
+      "en": "No favorites folders yet",
+      "ja": "お気に入りフォルダはまだありません"
+    },
+    "稍后再看里还没有视频": {
+      "zh-TW": "稍後再看裡還沒有影片",
+      "en": "Nothing in Watch later yet",
+      "ja": "「後で見る」に動画はまだありません"
+    },
+    "还没有关注任何人": {
+      "zh-TW": "還沒有追蹤任何人",
+      "en": "Not following anyone yet",
+      "ja": "まだ誰もフォローしていません"
+    },
+    "在这台电脑上看过的": {
+      "zh-TW": "在這台電腦上看過的",
+      "en": "Watched on this computer",
+      "ja": "このパソコンで見た動画"
+    },
+    "只清空这台电脑上的记录，B 站账号里的历史记录不受影响。": {
+      "zh-TW": "只清空這台電腦上的記錄，B 站帳號裡的歷史記錄不受影響。",
+      "en": "Only clears the history on this computer. Your Bilibili account history isn't affected.",
+      "ja": "このパソコンの履歴だけを消去します。Bilibili アカウントの履歴には影響しません。"
+    },
+    "已失效": {
+      "zh-TW": "已失效",
+      "en": "Unavailable",
+      "ja": "視聴不可"
+    },
+    "这个收藏夹里还没有视频": {
+      "zh-TW": "這個收藏夾裡還沒有影片",
+      "en": "No videos in this folder yet",
+      "ja": "このフォルダに動画はまだありません"
+    },
+    "B 站收藏夹 · {count} 个视频": {
+      "zh-TW": "B 站收藏夾 · {count} 部影片",
+      "en": "Bilibili folder · {count} videos",
+      "ja": "Bilibili フォルダ · 動画 {count} 本"
+    },
+    "正在读取收藏夹…": {
+      "zh-TW": "正在讀取收藏夾…",
+      "en": "Loading folder…",
+      "ja": "フォルダを読み込み中…"
+    },
+    "播完接着放下一 P 或合集里的下一个": {
+      "zh-TW": "播完接著放下一 P 或合集裡的下一個",
+      "en": "Continue with the next part or the next video in the collection",
+      "ja": "再生が終わったら次のパートやコレクションの次の動画を再生します"
+    },
+    "接着上次的位置看": {
+      "zh-TW": "接著上次的位置看",
+      "en": "Resume where you left off",
+      "ja": "前回の続きから再生"
+    },
+    "重新打开看过的视频时跳到上次的进度": {
+      "zh-TW": "重新開啟看過的影片時跳到上次的進度",
+      "en": "Jump to your last position when you reopen a video",
+      "ja": "見たことのある動画を開くと前回の位置に移動します"
+    },
+    "登录后把看到哪里记进你的 B 站历史记录": {
+      "zh-TW": "登入後把看到哪裡記進你的 B 站歷史記錄",
+      "en": "When signed in, saves your progress to your Bilibili history",
+      "ja": "ログイン中は、どこまで見たかを Bilibili の履歴に記録します"
+    },
+    "存在 NekoPlayer 的歌单和收藏里，和 B 站收藏夹无关": {
+      "zh-TW": "存在 NekoPlayer 的歌單和收藏裡，和 B 站收藏夾無關",
+      "en": "Saved in NekoPlayer's playlists and favorites, not in your Bilibili folders",
+      "ja": "NekoPlayer のプレイリストとお気に入りに保存されます。Bilibili のフォルダとは別です"
+    },
+    "已转为音乐播放，可以在底部播放条里控制": {
+      "zh-TW": "已轉為音樂播放，可以在底部播放列裡控制",
+      "en": "Now playing as music. Control it from the bar at the bottom.",
+      "ja": "音楽として再生中です。下の再生バーで操作できます"
+    },
+    "正在当音乐播放：{title}": {
+      "zh-TW": "正在當音樂播放：{title}",
+      "en": "Playing as music: {title}",
+      "ja": "音楽として再生中：{title}"
+    },
+    "已加入播放列表": {
+      "zh-TW": "已加入播放清單",
+      "en": "Added to the play queue",
+      "ja": "再生キューに追加しました"
+    },
+    "已把 {count} 个分 P 加入播放列表": {
+      "zh-TW": "已把 {count} 個分 P 加入播放清單",
+      "en": "Added {count} parts to the play queue",
+      "ja": "{count} 個のパートを再生キューに追加しました"
+    },
+    "已收藏到 NekoPlayer 的「我喜欢」": {
+      "zh-TW": "已收藏到 NekoPlayer 的「我喜歡」",
+      "en": "Added to My favorites in NekoPlayer",
+      "ja": "NekoPlayer の「お気に入り」に追加しました"
+    },
+    "已从 NekoPlayer 的「我喜欢」移除": {
+      "zh-TW": "已從 NekoPlayer 的「我喜歡」移除",
+      "en": "Removed from My favorites in NekoPlayer",
+      "ja": "NekoPlayer の「お気に入り」から削除しました"
+    },
+    "查看 UP 主主页": {
+      "zh-TW": "查看 UP 主首頁",
+      "en": "View creator's page",
+      "ja": "UP 主のページを見る"
+    },
+    "从「我喜欢」移除": {
+      "zh-TW": "從「我喜歡」移除",
+      "en": "Remove from My favorites",
+      "ja": "「お気に入り」から削除"
+    },
+    "填入搜索框": {
+      "zh-TW": "填入搜尋框",
+      "en": "Fill in the search box",
+      "ja": "検索欄に入力"
+    },
+    "互动选项加载失败，按普通视频播放": {
+      "zh-TW": "互動選項載入失敗，按一般影片播放",
+      "en": "Couldn't load the interactive choices. Playing as a regular video.",
+      "ja": "選択肢を読み込めなかったため、通常の動画として再生します"
+    },
+    "剧情加载失败，请重试": {
+      "zh-TW": "劇情載入失敗，請重試",
+      "en": "Couldn't load the next scene. Please try again.",
+      "ja": "次のシーンを読み込めませんでした。もう一度お試しください"
+    },
+    "搜索 TA 的视频": {
+      "zh-TW": "搜尋 TA 的影片",
+      "en": "Search their videos",
+      "ja": "この UP 主の動画を検索"
+    },
+    "已跳到上次看到的 P{page} {time}": {
+      "zh-TW": "已跳到上次看到的 P{page} {time}",
+      "en": "Resumed at part {page}, {time}",
+      "ja": "前回の P{page} {time} から再生しています"
+    },
+    "这条剧情到这里就结束了": {
+      "zh-TW": "這條劇情到這裡就結束了",
+      "en": "This storyline ends here",
+      "ja": "このストーリーはここで終わりです"
+    },
+    "转成音乐接着放，视频停掉": {
+      "zh-TW": "轉成音樂接著放，影片停掉",
+      "en": "Keep listening as music and stop the video",
+      "ja": "音楽として続きから再生し、動画を停止します"
+    },
+    "B站视频": {
+      "zh-TW": "B站影片",
+      "en": "Bilibili video",
+      "ja": "Bilibili 動画"
+    },
+    "无法连接 B 站，请检查网络后重试。": {
+      "zh-TW": "無法連線 B 站，請檢查網路後重試。",
+      "en": "Couldn't reach Bilibili. Check your connection and try again.",
+      "ja": "Bilibili に接続できません。ネットワークを確認して再試行してください。"
+    },
+    "这个 B 站视频没有声音。": {
+      "zh-TW": "這部 B 站影片沒有聲音。",
+      "en": "This Bilibili video has no audio.",
+      "ja": "この Bilibili 動画には音声がありません。"
+    },
+    "B 站没有提供这个音质。": {
+      "zh-TW": "B 站沒有提供這個音質。",
+      "en": "Bilibili doesn't offer this audio quality.",
+      "ja": "Bilibili ではこの音質は提供されていません。"
+    },
+    "B 站的音频地址暂时都连不上，请稍后重试。": {
+      "zh-TW": "B 站的音訊位址暫時都連不上，請稍後重試。",
+      "en": "None of Bilibili's audio servers can be reached. Try again later.",
+      "ja": "Bilibili の音声サーバーに接続できません。しばらくしてからお試しください。"
+    },
+    "这个视频没有第 {page} P，可能已被 UP 主删除。": {
+      "zh-TW": "這部影片沒有第 {page} P，可能已被 UP 主刪除。",
+      "en": "This video has no part {page}. The creator may have removed it.",
+      "ja": "この動画に P{page} はありません。UP 主が削除した可能性があります。"
+    },
+    "B 站暂时限制了访问，请稍后重试，或登录 B 站账号后再试。": {
+      "zh-TW": "B 站暫時限制了存取，請稍後重試，或登入 B 站帳號後再試。",
+      "en": "Bilibili is limiting access right now. Try again later, or sign in to your Bilibili account.",
+      "ja": "Bilibili が一時的にアクセスを制限しています。しばらく待つか、Bilibili アカウントにログインしてからお試しください。"
+    },
+    "这个 B 站视频已经失效或被删除。": {
+      "zh-TW": "這部 B 站影片已經失效或被刪除。",
+      "en": "This Bilibili video is unavailable or was deleted.",
+      "ja": "この Bilibili 動画は視聴できないか、削除されています。"
+    },
+    "这个 B 站视频需要登录或权限才能播放。": {
+      "zh-TW": "這部 B 站影片需要登入或權限才能播放。",
+      "en": "This Bilibili video requires signing in or special access.",
+      "ja": "この Bilibili 動画の再生にはログインまたは権限が必要です。"
+    },
+    "B 站没有返回音频，请稍后重试。": {
+      "zh-TW": "B 站沒有傳回音訊，請稍後重試。",
+      "en": "Bilibili didn't return any audio. Try again later.",
+      "ja": "Bilibili から音声が返されませんでした。しばらくしてからお試しください。"
+    },
+    "B 站没有返回音频：{reason}": {
+      "zh-TW": "B 站沒有傳回音訊：{reason}",
+      "en": "Bilibili didn't return any audio: {reason}",
+      "ja": "Bilibili から音声が返されませんでした：{reason}"
+    },
+    "本机记录": {
+      "zh-TW": "本機記錄",
+      "en": "On this computer",
+      "ja": "このパソコンの履歴"
+    },
+    "B 站搜索失败：{reason}": {
+      "zh-TW": "B 站搜尋失敗：{reason}",
+      "en": "Bilibili search failed: {reason}",
+      "ja": "Bilibiliの検索に失敗しました：{reason}"
     }
   },
   "sourceLocale": "zh-CN",

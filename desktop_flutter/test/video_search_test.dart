@@ -59,7 +59,6 @@ void main() {
       MusicProvider.gatewayNetease: ['wy', '1080'],
       MusicProvider.gatewayTencent: ['tx', '1080'],
       MusicProvider.gatewayMigu: ['mg', ''],
-      MusicProvider.gatewayBilibili: ['bilibili', '80'],
       MusicProvider.pluginQishui: ['qishui', '1080p'],
     };
     var platform = '';

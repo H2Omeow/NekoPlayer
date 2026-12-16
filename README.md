@@ -4,7 +4,7 @@
 
 面向 Android、Windows 与 Linux 的音乐与视频播放器。音乐侧接入网易云、酷狗及聚合音源，视频侧直连 B 站；同时提供账号同步、社区、文件云存储与管理后台。
 
-当前版本为 **v1.6.0**（Android `versionCode 43`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.6.0 更新说明](docs/RELEASE_v1.6.0.md)
+当前版本为 **v1.7.0**（Android `versionCode 44`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.7.0 更新说明](docs/RELEASE_v1.7.0.md)
 
 ## 下载与安装
 
@@ -14,25 +14,27 @@
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | 按系统架构选择安装包 |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | 需要 GTK 3 和 libmpv |
 
-发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.0/NekoPlayer-v1.6.0.apk) · [v1.6.0 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.6.0) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.7.0/NekoPlayer-v1.7.0.apk) · [v1.7.0 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.7.0) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## v1.6.0 更新
+## v1.7.0 更新
 
-- 重做视频播放页：手机版参考 B 站 App，桌面版参考 B 站网页。
-- Android：推荐视频直接显示在视频下方；播放时画面固定在顶部，暂停后下滑逐渐收起成「继续播放」条；平板横屏为左右两栏。
-- Android：修复长按倍速时误触亮度和音量，以及弹幕显示成空心字。
-- 桌面端：浏览评论时视频缩成小窗继续播放；新增视频音量调节；搜索结果改为封面墙。
+- B 站评论支持点赞和回复，显示 UP 主、置顶和等级标记；搜索输入第一个字就有推荐词。
+- 支持分 P、合集连播和互动视频；从上次看到的位置继续播放；离开播放页后由底部播放条控制。
+- B 站视频可以当音乐听，加入歌单和收藏；B 站音频改为直接连接 B 站，不再经过第三方聚合音源。
+- 新增 UP 主主页，以及 B 站历史记录、收藏夹、稍后再看和关注列表。
+- 每次打开软件时检查更新，并在软件内下载安装。
 
-详见 [v1.6.0 发布说明](docs/RELEASE_v1.6.0.md)。
+详见 [v1.7.0 发布说明](docs/RELEASE_v1.7.0.md)。
 
 ## 功能
 
 ### 视频（B 站）
 
-- 独立视频页提供搜索、推荐、热门和分类筛选，支持直接粘贴 BV 号。首页可继续观看，「我的」可查看观看历史。
-- 播放页支持清晰度切换、倍速、全屏、进度记忆、相关推荐、评论和简介。
+- 独立视频页提供搜索、推荐、热门和分类筛选，支持直接粘贴 BV 号。首页可继续观看；登录后「我的」可查看 B 站历史记录、收藏夹、稍后再看和关注的 UP 主。
+- 播放页支持清晰度切换、倍速、全屏、进度记忆、分 P 与合集连播、互动视频和相关推荐；评论可点赞和回复。离开播放页后视频由底部播放条继续控制。
+- 视频可以当音乐播放，加入播放列表、歌单和收藏。
 - 弹幕支持滚动、顶部和底部三种模式，可调字号、速度、透明度、显示区域、同屏密度、描边、阴影和彩色显示。Android 还支持屏蔽关键词和合并重复弹幕。
-- B 站账号支持 App 扫码和 Cookie 导入，Android 还支持应用内网页登录。登录后可发送弹幕、点赞、投币、收藏和关注 UP 主。
+- B 站账号支持 App 扫码和 Cookie 导入，Android 还支持应用内网页登录。登录后可发送弹幕和评论、点赞、投币、收藏和关注 UP 主。
 - Android 遇到网络播放错误时会重新获取播放地址，并尝试降低清晰度。
 
 ### 音乐

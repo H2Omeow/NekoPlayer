@@ -22,11 +22,16 @@ data class BiliWbiImg(
 )
 
 @Serializable
+data class BiliLevelInfo(@SerialName("current_level") val current: Int = 0)
+
+@Serializable
 data class BiliNavData(
     @SerialName("isLogin") val isLogin: Boolean = false,
     val mid: Long = 0,
     val uname: String = "",
     val face: String = "",
+    val money: Double = 0.0,
+    @SerialName("level_info") val level: BiliLevelInfo = BiliLevelInfo(),
     @SerialName("wbi_img") val wbiImg: BiliWbiImg = BiliWbiImg()
 )
 
@@ -37,6 +42,7 @@ data class BiliSearchVideo(
     val title: String = "",
     val pic: String = "",
     val author: String = "",
+    val mid: Long = 0,
     val play: Long = 0,
     @SerialName("video_review") val videoReview: Long = 0,
     val duration: String = "",
@@ -93,7 +99,42 @@ data class BiliViewData(
     val stat: BiliStat = BiliStat(),
     val pages: List<BiliPageInfo> = emptyList(),
     val tname: String = "",
-    val copyright: Int = 1
+    val copyright: Int = 1,
+    val rights: BiliRights = BiliRights(),
+    @SerialName("ugc_season") val season: BiliSeasonData? = null
+)
+
+@Serializable
+data class BiliRights(@SerialName("is_stein_gate") val isSteinGate: Int = 0)
+
+/** 合集（`view.ugc_season`）。 */
+@Serializable
+data class BiliSeasonData(
+    val id: Long = 0,
+    val title: String = "",
+    val sections: List<BiliSeasonSection> = emptyList()
+)
+
+@Serializable
+data class BiliSeasonSection(
+    val title: String = "",
+    val episodes: List<BiliSeasonEpisode> = emptyList()
+)
+
+@Serializable
+data class BiliSeasonEpisode(
+    val bvid: String = "",
+    val aid: Long = 0,
+    val cid: Long = 0,
+    val title: String = "",
+    val arc: BiliSeasonArc = BiliSeasonArc()
+)
+
+@Serializable
+data class BiliSeasonArc(
+    val pic: String = "",
+    val duration: Int = 0,
+    val stat: BiliStat = BiliStat()
 )
 
 @Serializable
@@ -201,19 +242,46 @@ data class BiliSpaceData(val list: BiliSpaceVlist = BiliSpaceVlist())
 @Serializable
 data class BiliReplyMember(
     val uname: String = "",
-    val avatar: String = ""
+    val avatar: String = "",
+    @SerialName("level_info") val level: BiliLevelInfo = BiliLevelInfo()
 )
 
 @Serializable
-data class BiliReplyContent(val message: String = "")
+data class BiliEmote(val url: String = "")
+
+@Serializable
+data class BiliReplyPicture(
+    @SerialName("img_src") val src: String = "",
+    @SerialName("img_width") val width: Float = 0f,
+    @SerialName("img_height") val height: Float = 0f
+)
+
+@Serializable
+data class BiliReplyContent(
+    val message: String = "",
+    val emote: Map<String, BiliEmote> = emptyMap(),
+    val pictures: List<BiliReplyPicture> = emptyList()
+)
+
+@Serializable
+data class BiliUpAction(val like: Boolean = false, val reply: Boolean = false)
+
+@Serializable
+data class BiliReplyControl(val location: String = "")
 
 @Serializable
 data class BiliReply(
     val rpid: Long = 0,
+    val mid: Long = 0,
     val member: BiliReplyMember = BiliReplyMember(),
     val content: BiliReplyContent = BiliReplyContent(),
     val like: Long = 0,
     val ctime: Long = 0,
+    /** 1 = 当前账号赞过。 */
+    val action: Int = 0,
+    val rcount: Int = 0,
+    @SerialName("up_action") val upAction: BiliUpAction = BiliUpAction(),
+    @SerialName("reply_control") val control: BiliReplyControl = BiliReplyControl(),
     val replies: List<BiliReply> = emptyList()
 )
 
@@ -225,11 +293,28 @@ data class BiliCursor(
 )
 
 @Serializable
+data class BiliReplyUpper(val mid: Long = 0)
+
+@Serializable
 data class BiliReplyData(
     val replies: List<BiliReply> = emptyList(),
     @SerialName("top_replies") val topReplies: List<BiliReply> = emptyList(),
+    val upper: BiliReplyUpper = BiliReplyUpper(),
     val cursor: BiliCursor = BiliCursor()
 )
+
+@Serializable
+data class BiliReplyPageInfo(val num: Int = 1, val size: Int = 20, val count: Int = 0)
+
+@Serializable
+data class BiliSubReplyData(
+    val replies: List<BiliReply> = emptyList(),
+    val upper: BiliReplyUpper = BiliReplyUpper(),
+    val page: BiliReplyPageInfo = BiliReplyPageInfo()
+)
+
+@Serializable
+data class BiliReplyAddData(val reply: BiliReply? = null)
 
 @Serializable
 data class BiliQrData(
@@ -255,6 +340,7 @@ data class VideoItem(
     val cover: String,
     val upName: String = "",
     val upFace: String = "",
+    val upMid: Long = 0,
     val durationSec: Int = 0,
     val views: Long = 0,
     val danmakuCount: Long = 0,
@@ -270,7 +356,21 @@ data class VideoDetail(
     val owner: BiliOwner = BiliOwner(),
     val stat: BiliStat = BiliStat(),
     val tname: String = "",
-    val copyright: Int = 1
+    val copyright: Int = 1,
+    val season: VideoSeason? = null,
+    /** 互动视频：播到片尾要选剧情，不显示选集、不连播。 */
+    val interactive: Boolean = false
+)
+
+/** 视频所属的合集，分组已经按顺序拼成一列。 */
+data class VideoSeason(val id: Long, val title: String, val episodes: List<SeasonEpisode>)
+
+data class SeasonEpisode(
+    val bvid: String,
+    val title: String,
+    val cover: String = "",
+    val durationSec: Int = 0,
+    val views: Long = 0
 )
 
 /** UP 主名片（`x/web-interface/card`），只取视频页要显示的两个数。 */
@@ -348,7 +448,33 @@ data class CommentItem(
     val face: String,
     val content: String,
     val like: Long = 0,
-    val ctime: Long = 0
+    val ctime: Long = 0,
+    val mid: Long = 0,
+    val level: Int = 0,
+    val liked: Boolean = false,
+    /** 是视频作者本人。 */
+    val isUp: Boolean = false,
+    val pinned: Boolean = false,
+    val upLiked: Boolean = false,
+    val upReplied: Boolean = false,
+    val location: String = "",
+    /** `[表情名]` → 图片地址。 */
+    val emotes: Map<String, String> = emptyMap(),
+    val pictures: List<BiliPicture> = emptyList(),
+    val replyCount: Int = 0,
+    /** 楼中楼预览，最多几条；完整列表另外取。 */
+    val replies: List<CommentItem> = emptyList()
+)
+
+data class BiliPicture(val url: String, val width: Float = 0f, val height: Float = 0f)
+
+enum class CommentSort(val mode: Int) { HOT(3), NEW(2) }
+
+data class CommentPage(
+    val items: List<CommentItem>,
+    val total: Int = 0,
+    val next: Int = 0,
+    val hasMore: Boolean = false
 )
 
 data class BiliSearchPage(

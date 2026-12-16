@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.nekoh2o.player.data.repo.MusicVideo
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.repo.MvRepository
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.Artwork
@@ -49,6 +50,7 @@ fun MvSheet(
     source: String,
     initialQuery: String,
     onPauseMusic: () -> Unit,
+    onOpenBiliVideo: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -202,6 +204,11 @@ fun MvSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(NekoRadius.card))
                                 .clickable(enabled = !loading) {
+                                    if (video.source == BiliMusic.SOURCE) {
+                                        onDismiss()
+                                        onOpenBiliVideo(video.id)
+                                        return@clickable
+                                    }
                                     scope.launch {
                                         loading = true; error = null
                                         try {

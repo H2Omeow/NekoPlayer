@@ -36,10 +36,11 @@ class VideoHistoryStore(context: Context) {
     fun resumeCandidates(limit: Int = 10): List<WatchEntry> =
         list().filter { it.progress > 0.02f && it.progress < 0.95f }.take(limit)
 
-    fun position(bvid: String): Long = list().firstOrNull { it.bvid == bvid }?.positionMs ?: 0L
+    fun entry(bvid: String): WatchEntry? = list().firstOrNull { it.bvid == bvid }
 
     fun upsert(entry: WatchEntry) {
-        val updated = list().filter { it.bvid != entry.bvid } + entry.copy(updatedAt = System.currentTimeMillis())
+        // 最新的放最前：记录满了以后砍掉的才是最旧的，而不是刚写进去的这条
+        val updated = listOf(entry.copy(updatedAt = System.currentTimeMillis())) + list().filter { it.bvid != entry.bvid }
         prefs.edit().putString(KEY, gson.toJson(updated.take(MAX))).apply()
     }
 

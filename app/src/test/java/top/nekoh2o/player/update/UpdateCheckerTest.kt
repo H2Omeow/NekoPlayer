@@ -224,15 +224,14 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun autoCheckRunsAtMostOncePerDay() {
-        val day = UpdateManager.AUTO_INTERVAL_MS
-        val now = 10 * day
-        assertTrue(UpdateManager.shouldAutoCheck(true, 0, now))
-        assertFalse(UpdateManager.shouldAutoCheck(true, now - day / 2, now))
-        assertTrue(UpdateManager.shouldAutoCheck(true, now - day, now))
-        assertFalse(UpdateManager.shouldAutoCheck(false, 0, now))
-        // 系统时间被调回过去：不要因此一直不检查
-        assertTrue(UpdateManager.shouldAutoCheck(true, now + day, now))
+    fun autoCheckRunsEveryTimeTheAppIsOpened() {
+        val minute = 60_000L
+        assertTrue(UpdateManager.shouldAutoCheck(true, newlyOpened = true, elapsedMs = null))
+        assertTrue(UpdateManager.shouldAutoCheck(true, newlyOpened = true, elapsedMs = minute))
+        // 只是切出去又切回来：隔得久才再查
+        assertFalse(UpdateManager.shouldAutoCheck(true, newlyOpened = false, elapsedMs = minute))
+        assertTrue(UpdateManager.shouldAutoCheck(true, newlyOpened = false, elapsedMs = 90 * minute))
+        assertFalse(UpdateManager.shouldAutoCheck(false, newlyOpened = true, elapsedMs = null))
     }
 
     @Test

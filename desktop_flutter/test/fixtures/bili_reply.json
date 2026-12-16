@@ -1,0 +1,364 @@
+{
+ "code": 0,
+ "message": "0",
+ "data": {
+  "cursor": {
+   "is_begin": true,
+   "prev": 0,
+   "next": 2,
+   "is_end": true,
+   "mode": 3,
+   "all_count": 1319
+  },
+  "replies": [
+   {
+    "rpid": 5001,
+    "oid": 1,
+    "type": 1,
+    "mid": 900001,
+    "root": 0,
+    "parent": 0,
+    "count": 5,
+    "rcount": 1,
+    "ctime": 1797398168,
+    "like": 28,
+    "action": 0,
+    "member": {
+     "mid": "900001",
+     "uname": "示例用户1",
+     "avatar": "https://i0.hdslb.com/bfs/face/sample1.jpg",
+     "level_info": {
+      "current_level": 6
+     },
+     "vip": {
+      "vipStatus": 0
+     }
+    },
+    "content": {
+     "message": "3:09  是膝盖，没什么好看的。",
+     "members": [],
+     "jump_url": {},
+     "max_line": 6
+    },
+    "up_action": {
+     "like": false,
+     "reply": false
+    },
+    "reply_control": {
+     "time_desc": "6小时前发布"
+    },
+    "replies": [
+     {
+      "rpid": 5002,
+      "oid": 1,
+      "type": 1,
+      "mid": 900002,
+      "root": 5001,
+      "parent": 5001,
+      "count": 0,
+      "rcount": 0,
+      "ctime": 1797408511,
+      "like": 1,
+      "action": 0,
+      "member": {
+       "mid": "900002",
+       "uname": "示例用户2",
+       "avatar": "https://i0.hdslb.com/bfs/face/sample2.jpg",
+       "level_info": {
+        "current_level": 5
+       },
+       "vip": {
+        "vipStatus": 0
+       }
+      },
+      "content": {
+       "message": "好失望[笑哭]",
+       "members": [],
+       "jump_url": {},
+       "max_line": 2,
+       "emote": {
+        "[笑哭]": {
+         "id": 509,
+         "text": "[笑哭]",
+         "url": "https://i0.hdslb.com/bfs/emote/c3043ba94babf824dea03ce500d0e73763bf4f40.png"
+        }
+       }
+      },
+      "up_action": {
+       "like": false,
+       "reply": false
+      },
+      "reply_control": {
+       "time_desc": "3小时前发布"
+      },
+      "replies": []
+     }
+    ]
+   },
+   {
+    "rpid": 5003,
+    "oid": 1,
+    "type": 1,
+    "mid": 900003,
+    "root": 0,
+    "parent": 0,
+    "count": 13,
+    "rcount": 8,
+    "ctime": 1797174346,
+    "like": 76,
+    "action": 0,
+    "member": {
+     "mid": "900003",
+     "uname": "示例用户3",
+     "avatar": "https://i0.hdslb.com/bfs/face/sample3.jpg",
+     "level_info": {
+      "current_level": 4
+     },
+     "vip": {
+      "vipStatus": 0
+     }
+    },
+    "content": {
+     "message": "下面是中奖名单@示例用户",
+     "members": [],
+     "jump_url": {},
+     "max_line": 6,
+     "pictures": [
+      {
+       "img_width": 660,
+       "img_height": 443,
+       "img_size": 230.59,
+       "img_src": "https://i0.hdslb.com/bfs/new_dyn/sample0.jpg"
+      }
+     ]
+    },
+    "up_action": {
+     "like": false,
+     "reply": false
+    },
+    "reply_control": {
+     "time_desc": "2天前发布"
+    },
+    "replies": [
+     {
+      "rpid": 5004,
+      "oid": 1,
+      "type": 1,
+      "mid": 900004,
+      "root": 5003,
+      "parent": 5003,
+      "count": 0,
+      "rcount": 0,
+      "ctime": 1797247417,
+      "like": 0,
+      "action": 0,
+      "member": {
+       "mid": "900004",
+       "uname": "示例用户4",
+       "avatar": "https://i0.hdslb.com/bfs/face/sample4.jpg",
+       "level_info": {
+        "current_level": 6
+       },
+       "vip": {
+        "vipStatus": 0
+       }
+      },
+      "content": {
+       "message": "回复 @示例用户 :？这78啥",
+       "members": [],
+       "jump_url": {},
+       "max_line": 2
+      },
+      "up_action": {
+       "like": false,
+       "reply": false
+      },
+      "reply_control": {
+       "time_desc": "2天前发布"
+      },
+      "replies": []
+     },
+     {
+      "rpid": 5005,
+      "oid": 1,
+      "type": 1,
+      "mid": 900005,
+      "root": 5003,
+      "parent": 5003,
+      "count": 0,
+      "rcount": 0,
+      "ctime": 1797247100,
+      "like": 0,
+      "action": 0,
+      "member": {
+       "mid": "900005",
+       "uname": "示例用户5",
+       "avatar": "https://i0.hdslb.com/bfs/face/sample5.jpg",
+       "level_info": {
+        "current_level": 4
+       },
+       "vip": {
+        "vipStatus": 1
+       }
+      },
+      "content": {
+       "message": "@示例用户",
+       "members": [],
+       "jump_url": {},
+       "max_line": 2
+      },
+      "up_action": {
+       "like": false,
+       "reply": false
+      },
+      "reply_control": {
+       "time_desc": "2天前发布"
+      },
+      "replies": []
+     }
+    ]
+   },
+   {
+    "rpid": 5006,
+    "oid": 1,
+    "type": 1,
+    "mid": 900006,
+    "root": 0,
+    "parent": 0,
+    "count": 22,
+    "rcount": 18,
+    "ctime": 1796988095,
+    "like": 1967,
+    "action": 0,
+    "member": {
+     "mid": "900006",
+     "uname": "示例用户6",
+     "avatar": "https://i0.hdslb.com/bfs/face/sample6.jpg",
+     "level_info": {
+      "current_level": 6
+     },
+     "vip": {
+      "vipStatus": 0
+     }
+    },
+    "content": {
+     "message": "不是哥们，这么小年纪就已经是老美食家了！！！[喜极而泣][喜极而泣][喜极而泣]",
+     "members": [],
+     "jump_url": {},
+     "max_line": 6,
+     "emote": {
+      "[喜极而泣]": {
+       "id": 791,
+       "text": "[喜极而泣]",
+       "url": "https://i0.hdslb.com/bfs/emote/485a7e0c01c2d70707daae53bee4a9e2e31ef1ed.png"
+      }
+     },
+     "pictures": [
+      {
+       "img_width": 630,
+       "img_height": 233,
+       "img_size": 19.547,
+       "img_src": "https://i0.hdslb.com/bfs/new_dyn/sample0.jpg"
+      }
+     ]
+    },
+    "up_action": {
+     "like": false,
+     "reply": false
+    },
+    "reply_control": {
+     "time_desc": "5天前发布"
+    },
+    "replies": [
+     {
+      "rpid": 5007,
+      "oid": 1,
+      "type": 1,
+      "mid": 900007,
+      "root": 5006,
+      "parent": 5006,
+      "count": 0,
+      "rcount": 0,
+      "ctime": 1796990578,
+      "like": 462,
+      "action": 0,
+      "member": {
+       "mid": "900007",
+       "uname": "示例用户7",
+       "avatar": "https://i0.hdslb.com/bfs/face/sample7.jpg",
+       "level_info": {
+        "current_level": 4
+       },
+       "vip": {
+        "vipStatus": 0
+       }
+      },
+      "content": {
+       "message": "人生漫漫路，少走冤枉路，同龄同班的儿子即可领取[吃瓜]",
+       "members": [],
+       "jump_url": {},
+       "max_line": 2,
+       "emote": {
+        "[吃瓜]": {
+         "id": 415,
+         "text": "[吃瓜]",
+         "url": "https://i0.hdslb.com/bfs/emote/4191ce3c44c2b3df8fd97c33f85d3ab15f4f3c84.png"
+        }
+       }
+      },
+      "up_action": {
+       "like": false,
+       "reply": false
+      },
+      "reply_control": {
+       "time_desc": "4天前发布"
+      },
+      "replies": []
+     },
+     {
+      "rpid": 5008,
+      "oid": 1,
+      "type": 1,
+      "mid": 900008,
+      "root": 5006,
+      "parent": 5006,
+      "count": 0,
+      "rcount": 0,
+      "ctime": 1797039668,
+      "like": 129,
+      "action": 0,
+      "member": {
+       "mid": "900008",
+       "uname": "示例用户8",
+       "avatar": "https://i0.hdslb.com/bfs/face/sample8.jpg",
+       "level_info": {
+        "current_level": 6
+       },
+       "vip": {
+        "vipStatus": 0
+       }
+      },
+      "content": {
+       "message": "人家是士兵男孩",
+       "members": [],
+       "jump_url": {},
+       "max_line": 2
+      },
+      "up_action": {
+       "like": false,
+       "reply": false
+      },
+      "reply_control": {
+       "time_desc": "4天前发布"
+      },
+      "replies": []
+     }
+    ]
+   }
+  ],
+  "top_replies": [],
+  "upper": {
+   "mid": 900001
+  }
+ }
+}

@@ -491,7 +491,7 @@ class SettingsPage extends StatelessWidget {
                 SettingsSwitchTile(
                   icon: Icons.update_rounded,
                   title: tr('自动检查更新'),
-                  subtitle: tr('启动时检查，一天最多一次；有新版本时提醒'),
+                  subtitle: tr('每次打开软件时检查，有新版本时提醒'),
                   value: updates.autoCheck,
                   onChanged: (value) => unawaited(updates.setAutoCheck(value)),
                 ),

@@ -38,6 +38,7 @@ import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.data.model.User
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
@@ -278,10 +279,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
             controllerAttempts = 0
             controller = connected
+            VideoNow.onVideoPlaying = { controller?.pause() }
             connected.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _ui.value = _ui.value.copy(isPlaying = isPlaying)
                     if (isPlaying) startProgressLoop() else stopProgressLoop()
+                    if (isPlaying) VideoNow.onMusicPlaying()
                 }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     onSongChanged()
@@ -815,15 +818,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         pushMineToState()
     }
 
+    /** 一次把多首加进播放列表，已经在里面的跳过。 */
+    fun addAllToQueue(songs: List<Song>) {
+        val c = controller ?: return
+        val fresh = songs.filter { song -> queue.none { sameSong(it, song) } }
+        if (fresh.isEmpty()) { toast(tr("已在播放列表")); return }
+        if (queue.isEmpty()) { playAll(fresh); return }
+        queue.addAll(fresh)
+        c.addMediaItems(fresh.map { it.toMediaItem() })
+        syncFromController()
+        toast(tr("已添加到播放列表"))
+        saveCurrentPlaybackState()
+    }
+
     /** 播放全部：将一批歌曲替换当前队列并从第 0 首开始播放 */
-    fun playAll(songs: List<Song>) {
+    fun playAll(songs: List<Song>, index: Int = 0, positionMs: Long = 0) {
         val c = controller ?: return
         if (songs.isEmpty()) { toast(tr("列表为空")); return }
         c.clearMediaItems()
         queue.clear()
         queue.addAll(songs)
         c.addMediaItems(songs.map { it.toMediaItem() })
-        c.seekTo(0, 0)
+        c.seekTo(index.coerceIn(songs.indices), positionMs.coerceAtLeast(0))
         c.prepare()
         c.play()
         syncFromController()
@@ -1537,6 +1553,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         saveCurrentPlaybackState()
         stopProgressLoop()
         controllerRetryJob?.cancel()
+        VideoNow.onVideoPlaying = {}
         controller?.release()
         super.onCleared()
     }

@@ -4,20 +4,21 @@ import 'package:flutter/material.dart';
 
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_suggest.dart';
 import '../neko_theme.dart';
+import 'video_badges.dart';
+import 'video_hub.dart';
 import 'video_widgets.dart';
 
-/// 独立的搜索结果页：关键词、排序、热搜、分页都在这里。
+/// 独立的搜索结果页：关键词、搜索推荐、排序、热搜、分页都在这里。
 class VideoSearchPage extends StatefulWidget {
   const VideoSearchPage({
     super.key,
-    required this.client,
-    required this.onOpenVideo,
+    required this.hub,
     this.initialQuery = '',
   });
 
-  final BiliClient client;
-  final void Function(BiliVideo video) onOpenVideo;
+  final VideoHub hub;
   final String initialQuery;
 
   @override
@@ -32,7 +33,9 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     ('dm', '最多弹幕'),
   ];
 
+  BiliClient get client => widget.hub.client;
   late final TextEditingController controller;
+  final inputFocus = FocusNode();
   final scrollController = ScrollController();
 
   String query = '';
@@ -44,6 +47,13 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
   bool hasMore = true;
   String? error;
   int page = 0;
+  int _searchToken = 0;
+
+  /// 正在打字：有推荐词时盖住下面的内容。搜索之后收起来。
+  bool suggesting = false;
+  List<BiliSuggestion> suggestions = const [];
+  Timer? _debounce;
+  int _suggestToken = 0;
 
   @override
   void initState() {
@@ -57,13 +67,15 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    inputFocus.dispose();
     controller.dispose();
     scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _loadHotWords() async {
-    final words = await widget.client.hotSearchWords();
+    final words = await client.hotSearchWords();
     if (!mounted) return;
     setState(() => hotWords = words);
   }
@@ -79,8 +91,11 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
   Future<void> _search({required bool reset}) async {
     final keyword = query.trim();
     if (keyword.isEmpty) return;
+    // 换了关键词或排序之后，先前那次的结果不算数
+    final token = reset ? ++_searchToken : _searchToken;
     setState(() {
       if (reset) {
+        loadingMore = false;
         loading = true;
         error = null;
         results = const [];
@@ -92,8 +107,8 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     });
     try {
       final next = reset ? 1 : page + 1;
-      final list = await widget.client.search(keyword, page: next, order: order);
-      if (!mounted) return;
+      final list = await client.search(keyword, page: next, order: order);
+      if (!mounted || token != _searchToken) return;
       setState(() {
         page = next;
         final before = reset ? 0 : results.length;
@@ -104,18 +119,63 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
         loadingMore = false;
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || token != _searchToken) return;
       setState(() {
-        error = err.toString();
+        error = biliErrorText(err);
         loading = false;
         loadingMore = false;
       });
     }
   }
 
+  // ==================== 搜索推荐 ====================
+
+  void _onInput(String value) {
+    _debounce?.cancel();
+    final token = ++_suggestToken;
+    final word = value.trim();
+    setState(() {
+      suggesting = word.isNotEmpty;
+      if (word.isEmpty) {
+        suggestions = const [];
+        query = '';
+      }
+    });
+    if (word.isEmpty) return;
+    _debounce = Timer(const Duration(milliseconds: 150), () => unawaited(_loadSuggestions(word, token)));
+  }
+
+  /// 只认最后一次输入的结果；失败就不显示推荐，不打扰。
+  Future<void> _loadSuggestions(String word, int token) async {
+    var next = const <BiliSuggestion>[];
+    try {
+      next = await client.suggest(word);
+    } catch (_) {
+      // 推荐词取不到不影响搜索
+    }
+    if (!mounted || token != _suggestToken) return;
+    setState(() => suggestions = next);
+  }
+
+  void _closeSuggestions() {
+    _debounce?.cancel();
+    _suggestToken++;
+    suggesting = false;
+    suggestions = const [];
+  }
+
+  /// 把推荐词填进输入框继续改，不搜索。
+  void _fill(String word) {
+    controller.value = TextEditingValue(text: word, selection: TextSelection.collapsed(offset: word.length));
+    inputFocus.requestFocus();
+    _onInput(word);
+  }
+
   void _submit() {
-    query = controller.text.trim();
-    if (query.isEmpty) return;
+    final word = controller.text.trim();
+    if (word.isEmpty) return;
+    setState(_closeSuggestions);
+    query = word;
     unawaited(_search(reset: true));
   }
 
@@ -155,6 +215,7 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: inputFocus,
               autofocus: widget.initialQuery.isEmpty,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
@@ -167,7 +228,7 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () {
                           controller.clear();
-                          setState(() => query = '');
+                          _onInput('');
                         },
                       ),
                 isDense: true,
@@ -178,7 +239,7 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
                   borderSide: BorderSide.none,
                 ),
               ),
-              onChanged: (value) => setState(() {}),
+              onChanged: _onInput,
             ),
           ),
           const SizedBox(width: 8),
@@ -189,7 +250,9 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
   }
 
   Widget _buildSortRow(BuildContext context, ColorScheme colors) {
-    return Padding(
+    return SingleChildScrollView(
+      // 窗口变窄时横向滚动，不溢出
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: NekoSpace.lg),
       child: Row(
         children: [
@@ -213,7 +276,50 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     );
   }
 
+  Widget _buildSuggestions(BuildContext context, ColorScheme colors) {
+    final style = Theme.of(context).textTheme.bodyLarge;
+    return ListView.builder(
+      key: const ValueKey('suggestions'),
+      padding: const EdgeInsets.symmetric(vertical: NekoSpace.sm),
+      itemCount: suggestions.length,
+      itemBuilder: (context, index) {
+        final item = suggestions[index];
+        return InkWell(
+          onTap: () => _pickWord(item.value),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(NekoSpace.xl, 2, NekoSpace.lg, 2),
+            child: Row(
+              children: [
+                Icon(Icons.search, size: 18, color: colors.onSurfaceVariant),
+                const SizedBox(width: NekoSpace.md),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        for (final part in item.parts)
+                          TextSpan(text: part.text, style: part.hit ? TextStyle(color: colors.primary) : null),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => _fill(item.value),
+                  icon: const Icon(Icons.north_west, size: 16),
+                  tooltip: tr('填入搜索框'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildBody(BuildContext context, ColorScheme colors) {
+    if (suggesting && suggestions.isNotEmpty) return _buildSuggestions(context, colors);
     if (loading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -242,7 +348,7 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(tr('搜索失败：') + error!, style: TextStyle(color: colors.onSurfaceVariant)),
+            Text(error!, style: TextStyle(color: colors.onSurfaceVariant)),
             const SizedBox(height: NekoSpace.md),
             OutlinedButton(onPressed: () => unawaited(_search(reset: true)), child: Text(tr('重试'))),
           ],
@@ -262,7 +368,11 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
               gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
               itemCount: results.length,
               itemBuilder: (context, index) =>
-                  VideoGridCard(video: results[index], onTap: () => widget.onOpenVideo(results[index])),
+                  VideoGridCard(
+                    video: results[index],
+                    hub: widget.hub,
+                    onTap: () => widget.hub.openVideo(context, results[index]),
+                  ),
             ),
           ),
         ),

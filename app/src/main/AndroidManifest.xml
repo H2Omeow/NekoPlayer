@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 悬浮窗歌词：在其它应用之上绘制 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 软件内更新：下载好安装包后交给系统安装器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 下载歌曲到公共音乐目录（Android 9 及以下需要写外部存储） -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -69,6 +71,17 @@
                     android:pathPrefix="/s/" />
             </intent-filter>
         </activity>
+
+        <!-- 只把更新安装包所在目录临时授权给系统安装器 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <!-- 后台播放核心：Media3 会话服务 -->
         <service

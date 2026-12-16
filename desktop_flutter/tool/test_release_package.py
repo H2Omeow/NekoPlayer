@@ -45,6 +45,14 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn("UninstallDisplayIcon={app}\\NekoPlayer.exe", script)
                 self.assertNotIn("java", script.lower())
 
+    def test_windows_installer_relaunches_only_after_in_app_updates(self):
+        with patch("package_release.release_version", return_value="1.1.0"):
+            script = windows_installer_script("windows-x64", Path("payload"), Path("output"))
+        run = script.split("[Run]\n")[1].split("[Code]")[0]
+        self.assertIn("Flags: nowait postinstall skipifsilent\n", run)
+        self.assertIn('Filename: "{app}\\NekoPlayer.exe"; Flags: nowait; Check: RelaunchAfterUpdate\n', run)
+        self.assertIn("WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1')", script)
+
     def test_linux_packages_declare_either_libmpv_soname(self):
         source = Path(__file__).with_name("package_release.py").read_text(encoding="utf-8")
         self.assertIn("libmpv2 | libmpv1", source)

@@ -1,0 +1,27 @@
+{
+ "code": 0,
+ "result": {
+  "tag": [
+   {
+    "value": "猫和老鼠",
+    "term": "猫和老鼠",
+    "name": "<em class=\"suggest_high_light\">猫</em>和老鼠"
+   },
+   {
+    "value": "猫",
+    "term": "猫",
+    "name": "<em class=\"suggest_high_light\">猫</em>"
+   },
+   {
+    "value": "猫meme",
+    "term": "猫meme",
+    "name": "<em class=\"suggest_high_light\">猫</em>meme"
+   },
+   {
+    "value": "猫猫",
+    "term": "猫猫",
+    "name": "<em class=\"suggest_high_light\">猫</em>猫"
+   }
+  ]
+ }
+}

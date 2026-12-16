@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../i18n/tr.dart';
 import '../../update/update_checker.dart';
 import '../../update/update_controller.dart';
+import '../../update/update_task.dart';
 
 /// 打开外部链接（与项目其他地方一样交给系统浏览器）。
 typedef LinkLauncher = Future<bool> Function(Uri uri);
@@ -80,19 +81,17 @@ Future<void> checkForUpdatesManually(
   }
 }
 
-/// 新版本提示：版本号、发布日期、更新说明，以及「下载更新」「忽略此版本」「稍后」。
+/// 新版本提示：版本号、发布日期、更新说明；「立即更新」后在这里显示下载、校验和安装进度。
 Future<void> showUpdateDialog(
   BuildContext context, {
   required UpdateController controller,
   required ReleaseInfo release,
-  UpdateTarget? target,
   LinkLauncher? launcher,
 }) => showDialog<void>(
   context: context,
   builder: (_) => UpdateDialog(
     controller: controller,
     release: release,
-    target: target ?? currentUpdateTarget(),
     launcher: launcher ?? _openExternal,
   ),
 );
@@ -102,13 +101,11 @@ class UpdateDialog extends StatefulWidget {
     super.key,
     required this.controller,
     required this.release,
-    required this.target,
     required this.launcher,
   });
 
   final UpdateController controller;
   final ReleaseInfo release;
-  final UpdateTarget target;
   final LinkLauncher launcher;
 
   @override
@@ -118,7 +115,25 @@ class UpdateDialog extends StatefulWidget {
 class _UpdateDialogState extends State<UpdateDialog> {
   final scroll = ScrollController();
 
+  /// 能不能在软件里装；null 表示还在识别安装方式。
+  bool? supported;
+
   ReleaseInfo get release => widget.release;
+  UpdateTask get task => widget.controller.task;
+
+  /// 正在处理的是不是这个弹窗里的版本。
+  bool get _mine => task.release?.tagName == release.tagName;
+  UpdateStage get _stage => _mine ? task.stage : UpdateStage.idle;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      task.prepare(release).then((value) {
+        if (mounted) setState(() => supported = value);
+      }),
+    );
+  }
 
   @override
   void dispose() {
@@ -126,12 +141,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
     super.dispose();
   }
 
-  /// 打开下载地址；成功后关闭弹窗，打不开时提示并保留弹窗。
-  Future<void> _download(UpdateSource via) async {
-    final uri = updateDownloadUri(release, widget.target, via: via);
+  /// 用浏览器打开发布页；打不开时提示并保留弹窗。
+  Future<void> _openPage() async {
     var opened = false;
     try {
-      opened = await widget.launcher(uri);
+      opened = await widget.launcher(releasePageUri(release));
     } catch (_) {
       opened = false;
     }
@@ -170,11 +184,188 @@ class _UpdateDialogState extends State<UpdateDialog> {
         ],
       ),
     );
-    if (source != null) await _download(source);
+    if (source != null && mounted) await task.start(release, via: source);
+  }
+
+  static String _megabytes(int bytes) =>
+      '${(bytes / 1000000).toStringAsFixed(1)} MB';
+
+  String _failureText(UpdateTaskFailure? failure) => switch (failure) {
+    UpdateTaskFailure.mismatch => tr('下载的安装包和官方校验值不一致，已删除。请换个下载源重新下载。'),
+    UpdateTaskFailure.unverified => tr('暂时无法核对安装包是否完整可信，没有自动安装。可以稍后重试，或到发布页下载。'),
+    UpdateTaskFailure.storage => tr('安装包保存失败，请检查磁盘空间。'),
+    UpdateTaskFailure.install => tr('安装没有完成，请重试，或到发布页下载安装包。'),
+    _ => tr('各个来源都下载失败，请检查网络后重试。'),
+  };
+
+  Widget _buildStatus(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final small = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    Widget progress(String label, {double? value, String detail = ''}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+            if (detail.isNotEmpty) Text(detail, style: small),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(value: value),
+      ],
+    );
+    switch (_stage) {
+      case UpdateStage.downloading:
+        final total = task.total;
+        final source = task.source;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            progress(
+              tr('正在下载…'),
+              value: total > 0 && task.received > 0
+                  ? (task.received / total).clamp(0, 1).toDouble()
+                  : null,
+              detail: [
+                if (task.received > 0) _megabytes(task.received),
+                if (total > 0) _megabytes(total),
+              ].join(' / '),
+            ),
+            if (source != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                tr('下载源：{source}', {'source': _sourceName(source)}),
+                style: small,
+              ),
+            ],
+          ],
+        );
+      case UpdateStage.verifying:
+        return progress(tr('正在校验…'));
+      case UpdateStage.installing:
+        return progress(tr('正在安装…'));
+      case UpdateStage.ready:
+        return Text(tr('安装包已下载好，安装时软件会自动重启。'), style: small);
+      case UpdateStage.handedOff:
+        return Text(tr('已打开安装包，请在系统里完成安装，然后重新打开软件。'), style: small);
+      case UpdateStage.failed:
+        return Row(
+          children: [
+            Expanded(
+              child: Text(
+                _failureText(task.failure),
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+              ),
+            ),
+            TextButton(
+              onPressed: () => unawaited(_chooseSource()),
+              child: Text(tr('换个下载源')),
+            ),
+          ],
+        );
+      case UpdateStage.idle:
+        if (supported == false) {
+          return Text(tr('无法识别当前的安装方式，请到发布页下载安装包。'), style: small);
+        }
+        return Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr('下载源：{source}', {'source': _sourceName(release.source)}),
+                style: small,
+              ),
+            ),
+            TextButton(
+              onPressed: supported == true && !task.busy
+                  ? () => unawaited(_chooseSource())
+                  : null,
+              child: Text(tr('换个下载源')),
+            ),
+          ],
+        );
+    }
+  }
+
+  List<Widget> _buildActions(BuildContext context) {
+    void close() => Navigator.of(context).pop();
+    final openPage = TextButton(
+      onPressed: () => unawaited(_openPage()),
+      child: Text(tr('打开发布页')),
+    );
+    switch (_stage) {
+      case UpdateStage.downloading || UpdateStage.verifying:
+        return [
+          TextButton(onPressed: task.cancel, child: Text(tr('取消'))),
+          FilledButton.tonal(onPressed: close, child: Text(tr('后台下载'))),
+        ];
+      case UpdateStage.installing:
+        return const [];
+      case UpdateStage.ready:
+        return [
+          TextButton(onPressed: close, child: Text(tr('稍后'))),
+          FilledButton(
+            onPressed: () => unawaited(task.install()),
+            child: Text(tr('安装')),
+          ),
+        ];
+      case UpdateStage.handedOff:
+        return [FilledButton(onPressed: close, child: Text(tr('关闭')))];
+      case UpdateStage.failed:
+        return [
+          TextButton(onPressed: close, child: Text(tr('稍后'))),
+          openPage,
+          FilledButton(
+            onPressed: () => unawaited(task.start(release)),
+            child: Text(
+              task.failure == UpdateTaskFailure.install
+                  ? tr('重试')
+                  : tr('重新下载'),
+            ),
+          ),
+        ];
+      case UpdateStage.idle:
+        return [
+          TextButton(
+            onPressed: () {
+              unawaited(widget.controller.ignore(release));
+              close();
+            },
+            child: Text(tr('忽略此版本')),
+          ),
+          TextButton(onPressed: close, child: Text(tr('稍后'))),
+          if (supported == false)
+            FilledButton(
+              onPressed: () => unawaited(_openPage()),
+              child: Text(tr('打开发布页')),
+            )
+          else
+            FilledButton(
+              onPressed: supported == true && !task.busy
+                  ? () => unawaited(task.start(release))
+                  : null,
+              child: Text(tr('立即更新')),
+            ),
+        ];
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: task,
+    builder: (context, _) => PopScope(
+      // 正在安装时不让关，其余时候收起弹窗就是转到后台继续下载
+      canPop: _stage != UpdateStage.installing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && _mine) task.moveToBackground();
+      },
+      child: _buildDialog(context),
+    ),
+  );
+
+  Widget _buildDialog(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final published = release.publishedAt?.toLocal();
@@ -187,13 +378,6 @@ class _UpdateDialogState extends State<UpdateDialog> {
               '${published.year}-${two(published.month)}-${two(published.day)}',
         }),
     ].join(' · ');
-    final hint = switch (widget.target) {
-      UpdateTarget.linux => tr('Linux 版会打开发布页，请按发行版选择 deb、rpm 或 tar.gz 安装包。'),
-      UpdateTarget.windowsX64 || UpdateTarget.windowsArm64
-          when installerAsset(release, widget.target) == null =>
-        tr('没有找到适合本机的安装包，将打开发布页。'),
-      _ => null,
-    };
     return AlertDialog(
       title: Text(tr('发现新版本 {version}', {'version': release.version})),
       content: SizedBox(
@@ -206,10 +390,6 @@ class _UpdateDialogState extends State<UpdateDialog> {
               meta,
               style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
             ),
-            if (hint != null) ...[
-              const SizedBox(height: 8),
-              Text(hint, style: text.bodySmall),
-            ],
             const SizedBox(height: 12),
             Flexible(
               child: ConstrainedBox(
@@ -243,43 +423,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    tr('下载源：{source}', {'source': _sourceName(release.source)}),
-                    style: text.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => unawaited(_chooseSource()),
-                  child: Text(tr('换个下载源')),
-                ),
-              ],
-            ),
+            const SizedBox(height: 12),
+            _buildStatus(context),
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            unawaited(widget.controller.ignore(release));
-            Navigator.of(context).pop();
-          },
-          child: Text(tr('忽略此版本')),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(tr('稍后')),
-        ),
-        FilledButton(
-          onPressed: () => unawaited(_download(release.source)),
-          child: Text(tr('下载更新')),
-        ),
-      ],
+      actions: _buildActions(context),
     );
   }
 }

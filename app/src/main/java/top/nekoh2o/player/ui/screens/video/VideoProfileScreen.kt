@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +45,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.nekoh2o.player.data.bilibili.BiliAccount
 import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.MyProfile
+import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.WatchEntry
 import top.nekoh2o.player.ui.components.DetailTopBar
+import top.nekoh2o.player.ui.components.readablePage
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
 import top.nekoh2o.player.i18n.NekoI18n.tr
@@ -55,11 +62,13 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 @Composable
 fun VideoProfileScreen(
     account: BiliAccount,
+    repo: VideoRepository,
     history: VideoHistoryStore,
     historyVersion: Int,
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onOpenVideo: (String) -> Unit,
+    onOpenLibrary: (LibraryKind) -> Unit,
     onOpenCloudFiles: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     onOpenDanmakuSettings: () -> Unit,
@@ -70,7 +79,12 @@ fun VideoProfileScreen(
     var refresh by remember { mutableIntStateOf(0) }
     val entries = remember(historyVersion, refresh) { history.list() }
 
-    Column(Modifier.fillMaxSize()) {
+    var profile by remember { mutableStateOf<MyProfile?>(null) }
+    LaunchedEffect(account.mid) {
+        profile = if (account.isLogin) attempt { repo.myProfile() }.getOrNull() else null
+    }
+
+    Column(Modifier.readablePage()) {
         DetailTopBar(tr("我的"), onBack)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -78,7 +92,7 @@ fun VideoProfileScreen(
                 start = NekoSpace.lg, end = NekoSpace.lg, top = NekoSpace.md, bottom = 120.dp
             )
         ) {
-            item { AccountCard(account, onLogin) }
+            item { AccountCard(account, profile, onLogin) { onOpenLibrary(LibraryKind.FOLLOWING) } }
             item { Spacer(Modifier.height(NekoSpace.lg)) }
             item {
                 Surface(
@@ -86,6 +100,11 @@ fun VideoProfileScreen(
                     shape = RoundedCornerShape(NekoRadius.card)
                 ) {
                     Column(Modifier.fillMaxWidth()) {
+                        if (account.isLogin) {
+                            ProfileRow(Icons.Outlined.History, LibraryKind.HISTORY.label, tr("账号在各个设备上看过的视频")) { onOpenLibrary(LibraryKind.HISTORY) }
+                            ProfileRow(Icons.Outlined.StarOutline, LibraryKind.FAVORITES.label, tr("B 站收藏夹，可以全部当音乐播放")) { onOpenLibrary(LibraryKind.FAVORITES) }
+                            ProfileRow(Icons.Outlined.WatchLater, LibraryKind.LATER.label, tr("在 B 站加入稍后再看的视频")) { onOpenLibrary(LibraryKind.LATER) }
+                        }
                         ProfileRow(Icons.Outlined.CloudUpload, tr("云存储"), tr("上传文件、分享链接、查看额度")) { onOpenCloudFiles() }
                         ProfileRow(Icons.Outlined.Subtitles, tr("弹幕设置"), tr("字号、速度、透明度、屏蔽词")) { onOpenDanmakuSettings() }
                         ProfileRow(Icons.Outlined.Settings, tr("播放设置"), tr("默认清晰度、倍速、手势")) { onOpenPlayerSettings() }
@@ -99,7 +118,7 @@ fun VideoProfileScreen(
                 ) {
                     Icon(Icons.Outlined.History, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(6.dp))
-                    Text(tr("观看历史"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(tr("本机观看历史"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     if (entries.isNotEmpty()) {
                         Text(
@@ -182,7 +201,7 @@ if (confirmLogout) {
 }
 
 @Composable
-private fun AccountCard(account: BiliAccount, onLogin: () -> Unit) {
+private fun AccountCard(account: BiliAccount, profile: MyProfile?, onLogin: () -> Unit, onOpenFollowing: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(NekoRadius.card)
@@ -194,17 +213,51 @@ private fun AccountCard(account: BiliAccount, onLogin: () -> Unit) {
             Avatar(account.face, 60.dp)
             Spacer(Modifier.width(NekoSpace.md))
             Column(Modifier.weight(1f)) {
-                Text(
-                    if (account.isLogin) account.name.ifBlank { tr("B 站用户") } else tr("未登录"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (account.isLogin) account.name.ifBlank { tr("B 站用户") } else tr("未登录"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (profile != null) {
+                        Spacer(Modifier.width(6.dp))
+                        LevelBadge(profile.level)
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (account.isLogin) "UID ${account.mid}" else tr("登录后可看 1080P、发弹幕、同步收藏"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (profile != null) {
+                    Row(
+                        Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(NekoSpace.md)
+                    ) {
+                        Text(
+                            tr("{count} 关注", "count" to formatCount(profile.following)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(NekoRadius.control))
+                                .clickable(onClick = onOpenFollowing)
+                                .padding(vertical = 6.dp)
+                        )
+                        for (text in listOf(
+                            tr("{count} 粉丝", "count" to formatCount(profile.followers)),
+                            tr("{count} 硬币", "count" to (if (profile.coins % 1.0 == 0.0) profile.coins.toLong() else profile.coins))
+                        )) Text(
+                            text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    }
+                }
             }
             if (!account.isLogin) {
                 Button(onClick = onLogin) { Text(tr("登录")) }

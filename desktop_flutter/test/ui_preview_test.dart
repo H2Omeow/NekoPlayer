@@ -18,11 +18,13 @@ import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 import 'package:nekoplayer_desktop/ui/neko_app.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
-import 'package:nekoplayer_desktop/ui/video/video_player_page.dart';
+import 'package:nekoplayer_desktop/ui/video/video_hub.dart';
+import 'package:nekoplayer_desktop/ui/video/video_mine_page.dart';
+import 'package:nekoplayer_desktop/ui/video/video_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_search_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_watch_layout.dart';
 import 'package:nekoplayer_desktop/video/bili_client.dart';
-import 'package:nekoplayer_desktop/video/video_settings.dart';
+import 'package:nekoplayer_desktop/video/bili_episodes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -80,6 +82,95 @@ Future<void> _capture(WidgetTester tester, String name) async {
       '${_output!}/$name.png',
     ).writeAsBytes(data!.buffer.asUint8List());
   });
+}
+
+/// 截图用的 B 站数据：弹幕、多 P + 合集、互动视频、搜索推荐。
+FakeBiliClient _previewClient() {
+  final client = FakeBiliClient(
+    danmakuItems: [
+      for (var index = 0; index < 60; index++)
+        BiliDanmaku(
+          progressMs: 60000 + index * 700,
+          mode: index % 12 == 5 ? 5 : 1,
+          fontSize: 25,
+          color: index % 4 == 1 ? 0xFFD54F : 0xFFFFFF,
+          content: const ['前方高能', '这个配置真不错', '哈哈哈哈哈', '已三连', 'BGM 好听'][index % 5],
+        ),
+    ],
+  );
+  final videos = sampleVideos(6);
+  client.details[videos[0].bvid] = detailOf(
+    video: videos[0],
+    cid: 101,
+    pages: [
+      for (var page = 1; page <= 24; page++)
+        BiliPart(
+          cid: 100 + page,
+          page: page,
+          title: page == 3 ? '这一节的名字特别特别长，用来看看列表里会不会把时长挤出去' : '第 $page 节 基础练习',
+          durationSec: 754,
+        ),
+    ],
+    season: BiliSeason(
+      id: 1,
+      title: '从零开始的录音教程',
+      episodes: [
+        for (final video in videos)
+          BiliEpisode(
+            bvid: video.bvid,
+            aid: video.aid,
+            cid: 1,
+            title: video.title,
+            durationSec: video.durationSec,
+          ),
+      ],
+    ),
+  );
+  client.details[videos[1].bvid] = detailOf(
+    video: videos[1],
+    interactive: true,
+  );
+  client.routes['/x/player/wbi/v2'] = (_) => {
+    'code': 0,
+    'data': {
+      'interaction': {'graph_version': 1},
+    },
+  };
+  client.routes['/x/stein/edgeinfo_v2'] = (_) => {
+    'code': 0,
+    'data': {
+      'edge_id': 1,
+      'hidden_vars': [
+        {'id_v2': r'$a', 'value': 3, 'type': 1, 'is_show': 1, 'name': '好感度'},
+      ],
+      'edges': {
+        'questions': [
+          {
+            'type': 1,
+            'start_time_r': 8000,
+            'duration': 60000,
+            'pause_video': 1,
+            'title': '接下来去哪里？',
+            'choices': [
+              {'id': 2, 'cid': 22, 'option': '去天台看星星', 'is_default': 1},
+              {'id': 3, 'cid': 33, 'option': '回家写作业'},
+              {'id': 4, 'cid': 44, 'option': '去便利店买一份很长很长名字的限定布丁'},
+            ],
+          },
+        ],
+      },
+    },
+  };
+  client.routes['/main/suggest'] = (_) => {
+    'code': 0,
+    'result': {
+      'tag': [
+        for (final word in ['和老鼠', 'meme', '咪', '猫头', '之茗', '娘跳舞', '箱', '鼠游戏'])
+          {'value': '猫$word', 'name': '<em class="suggest_high_light">猫</em>$word'},
+      ],
+    },
+  };
+  return client;
 }
 
 /// 截图里不执行插件，只要内置订阅里的音源列表。
@@ -371,6 +462,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final controller = await _sampleController();
       final appearance = AppearanceController()..readable = false;
+      final player = FakeVideoPlayer();
+      late VideoHub hub;
+      final client = _previewClient();
       await tester.pumpWidget(
         RepaintBoundary(
           key: const ValueKey('preview-root'),
@@ -379,7 +473,15 @@ void main() {
             theme: nekoTheme(brightness: brightness),
             builder: (context, child) =>
                 AppearanceScope(controller: appearance, child: child!),
-            home: PlayerShell(controller: controller),
+            home: PlayerShell(
+              controller: controller,
+              createVideoHub: (music) => hub = VideoHub(
+                client: client,
+                music: music,
+                createSurface: fakeSurface(player),
+                probe: (_) async => true,
+              ),
+            ),
           ),
         ),
       );
@@ -389,32 +491,7 @@ void main() {
         entry.evaluate().isEmpty ? find.byTooltip('视频') : entry.last,
       );
       await _settle(tester);
-      final player = FakeVideoPlayer();
-      final store = await VideoSettingsStore.open();
-      final navigator = tester
-          .stateList<NavigatorState>(find.byType(Navigator))
-          .last;
-      navigator.push(
-        MaterialPageRoute<void>(
-          builder: (_) => VideoPlayerPage(
-            video: sampleVideo,
-            client: FakeBiliClient(
-              danmakuItems: [
-                for (var index = 0; index < 60; index++)
-                  BiliDanmaku(
-                    progressMs: 60000 + index * 700,
-                    mode: index % 12 == 5 ? 5 : 1,
-                    fontSize: 25,
-                    color: index % 4 == 1 ? 0xFFD54F : 0xFFFFFF,
-                    content: const ['前方高能', '这个配置真不错', '哈哈哈哈哈', '已三连', 'BGM 好听'][index % 5],
-                  ),
-              ],
-            ),
-            store: store,
-            createSurface: fakeSurface(player),
-          ),
-        ),
-      );
+      hub.openVideo(tester.element(find.byType(VideoPage)), sampleVideo);
       await _settle(tester);
       player.emit(
         duration: const Duration(seconds: 754),
@@ -463,22 +540,153 @@ void main() {
     });
   }
 
+  // B 站的其他页面：同样放在真实外壳里，宽窄都看。
+  for (final (brightness, size) in [
+    (Brightness.dark, const Size(1280, 800)),
+    (Brightness.light, const Size(1600, 900)),
+    (Brightness.dark, const Size(900, 760)),
+    (Brightness.dark, const Size(420, 860)),
+  ]) {
+    final suffix =
+        '${brightness.name}-${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('bili pages $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      debugDisableShadows = false;
+      debugNetworkImageHttpClientProvider = () => _GradientImages(gradients);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      useAccount(member);
+      final controller = await _sampleController();
+      final player = FakeVideoPlayer();
+      final client = _previewClient();
+      late VideoHub hub;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('preview-root'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: nekoTheme(brightness: brightness),
+            home: PlayerShell(
+              controller: controller,
+              createVideoHub: (music) => hub = VideoHub(
+                client: client,
+                music: music,
+                createSurface: fakeSurface(player),
+                probe: (_) async => true,
+              ),
+            ),
+          ),
+        ),
+      );
+      final entry = find.text('视频');
+      await tester.tap(
+        entry.evaluate().isEmpty ? find.byTooltip('视频') : entry.last,
+      );
+      await _settle(tester);
+      Future<void> shot(String name) async {
+        await _settle(tester);
+        // 网络图片的解码是真实的异步，假时钟等不到
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await _capture(tester, 'bili-$name-$suffix');
+      }
+
+      final navigator = Navigator.of(tester.element(find.byType(VideoPage)));
+      final home = tester.element(find.byType(VideoPage));
+
+      // 登录状态会被视频页从本机读一遍覆盖掉，这里再设成已登录
+      useAccount(member);
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => VideoMinePage(hub: hub)),
+      );
+      await shot('mine-history');
+      for (final (label, name) in [
+        ('收藏夹', 'folders'),
+        ('稍后再看', 'later'),
+        ('关注', 'following'),
+      ]) {
+        await tester.tap(find.widgetWithText(ChoiceChip, label));
+        await shot('mine-$name');
+      }
+      navigator.pop();
+      await _settle(tester);
+
+      hub.openSpace(home, 42, name: '猫耳机研究所');
+      await shot('space-videos');
+      await tester.tap(find.widgetWithText(ChoiceChip, '动态'));
+      await shot('space-dynamics');
+      await tester.drag(
+        find.byType(CustomScrollView).last,
+        const Offset(0, -900),
+      );
+      await shot('space-dynamics-more');
+      navigator.pop();
+      await _settle(tester);
+
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => VideoSearchPage(hub: hub)),
+      );
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), '猫');
+      await shot('search-suggest');
+      navigator.pop();
+      await _settle(tester);
+
+      // 多 P + 合集，右栏有选集；跳到上次的位置
+      hub.openVideo(
+        home,
+        sampleVideos(1).single,
+        start: const Duration(seconds: 125),
+      );
+      await _settle(tester);
+      player.emit(
+        duration: const Duration(seconds: 754),
+        position: const Duration(seconds: 125),
+        buffer: const Duration(seconds: 210),
+      );
+      await shot('watch-episodes');
+      final page = find.byType(VideoWatchLayout);
+      await tester.drag(page, const Offset(0, -620), warnIfMissed: false);
+      await shot('watch-comments');
+      await tester.drag(page, const Offset(0, -500), warnIfMissed: false);
+      await shot('watch-comments-more');
+      navigator.pop();
+      await shot('bar');
+
+      // 互动视频
+      hub.openVideo(home, sampleVideos(2).last);
+      await _settle(tester);
+      player.emit(
+        duration: const Duration(seconds: 100),
+        position: const Duration(seconds: 95),
+      );
+      await shot('story');
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      useAccount(guest);
+      debugDisableShadows = true;
+      debugNetworkImageHttpClientProvider = null;
+    });
+  }
+
   testWidgets('video search cards', (tester) async {
     tester.view.physicalSize = const Size(1280, 760);
     tester.view.devicePixelRatio = 1;
     debugNetworkImageHttpClientProvider = () => _GradientImages(gradients);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final hub = await fakeHub(player: FakeVideoPlayer());
     await tester.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('preview-root'),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: nekoTheme(brightness: Brightness.dark),
-          home: VideoSearchPage(
-            client: FakeBiliClient(),
-            onOpenVideo: (_) {},
-            initialQuery: '猫',
+          home: HubHost(
+            hub: hub,
+            child: VideoSearchPage(hub: hub, initialQuery: '猫'),
           ),
         ),
       ),

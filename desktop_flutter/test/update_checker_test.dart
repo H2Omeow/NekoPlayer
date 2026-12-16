@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/update/update_checker.dart';
 import 'package:nekoplayer_desktop/update/update_controller.dart';
@@ -113,53 +112,55 @@ void main() {
       expect(() => ReleaseInfo.fromJson('[]'), throwsFormatException);
     });
 
-    test('Windows 按架构选 setup.exe，Linux 和找不到时打开发布页', () {
+    test('按安装方式和架构选安装包，没有对应的包时返回 null', () {
+      String? name(UpdatePackageKind kind, bool arm64) =>
+          packageAsset(release, kind, arm64: arm64)?.name;
       expect(
-        installerAsset(release, UpdateTarget.windowsX64)!.name,
+        name(UpdatePackageKind.windowsSetup, false),
         'NekoPlayer-v1.6.0-windows-x64-setup.exe',
       );
       expect(
-        installerAsset(release, UpdateTarget.windowsArm64)!.name,
+        name(UpdatePackageKind.windowsSetup, true),
         'NekoPlayer-v1.6.0-windows-arm64-setup.exe',
       );
-      expect(installerAsset(release, UpdateTarget.linux), isNull);
       expect(
-        updateDownloadUri(release, UpdateTarget.linux).toString(),
-        release.htmlUrl,
+        name(UpdatePackageKind.deb, false),
+        'NekoPlayer-v1.6.0-linux-x64.deb',
       );
-      final bare = ReleaseInfo(tagName: 'v1.6.0', htmlUrl: release.htmlUrl);
-      expect(installerAsset(bare, UpdateTarget.windowsX64), isNull);
+      expect(name(UpdatePackageKind.rpm, false), isNull);
       expect(
-        updateDownloadUri(bare, UpdateTarget.windowsX64).toString(),
-        release.htmlUrl,
-      );
-    });
-
-    test('下载地址默认走检查成功的源，也可以指定别的源', () {
-      final viaMirror = release.withSource(UpdateSource.ghProxyCom);
-      expect(
-        updateDownloadUri(viaMirror, UpdateTarget.windowsX64).toString(),
-        'https://gh-proxy.com/https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.0/NekoPlayer-v1.6.0-windows-x64-setup.exe',
-      );
-      expect(
-        updateDownloadUri(
-          viaMirror,
-          UpdateTarget.linux,
-          via: UpdateSource.ghfastTop,
-        ).toString(),
+        releasePageUri(release, via: UpdateSource.ghfastTop).toString(),
         'https://ghfast.top/https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.6.0',
       );
+    });
+
+    test('tag 会拼进文件名，带路径的不认', () {
+      for (final tag in ['../v1.0', 'v1/../../x', 'latest', 'v1.0 ']) {
+        expect(isSafeTag(tag), isFalse, reason: tag);
+      }
+      expect(isSafeTag('v1.4.9-fix.2'), isTrue);
       expect(
-        updateDownloadUri(
-          viaMirror,
-          UpdateTarget.windowsArm64,
-          via: UpdateSource.github,
-        ).toString(),
-        'https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.0/NekoPlayer-v1.6.0-windows-arm64-setup.exe',
+        packageAsset(
+          ReleaseInfo.fromTag('v1/../../x'),
+          UpdatePackageKind.deb,
+          arm64: false,
+        ),
+        isNull,
       );
     });
 
-    test('只有 tag 时按命名规则拼出发布页和安装包地址', () {
+    test('读取接口给出的 SHA-256，格式不对当作没有', () {
+      ReleaseAsset asset(Object? digest) => ReleaseAsset.fromJson({
+        'name': 'a',
+        'browser_download_url': 'u',
+        'digest': digest,
+      })!;
+      expect(asset('sha256:${'AB' * 32}').sha256, 'ab' * 32);
+      expect(asset('sha512:${'ab' * 32}').sha256, '');
+      expect(asset(null).sha256, '');
+    });
+
+    test('只有 tag 时按命名规则拼出发布页和全部安装包', () {
       final built = ReleaseInfo.fromTag(
         'v1.6.1',
         source: UpdateSource.ghfastTop,
@@ -170,12 +171,8 @@ void main() {
       );
       expect(built.publishedAt, isNull);
       expect(
-        installerAsset(built, UpdateTarget.windowsArm64)!.downloadUrl,
-        'https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.1/NekoPlayer-v1.6.1-windows-arm64-setup.exe',
-      );
-      expect(
-        updateDownloadUri(built, UpdateTarget.windowsX64).toString(),
-        'https://ghfast.top/https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.1/NekoPlayer-v1.6.1-windows-x64-setup.exe',
+        packageAsset(built, UpdatePackageKind.tarball, arm64: true)!.name,
+        'NekoPlayer-v1.6.1-linux-arm64.tar.gz',
       );
     });
   });
@@ -363,8 +360,12 @@ void main() {
       expect(release.publishedAt, isNull);
       expect(release.source, UpdateSource.ghfastTop);
       expect(
-        updateDownloadUri(release, UpdateTarget.windowsX64).toString(),
-        'https://ghfast.top/https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.2/NekoPlayer-v1.6.2-windows-x64-setup.exe',
+        packageAsset(
+          release,
+          UpdatePackageKind.windowsSetup,
+          arm64: false,
+        )!.name,
+        'NekoPlayer-v1.6.2-windows-x64-setup.exe',
       );
       expect(transport.requests, hasLength(3));
     });
@@ -481,20 +482,16 @@ void main() {
     });
   });
 
-  group('设置、忽略版本与 24 小时节流', () {
-    final now = DateTime(2026, 12, 20, 12);
-
+  group('设置与忽略版本', () {
     test('设置读写往返，读不出时用默认值', () {
       const saved = UpdatePreferences(
         autoCheck: false,
-        lastCheckedAt: 42,
         ignoredVersion: '1.6.0',
         source: 'custom',
         customMirror: 'https://m.example/',
       );
       final restored = UpdatePreferences.decode(saved.encode());
       expect(restored.autoCheck, isFalse);
-      expect(restored.lastCheckedAt, 42);
       expect(restored.ignoredVersion, '1.6.0');
       expect(restored.source, 'custom');
       expect(restored.customMirror, 'https://m.example/');
@@ -507,37 +504,6 @@ void main() {
       expect(fallback.source, 'auto');
       expect(UpdatePreferences.decode(null).autoCheck, isTrue);
       expect(UpdatePreferences.decode('{"source":"nope"}').source, 'auto');
-    });
-
-    test('距上次检查不足 24 小时跳过', () {
-      expect(autoCheckDue(const UpdatePreferences(), now), isTrue);
-      expect(
-        autoCheckDue(const UpdatePreferences(autoCheck: false), now),
-        isFalse,
-      );
-      int ago(Duration d) => now.subtract(d).millisecondsSinceEpoch;
-      expect(
-        autoCheckDue(
-          UpdatePreferences(lastCheckedAt: ago(const Duration(hours: 23))),
-          now,
-        ),
-        isFalse,
-      );
-      expect(
-        autoCheckDue(
-          UpdatePreferences(lastCheckedAt: ago(const Duration(hours: 24))),
-          now,
-        ),
-        isTrue,
-      );
-      // 系统时间被往回调：上次检查时间在未来
-      expect(
-        autoCheckDue(
-          UpdatePreferences(lastCheckedAt: ago(const Duration(hours: -5))),
-          now,
-        ),
-        isTrue,
-      );
     });
 
     test('被忽略的版本只在手动检查时提示', () {
@@ -563,7 +529,6 @@ void main() {
 
   group('UpdateController', () {
     late MemoryStore store;
-    late DateTime now;
     late FakeTransport transport;
     var failNetwork = false;
 
@@ -573,13 +538,11 @@ void main() {
         transport: transport.call,
         currentVersion: '1.5.2+41',
       ),
-      clock: () => now,
       currentVersion: '1.5.2+41',
     );
 
     setUp(() {
       store = MemoryStore();
-      now = DateTime(2026, 12, 20, 12);
       failNetwork = false;
       transport = FakeTransport((uri, _) {
         if (failNetwork) throw const SocketException('offline');
@@ -587,24 +550,13 @@ void main() {
       });
     });
 
-    test('自动检查：首次检查并提示，24 小时内不再请求', () async {
-      final updates = controller();
-      final found = await updates.runAutoCheck();
-      expect(found?.version, '1.6.0');
-      expect(transport.requests, hasLength(1));
-      expect(
-        UpdatePreferences.decode(store.value).lastCheckedAt,
-        now.millisecondsSinceEpoch,
-      );
-
-      now = now.add(const Duration(hours: 3));
-      expect(await updates.runAutoCheck(), isNull);
-      expect(transport.requests, hasLength(1));
-
-      now = now.add(const Duration(hours: 22));
-      expect(await updates.runAutoCheck(), isNotNull);
-      expect(transport.requests, hasLength(2));
-      updates.dispose();
+    test('每次启动都检查，不看上次什么时候查过', () async {
+      for (var launch = 1; launch <= 3; launch++) {
+        final updates = controller();
+        expect((await updates.runAutoCheck())?.version, '1.6.0');
+        expect(transport.requests, hasLength(launch));
+        updates.dispose();
+      }
     });
 
     test('忽略的版本不再自动弹出，手动检查仍显示', () async {
@@ -613,7 +565,6 @@ void main() {
       await updates.ignore(release);
       expect(UpdatePreferences.decode(store.value).ignoredVersion, '1.6.0');
 
-      now = now.add(const Duration(days: 2));
       expect(await updates.runAutoCheck(), isNull);
       expect(transport.requests, hasLength(2));
 
@@ -622,11 +573,10 @@ void main() {
       updates.dispose();
     });
 
-    test('自动检查失败时静默，且不记为已检查', () async {
+    test('自动检查失败时静默', () async {
       failNetwork = true;
       final updates = controller();
       expect(await updates.runAutoCheck(), isNull);
-      expect(UpdatePreferences.decode(store.value).lastCheckedAt, 0);
       final manual = await updates.checkNow();
       expect(manual.status, UpdateStatus.failed);
       expect(manual.failure, UpdateFailure.network);
@@ -702,79 +652,6 @@ void main() {
       expect(segments.map((s) => s.text).join(), '- 修复：校验 SHA256SUMS，见 发布页');
       expect(segments.firstWhere((s) => s.bold).text, '修复');
       expect(segments.firstWhere((s) => s.code).text, 'SHA256SUMS');
-    });
-
-    testWidgets('更新弹窗：下载走检查成功的源，可换下载源，可忽略此版本', (tester) async {
-      final store = MemoryStore();
-      final updates = UpdateController(
-        store: store,
-        checker: UpdateChecker(
-          transport: FakeTransport((_, _) => _json(_releaseJson())).call,
-        ),
-        currentVersion: '1.5.2+41',
-      );
-      final release = ReleaseInfo.fromJson(
-        _releaseJson(),
-      ).withSource(UpdateSource.ghProxyCom);
-      final opened = <Uri>[];
-      Future<bool> launcher(Uri uri) async {
-        opened.add(uri);
-        return true;
-      }
-
-      Future<void> open() async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () => showUpdateDialog(
-                    context,
-                    controller: updates,
-                    release: release,
-                    target: UpdateTarget.windowsX64,
-                    launcher: launcher,
-                  ),
-                  child: const Text('open'),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.tap(find.text('open'));
-        await tester.pumpAndSettle();
-      }
-
-      await open();
-      expect(find.text('发现新版本 1.6.0'), findsOneWidget);
-      expect(find.textContaining('发布于 2026-12-20'), findsOneWidget);
-      expect(find.textContaining('若干问题'), findsOneWidget);
-      await tester.tap(find.text('下载更新'));
-      await tester.pumpAndSettle();
-      expect(
-        opened.single.toString(),
-        startsWith('https://gh-proxy.com/https://github.com/'),
-      );
-      expect(opened.single.toString(), endsWith('windows-x64-setup.exe'));
-      expect(find.text('发现新版本 1.6.0'), findsNothing);
-
-      await open();
-      await tester.tap(find.text('换个下载源'));
-      await tester.pumpAndSettle();
-      expect(find.text('GitHub 直连'), findsOneWidget);
-      expect(find.text('ghfast.top'), findsOneWidget);
-      await tester.tap(find.text('ghfast.top'));
-      await tester.pumpAndSettle();
-      expect(
-        opened.last.toString(),
-        startsWith('https://ghfast.top/https://github.com/'),
-      );
-
-      await open();
-      await tester.tap(find.text('忽略此版本'));
-      await tester.pumpAndSettle();
-      expect(UpdatePreferences.decode(store.value).ignoredVersion, '1.6.0');
-      updates.dispose();
     });
   });
 }

@@ -103,44 +103,10 @@ class BuiltinMusicPlugin {
     OnlineSong song, {
     MusicPluginSource? source,
   }) async {
-    var platform = song.provider.gateway!;
-    var id = song.id;
-    var title = song.title;
-    if (platform == 'bilibili') {
-      Map<String, dynamic>? best;
-      var bestScore = 0.0;
-      for (final target in ['kw', 'wy']) {
-        Map<String, dynamic> body;
-        try {
-          body = await request('music/search', {
-            'platform': target,
-            'keyword': '${song.title} ${song.artist}'.trim(),
-            'page': '1',
-            'limit': '10',
-          }, source: source);
-        } on MusicSearchException {
-          continue;
-        }
-        final items = body['data'];
-        if (items is! List) continue;
-        for (final item in items.whereType<Map<String, dynamic>>()) {
-          final score = _titleScore(song.title, '${item['title'] ?? ''}');
-          if (score > bestScore && '${item['id'] ?? ''}'.isNotEmpty) {
-            best = {...item, 'platform': target};
-            bestScore = score;
-          }
-        }
-        if (bestScore >= .95) break;
-      }
-      if (best == null || bestScore < .5) return {'code': 200, 'lyric': ''};
-      platform = '${best['platform']}';
-      id = '${best['id']}';
-      title = '${best['title']}';
-    }
     final query = {
-      'platform': platform,
-      'musicId': id,
-      'name': title,
+      'platform': song.provider.gateway!,
+      'musicId': song.id,
+      'name': song.title,
       'interval': '200',
     };
     try {
@@ -157,22 +123,6 @@ class BuiltinMusicPlugin {
     return line;
   }
 
-  static double _titleScore(String title, String candidate) {
-    String normalize(String value) => value.toLowerCase().replaceAll(
-      RegExp(r'''[\s\-_·、，,。.！!？?（）()\[\]【】"'’“”：:;；~—]+'''),
-      '',
-    );
-    final original = normalize(title);
-    final other = normalize(candidate);
-    if (original.isEmpty || other.isEmpty) return 0;
-    if (original == other) return 1;
-    if (original.contains(other) || other.contains(original)) return .85;
-    final letters = other.runes.toSet();
-    return original.runes.where(letters.contains).length /
-        original.runes.length *
-        .7;
-  }
-
   static String quality(String value) => switch (value) {
     'standard' || '128' => '128k',
     'higher' => '192k',
@@ -185,7 +135,6 @@ class BuiltinMusicPlugin {
   static String videoQuality(String platform) => switch (platform) {
     'wy' || 'tx' => '1080',
     'kw' => 'MP4BD',
-    'bilibili' => '80',
     'qishui' => '1080p',
     _ => '',
   };

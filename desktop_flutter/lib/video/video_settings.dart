@@ -114,6 +114,8 @@ class VideoSettings {
     this.volume = 100,
     this.muted = false,
     this.rememberPosition = true,
+    this.autoplayNext = true,
+    this.syncHistory = true,
   });
 
   final DanmakuSettings danmaku;
@@ -125,6 +127,12 @@ class VideoSettings {
   final bool muted;
   final bool rememberPosition;
 
+  /// 播完接着播下一 P，没有下一 P 时播合集的下一个。
+  final bool autoplayNext;
+
+  /// 登录后把观看进度同步到 B 站的历史记录。
+  final bool syncHistory;
+
   VideoSettings copyWith({
     DanmakuSettings? danmaku,
     int? quality,
@@ -132,6 +140,8 @@ class VideoSettings {
     double? volume,
     bool? muted,
     bool? rememberPosition,
+    bool? autoplayNext,
+    bool? syncHistory,
   }) => VideoSettings(
     danmaku: danmaku ?? this.danmaku,
     quality: quality ?? this.quality,
@@ -139,6 +149,8 @@ class VideoSettings {
     volume: volume ?? this.volume,
     muted: muted ?? this.muted,
     rememberPosition: rememberPosition ?? this.rememberPosition,
+    autoplayNext: autoplayNext ?? this.autoplayNext,
+    syncHistory: syncHistory ?? this.syncHistory,
   );
 
   Map<String, dynamic> toJson() => {
@@ -148,6 +160,8 @@ class VideoSettings {
     'volume': volume,
     'muted': muted,
     'rememberPosition': rememberPosition,
+    'autoplayNext': autoplayNext,
+    'syncHistory': syncHistory,
   };
 
   factory VideoSettings.fromJson(Map<String, dynamic> json) => VideoSettings(
@@ -159,6 +173,8 @@ class VideoSettings {
     volume: ((json['volume'] as num?)?.toDouble() ?? 100).clamp(0, 100).toDouble(),
     muted: json['muted'] as bool? ?? false,
     rememberPosition: json['rememberPosition'] as bool? ?? true,
+    autoplayNext: json['autoplayNext'] as bool? ?? true,
+    syncHistory: json['syncHistory'] as bool? ?? true,
   );
 }
 
@@ -174,6 +190,9 @@ class WatchEntry {
     required this.durationSec,
     required this.positionMs,
     required this.updatedAt,
+    this.cid = 0,
+    this.page = 1,
+    this.upMid = 0,
   });
 
   final String bvid;
@@ -183,6 +202,11 @@ class WatchEntry {
   final int durationSec;
   final int positionMs;
   final int updatedAt;
+
+  /// 看到第几 P；旧版本存的记录没有 cid，是 0。
+  final int cid;
+  final int page;
+  final int upMid;
 
   double get progress {
     if (durationSec <= 0) return 0;
@@ -198,6 +222,9 @@ class WatchEntry {
     'duration': durationSec,
     'position': positionMs,
     'at': updatedAt,
+    if (cid > 0) 'cid': cid,
+    if (page > 1) 'page': page,
+    if (upMid > 0) 'mid': upMid,
   };
 
   static WatchEntry? fromJson(Map<String, dynamic> raw) {
@@ -211,6 +238,9 @@ class WatchEntry {
       durationSec: (raw['duration'] as num?)?.toInt() ?? 0,
       positionMs: (raw['position'] as num?)?.toInt() ?? 0,
       updatedAt: (raw['at'] as num?)?.toInt() ?? 0,
+      cid: (raw['cid'] as num?)?.toInt() ?? 0,
+      page: (raw['page'] as num?)?.toInt() ?? 1,
+      upMid: (raw['mid'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -269,6 +299,9 @@ class VideoSettingsStore extends ChangeNotifier {
 
   int positionOf(String bvid) => _history[bvid] ?? 0;
 
+  /// 这个视频上次看到的那条记录；太久以前的只剩下进度，没有分 P。
+  WatchEntry? entryOf(String bvid) => _watchList.where((entry) => entry.bvid == bvid).firstOrNull;
+
   void updateSettings(VideoSettings next) {
     _settings = next;
     notifyListeners();
@@ -301,6 +334,9 @@ class VideoSettingsStore extends ChangeNotifier {
     required String upName,
     required int durationSec,
     required int positionMs,
+    int cid = 0,
+    int page = 1,
+    int upMid = 0,
   }) {
     if (bvid.isEmpty) return;
     _watchList.removeWhere((entry) => entry.bvid == bvid);
@@ -314,6 +350,9 @@ class VideoSettingsStore extends ChangeNotifier {
         durationSec: durationSec,
         positionMs: positionMs,
         updatedAt: DateTime.now().millisecondsSinceEpoch,
+        cid: cid,
+        page: page,
+        upMid: upMid,
       ),
     );
     if (_watchList.length > 100) _watchList.removeRange(100, _watchList.length);
@@ -335,6 +374,14 @@ class VideoSettingsStore extends ChangeNotifier {
       updateSettings(_settings.copyWith(danmaku: const DanmakuSettings()));
 
   void resetPlayer() => updateSettings(
-    _settings.copyWith(quality: 80, rate: 1.0, volume: 100, muted: false, rememberPosition: true),
+    _settings.copyWith(
+      quality: 80,
+      rate: 1.0,
+      volume: 100,
+      muted: false,
+      rememberPosition: true,
+      autoplayNext: true,
+      syncHistory: true,
+    ),
   );
 }

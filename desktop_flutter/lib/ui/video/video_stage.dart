@@ -1,0 +1,548 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../i18n/tr.dart';
+import '../../video/bili_client.dart';
+import '../../video/video_settings.dart';
+import '../neko_theme.dart';
+import 'danmaku_overlay.dart';
+import 'video_player_controls.dart';
+import 'video_session.dart';
+import 'video_story_overlay.dart';
+
+/// 播放器这一块：画面、弹幕、控制条，以及续播提示和互动视频的选项。
+///
+/// 在页面里、右下角小窗、全屏之间换位置时靠 GlobalKey 保持同一个实例，画面不中断。
+class VideoStage extends StatefulWidget {
+  const VideoStage({
+    super.key,
+    required this.session,
+    required this.title,
+    required this.mini,
+    required this.fullscreen,
+    required this.danmakuFocus,
+    required this.danmakuInput,
+    required this.onFocus,
+    required this.onToggleFullscreen,
+    required this.onDanmakuSettings,
+    required this.onBackToPlayer,
+    required this.onCloseMini,
+  });
+
+  final VideoSession session;
+  final String title;
+  final bool mini;
+  final bool fullscreen;
+  final FocusNode danmakuFocus;
+
+  /// 全屏时放进控制条的弹幕输入框。
+  final WidgetBuilder danmakuInput;
+
+  /// 点了画面：把键盘焦点拿回来。
+  final VoidCallback onFocus;
+  final VoidCallback onToggleFullscreen;
+  final VoidCallback onDanmakuSettings;
+  final VoidCallback onBackToPlayer;
+  final VoidCallback onCloseMini;
+
+  @override
+  State<VideoStage> createState() => VideoStageState();
+}
+
+class VideoStageState extends State<VideoStage> {
+  VideoSession get session => widget.session;
+  VideoSettings get settings => session.settings;
+  bool get mini => widget.mini;
+  bool get fullscreen => widget.fullscreen;
+  bool get playing => session.playing;
+
+  bool showControls = true;
+  bool _wasPlaying = false;
+  Timer? hideTimer;
+
+  /// 拖动进度条时的预览位置；松手才真正 seek，避免拖动过程中连续触发几十次跳转。
+  final dragPreview = ValueNotifier<double?>(null);
+  int _openPopups = 0;
+
+  /// 用键盘调音量时在画面中间闪一下当前数值。
+  final volumeHint = ValueNotifier<String?>(null);
+  Timer? _volumeHintTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.danmakuFocus.addListener(reveal);
+    session.addListener(_onSession);
+    _onSession();
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_onSession);
+    widget.danmakuFocus.removeListener(reveal);
+    hideTimer?.cancel();
+    _volumeHintTimer?.cancel();
+    dragPreview.dispose();
+    volumeHint.dispose();
+    super.dispose();
+  }
+
+  void _onSession() {
+    if (session.playing == _wasPlaying) return;
+    _wasPlaying = session.playing;
+    reveal();
+  }
+
+  /// 显示控制栏；播放中 3 秒没有鼠标操作就自动隐藏（暂停时一直显示）。
+  void reveal() {
+    if (!mounted) return;
+    hideTimer?.cancel();
+    if (!showControls) setState(() => showControls = true);
+    if (!playing) return;
+    hideTimer = Timer(const Duration(seconds: 3), () {
+      // 正在拖进度、开着清晰度之类的面板、全屏里正在打字时都不收
+      final busy = dragPreview.value != null || _openPopups > 0 || (fullscreen && widget.danmakuFocus.hasFocus);
+      if (mounted && playing && !busy) setState(() => showControls = false);
+    });
+  }
+
+  void _onPopup(bool open) {
+    _openPopups = math.max(0, _openPopups + (open ? 1 : -1));
+    if (mounted) reveal();
+  }
+
+  void showVolumeHint() {
+    volumeHint.value = tr('音量 {percent}%', {'percent': session.volume.round()});
+    _volumeHintTimer?.cancel();
+    _volumeHintTimer = Timer(const Duration(milliseconds: 900), () => volumeHint.value = null);
+  }
+
+  void _toggleDanmaku() {
+    session.store.updateSettings(
+      settings.copyWith(danmaku: settings.danmaku.copyWith(enabled: !settings.danmaku.enabled)),
+    );
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Colors.black,
+    child: MouseRegion(
+      cursor: showControls || mini ? MouseCursor.defer : SystemMouseCursors.none,
+      onHover: (_) => reveal(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // 单击暂停/播放、双击全屏，和主流播放器一致。控制条在它外面，点按钮不用等双击判定
+            onTap: () {
+              widget.onFocus();
+              unawaited(session.toggle());
+              reveal();
+            },
+            onDoubleTap: widget.onToggleFullscreen,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ?session.surface?.view,
+                if (!mini)
+                  RepaintBoundary(
+                    child: ValueListenableBuilder<Duration>(
+                      valueListenable: session.positionTick,
+                      builder: (context, value, _) => DanmakuOverlay(
+                        items: session.danmaku,
+                        settings: settings.danmaku,
+                        position: value,
+                        duration: session.duration,
+                      ),
+                    ),
+                  ),
+                if (session.loading) const Center(child: CircularProgressIndicator(color: Colors.white70)),
+                if (session.error != null)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(NekoSpace.xl),
+                      child: Text(
+                        tr('播放失败：') + session.error!,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (mini)
+            _buildMiniControls()
+          else ...[
+            if (session.story != null) StoryOverlay(session: session),
+            _buildVolumeHint(),
+            _buildControls(context),
+            Positioned(left: NekoSpace.md, right: NekoSpace.md, bottom: 72, child: _buildResume()),
+            // 窗口里标题在播放器上方；全屏看不到那一行，所以叠在画面顶部
+            if (fullscreen) _buildFullscreenTitle(),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  /// 「已跳到上次看到的 12:34　从头播放」。
+  Widget _buildResume() => ValueListenableBuilder<ResumeNotice?>(
+    valueListenable: session.resume,
+    builder: (context, notice, _) {
+      if (notice == null) return const SizedBox.shrink();
+      final time = formatDuration(notice.position.inSeconds);
+      final style = Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13, color: Colors.white);
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Material(
+          color: const Color(0xCC1A191B),
+          borderRadius: BorderRadius.circular(NekoRadius.control),
+          child: Padding(
+            padding: const EdgeInsets.only(left: NekoSpace.md),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    notice.page == null
+                        ? tr('已跳到上次看到的 {time}', {'time': time})
+                        : tr('已跳到上次看到的 P{page} {time}', {'page': notice.page!, 'time': time}),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => unawaited(session.playFromStart()),
+                  child: Text(tr('从头播放'), style: style?.copyWith(color: Theme.of(context).colorScheme.primary)),
+                ),
+                IconButton(
+                  onPressed: session.dismissResume,
+                  tooltip: tr('关闭'),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 16, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _buildMiniControls() => Positioned(
+    top: 0,
+    right: 0,
+    child: Material(
+      type: MaterialType.transparency,
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0x80000000),
+          borderRadius: BorderRadius.only(bottomLeft: Radius.circular(NekoRadius.control)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PlayerIconButton(
+              icon: Icons.open_in_full,
+              size: 16,
+              tooltip: tr('回到播放器'),
+              onPressed: widget.onBackToPlayer,
+            ),
+            PlayerIconButton(icon: Icons.close, size: 18, tooltip: tr('关闭'), onPressed: widget.onCloseMini),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildVolumeHint() => Center(
+    child: IgnorePointer(
+      child: ValueListenableBuilder<String?>(
+        valueListenable: volumeHint,
+        builder: (context, text, _) => text == null
+            ? const SizedBox.shrink()
+            : Container(
+                padding: const EdgeInsets.symmetric(horizontal: NekoSpace.lg, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xB3000000),
+                  borderRadius: BorderRadius.circular(NekoRadius.control),
+                ),
+                child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white)),
+              ),
+      ),
+    ),
+  );
+
+  Widget _buildFullscreenTitle() => Positioned(
+    left: 0,
+    right: 0,
+    top: 0,
+    child: _Reveal(
+      visible: showControls,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(NekoSpace.sm, NekoSpace.sm, NekoSpace.lg, NekoSpace.xl),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x99000000), Color(0x00000000)],
+          ),
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              // 全屏时「返回」先退出全屏，而不是直接离开播放页
+              onPressed: widget.onToggleFullscreen,
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              tooltip: tr('退出全屏'),
+            ),
+            const SizedBox(width: NekoSpace.xs),
+            Expanded(
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// 控制条：进度条独占一行，下面左边是播放和时间，右边是清晰度、倍速、音量、全屏。
+  Widget _buildControls(BuildContext context) => Positioned(
+    left: 0,
+    right: 0,
+    bottom: 0,
+    child: _Reveal(
+      visible: showControls,
+      child: RepaintBoundary(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(NekoSpace.md, NekoSpace.xxl, NekoSpace.md, 6),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x00000000), Color(0xCC000000)],
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, box) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VideoProgressBar(
+                  position: session.positionTick,
+                  buffered: session.bufferTick,
+                  duration: session.duration,
+                  preview: dragPreview,
+                  onSeek: (target) => unawaited(session.seek(target)),
+                  onDragging: (_) => reveal(),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    PlayerIconButton(
+                      icon: playing ? Icons.pause : Icons.play_arrow,
+                      size: 28,
+                      tooltip: playing ? tr('暂停') : tr('播放'),
+                      onPressed: () => unawaited(session.toggle()),
+                    ),
+                    if (session.hasNext)
+                      PlayerIconButton(
+                        icon: Icons.skip_next,
+                        size: 26,
+                        tooltip: tr('下一个'),
+                        onPressed: () => unawaited(session.playNext()),
+                      ),
+                    if (session.story?.canGoBack ?? false)
+                      PlayerIconButton(
+                        icon: Icons.undo,
+                        tooltip: tr('回到上一个选择'),
+                        onPressed: () => unawaited(session.storyBack()),
+                      ),
+                    const SizedBox(width: NekoSpace.sm),
+                    if (fullscreen && box.maxWidth >= 860) ...[
+                      _buildClock(context),
+                      ..._buildDanmakuButtons(),
+                      const SizedBox(width: NekoSpace.sm),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 560),
+                            child: widget.danmakuInput(context),
+                          ),
+                        ),
+                      ),
+                    ] else
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          // 窗口特别窄、文字又放大时缩小，不把右边的按钮挤出去
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [_buildClock(context), if (fullscreen) ..._buildDanmakuButtons()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: NekoSpace.sm),
+                    _buildQualityButton(context),
+                    _buildRateButton(context),
+                    _buildVolumeButton(),
+                    PlayerIconButton(
+                      icon: fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                      size: 26,
+                      tooltip: fullscreen ? tr('退出全屏') : tr('全屏'),
+                      onPressed: widget.onToggleFullscreen,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// 全屏看不到播放器下面的弹幕栏，开关、设置和输入框都挪进控制条。
+  List<Widget> _buildDanmakuButtons() => [
+    const SizedBox(width: NekoSpace.md),
+    PlayerIconButton(
+      icon: settings.danmaku.enabled ? Icons.subtitles : Icons.subtitles_off_outlined,
+      tooltip: settings.danmaku.enabled ? tr('弹幕开') : tr('弹幕关'),
+      onPressed: _toggleDanmaku,
+    ),
+    PlayerIconButton(icon: Icons.tune, size: 20, tooltip: tr('弹幕设置'), onPressed: widget.onDanmakuSettings),
+  ];
+
+  Widget _buildClock(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session.positionTick, dragPreview]),
+    builder: (context, _) {
+      final drag = dragPreview.value;
+      final shown = drag == null
+          ? session.positionTick.value
+          : Duration(milliseconds: (session.duration.inMilliseconds * drag).round());
+      return Text(
+        '${formatDuration(shown.inSeconds)} / ${formatDuration(session.duration.inSeconds)}',
+        maxLines: 1,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w400,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    },
+  );
+
+  Widget _barLabel(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: Text(
+      text,
+      maxLines: 1,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13, color: Colors.white),
+    ),
+  );
+
+  Widget _buildQualityButton(BuildContext context) {
+    final current = session.source?.quality ?? settings.quality;
+    return PlayerPopup(
+      tooltip: tr('清晰度'),
+      onOpenChanged: _onPopup,
+      button: _barLabel(context, qualityLabel(current)),
+      popup: (context, close) => PlayerMenuList(
+        width: 168,
+        items: [
+          // 只列服务端对当前账号真正提供的档位，避免选了 1080P 实际还是 720P
+          for (final qn
+              in (session.source?.acceptQuality.isNotEmpty ?? false)
+                  ? session.source!.acceptQuality
+                  : const [80, 64, 32, 16])
+            PlayerMenuItem(
+              label: session.source?.labelFor(qn) ?? qualityLabel(qn),
+              selected: qn == current,
+              onTap: () {
+                close();
+                unawaited(session.selectQuality(qn));
+              },
+            ),
+        ],
+        footer: BiliSession.instance.account.isLogin
+            ? null
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: Text(
+                  tr('登录后可播放 1080P / 4K、发送弹幕，并同步收藏与历史。'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white60, height: 1.45),
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildRateButton(BuildContext context) => PlayerPopup(
+    tooltip: tr('倍速'),
+    onOpenChanged: _onPopup,
+    button: _barLabel(context, settings.rate == 1 ? tr('倍速') : '${settings.rate}x'),
+    popup: (context, close) => PlayerMenuList(
+      width: 84,
+      items: [
+        for (final rate in const [2.0, 1.5, 1.25, 1.0, 0.75, 0.5])
+          PlayerMenuItem(
+            label: '${rate}x',
+            selected: rate == settings.rate,
+            onTap: () {
+              close();
+              session.setRate(rate);
+            },
+          ),
+      ],
+    ),
+  );
+
+  Widget _buildVolumeButton() => PlayerPopup(
+    tooltip: settings.muted ? tr('取消静音') : tr('静音'),
+    onOpenChanged: _onPopup,
+    onPressed: session.toggleMute,
+    button: Icon(
+      session.volume == 0
+          ? Icons.volume_off_rounded
+          : session.volume < 50
+          ? Icons.volume_down_rounded
+          : Icons.volume_up_rounded,
+      color: Colors.white,
+      size: 22,
+    ),
+    popup: (context, _) => PlayerVolumePanel(volume: session.volume, onChanged: session.setVolume),
+  );
+}
+
+/// 控制条的淡入淡出；隐藏时不接收点击。
+class _Reveal extends StatelessWidget {
+  const _Reveal({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !visible,
+    child: AnimatedOpacity(
+      opacity: visible ? 1 : 0,
+      duration: const Duration(milliseconds: 180),
+      child: Material(type: MaterialType.transparency, child: child),
+    ),
+  );
+}

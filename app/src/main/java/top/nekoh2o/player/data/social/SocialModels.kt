@@ -89,7 +89,7 @@ fun platformLabel(song: Song): String = when (song.source) {
     "animemusic-wy" -> tr("内置音源")
     "animemusic-tx" -> tr("内置音源")
     "animemusic-mg" -> tr("内置音源")
-    "animemusic-bilibili" -> tr("内置音源")
+    "animemusic-bilibili" -> tr("B站")
     else -> song.source.ifBlank { tr("音乐") }
 }
 

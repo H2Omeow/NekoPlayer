@@ -9,7 +9,7 @@ enum MusicProvider {
   gatewayNetease('内置 · 网易', gateway: 'wy'),
   gatewayTencent('内置 · QQ', gateway: 'tx'),
   gatewayMigu('内置 · 咪咕', gateway: 'mg'),
-  gatewayBilibili('内置 · B站', gateway: 'bilibili'),
+  gatewayBilibili('B站', gateway: 'bilibili'),
   pluginQishui('内置 · 汽水', gateway: 'qishui');
 
   const MusicProvider(this.rawLabel, {this.gateway});
@@ -123,7 +123,15 @@ class AudioQuality {
   final int size;
 
   static List<AudioQuality> supported(MusicProvider provider) {
-    final formats = provider.gateway != null
+    final formats = provider == MusicProvider.gatewayBilibili
+        // B 站自己的音频档位，没有 320k
+        ? const {
+            '64k': '流畅 64k',
+            '128k': '标准 132k',
+            '192k': '较高 192k',
+            'hires': 'Hi-Res',
+          }
+        : provider.gateway != null
         ? const {
             '128k': '标准 128k',
             '192k': '较高 192k',

@@ -46,6 +46,8 @@ data class PlayerSettings(
     val autoFullscreen: Boolean = true,
     val autoPlayNext: Boolean = true,
     val rememberProgress: Boolean = true,
+    /** 登录后把观看进度同步到 B 站账号的历史记录。 */
+    val syncHistory: Boolean = true,
     val gestureSensitivity: Float = 1f,
     val autoHideControlsSec: Int = 3,
     val seekBarStyle: Int = 0

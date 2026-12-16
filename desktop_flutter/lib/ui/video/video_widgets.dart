@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../neko_theme.dart';
+import 'video_hub.dart';
+import 'video_music_actions.dart';
 
-const _imageHeaders = {
+const biliImageHeaders = {
   'Referer': 'https://www.bilibili.com/',
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+  'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
 };
 
@@ -24,7 +27,7 @@ class VideoCoverImage extends StatelessWidget {
     return Image.network(
       url,
       fit: fit,
-      headers: _imageHeaders,
+      headers: biliImageHeaders,
       errorBuilder: (_, _, _) => Container(
         color: colors.surfaceContainerHigh,
         child: Icon(Icons.movie_outlined, color: colors.onSurfaceVariant.withValues(alpha: 0.6)),
@@ -48,10 +51,51 @@ class VideoAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: colors.surfaceContainerHigh,
-      foregroundImage: url.isEmpty ? null : NetworkImage(url, headers: _imageHeaders),
+      foregroundImage: url.isEmpty ? null : NetworkImage(url, headers: biliImageHeaders),
       // 头像取不到很常见，退回图标就行，不用当成程序错误记进日志
       onForegroundImageError: url.isEmpty ? null : (_, _) {},
       child: Icon(Icons.person_outline, size: radius * 0.9, color: colors.onSurfaceVariant),
+    );
+  }
+}
+
+/// 视频卡片的右键 / 长按菜单：当音乐播放、加入播放列表、添加到歌单。
+class VideoMenuRegion extends StatelessWidget {
+  const VideoMenuRegion({super.key, required this.hub, required this.video, required this.child});
+
+  final VideoHub? hub;
+  final BiliVideo video;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final hub = this.hub;
+    if (hub == null || hub.music == null) return child;
+    return GestureDetector(
+      onSecondaryTapUp: (details) => showVideoMenu(context, hub, video, details.globalPosition),
+      onLongPressStart: (details) => showVideoMenu(context, hub, video, details.globalPosition),
+      child: child,
+    );
+  }
+}
+
+/// UP 主的名字；知道是谁时可以点进主页。
+class UploaderName extends StatelessWidget {
+  const UploaderName({super.key, required this.video, required this.hub, required this.style});
+
+  final BiliVideo video;
+  final VideoHub? hub;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(video.upName, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    final hub = this.hub;
+    if (hub == null || video.upMid <= 0 || video.upName.isEmpty) return text;
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: () => hub.openSpace(context, video.upMid, name: video.upName, face: video.upFace),
+      child: text,
     );
   }
 }
@@ -72,7 +116,9 @@ class VideoStatsRow extends StatelessWidget {
         children: [
           Icon(icon, size: iconSize, color: style?.color),
           const SizedBox(width: 3),
-          Flexible(child: Text(formatCount(count), maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: style)),
+          Flexible(
+            child: Text(formatCount(count), maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: style),
+          ),
         ],
       ),
     );
@@ -98,8 +144,10 @@ class CoinIcon extends StatelessWidget {
   final bool filled;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _CoinPainter(color: color, filled: filled));
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _CoinPainter(color: color, filled: filled),
+  );
 }
 
 class _CoinPainter extends CustomPainter {
@@ -166,9 +214,29 @@ SliverGridDelegate videoGridDelegate(BuildContext context, double width) {
 
 /// 封面墙里的一张卡片：播放数、弹幕数、时长压在封面底部，下面是两行标题和 UP 主。
 class VideoGridCard extends StatefulWidget {
-  const VideoGridCard({super.key, required this.video, required this.onTap});
+  const VideoGridCard({
+    super.key,
+    required this.video,
+    required this.onTap,
+    this.hub,
+    this.note,
+    this.showUploader = true,
+    this.progress,
+  });
+
+  /// 在 UP 主自己的主页里不用每张卡片都写一遍名字。
+  final bool showUploader;
+
+  /// 看到哪里了，画在封面底部；不给就不画。
+  final double? progress;
 
   final BiliVideo video;
+
+  /// 给了才有右键菜单，UP 主名字也才能点。
+  final VideoHub? hub;
+
+  /// 代替发布日期的说明，例如「看到 12:30」。
+  final String? note;
   final VoidCallback onTap;
 
   @override
@@ -185,96 +253,114 @@ class _VideoGridCardState extends State<VideoGridCard> {
     final video = widget.video;
     const onCover = TextStyle(color: Colors.white, fontSize: 12, height: 1.3);
     final overlay = theme.textTheme.labelMedium?.merge(onCover) ?? onCover;
-    final meta = [
-      if (video.upName.isNotEmpty) video.upName,
-      if (video.pubdate > 0) formatPubdate(video.pubdate, full: false),
-    ].join(' · ');
+    final note = widget.note ?? (video.pubdate > 0 ? formatPubdate(video.pubdate, full: false) : '');
+    final named = widget.showUploader && video.upName.isNotEmpty;
+    final small = theme.textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant);
     return Semantics(
       button: true,
       label: video.title,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(NekoRadius.card),
-        onTap: widget.onTap,
-        onHover: (value) => setState(() => hovered = value),
-        onFocusChange: (value) => setState(() => hovered = value),
-        hoverColor: Colors.transparent,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(NekoRadius.card),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    AnimatedScale(
-                      scale: hovered ? 1.04 : 1,
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      child: VideoCoverImage(url: video.cover),
-                    ),
-                    AnimatedOpacity(
-                      opacity: hovered ? 1 : 0,
-                      duration: const Duration(milliseconds: 140),
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.play_circle_fill, color: Colors.white, size: 44),
+      child: VideoMenuRegion(
+        hub: widget.hub,
+        video: video,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(NekoRadius.card),
+          onTap: widget.onTap,
+          onHover: (value) => setState(() => hovered = value),
+          onFocusChange: (value) => setState(() => hovered = value),
+          hoverColor: Colors.transparent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(NekoRadius.card),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedScale(
+                        scale: hovered ? 1.04 : 1,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOut,
+                        child: VideoCoverImage(url: video.cover),
                       ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(10, 18, 10, 7),
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x00000000), Color(0xB3000000)],
+                      AnimatedOpacity(
+                        opacity: hovered ? 1 : 0,
+                        duration: const Duration(milliseconds: 140),
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.play_circle_fill, color: Colors.white, size: 44),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(10, 18, 10, 7),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0x00000000), Color(0xB3000000)],
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: VideoStatsRow(video: video, style: overlay),
+                                ),
+                              ),
+                              if (video.durationSec > 0) ...[
+                                const SizedBox(width: 6),
+                                Text(formatDuration(video.durationSec), style: overlay),
+                              ],
+                            ],
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: VideoStatsRow(video: video, style: overlay),
-                              ),
-                            ),
-                            if (video.durationSec > 0) ...[
-                              const SizedBox(width: 6),
-                              Text(formatDuration(video.durationSec), style: overlay),
-                            ],
-                          ],
-                        ),
                       ),
-                    ),
-                  ],
+                      if ((widget.progress ?? 0) > 0)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: LinearProgressIndicator(
+                            value: widget.progress,
+                            minHeight: 3,
+                            backgroundColor: const Color(0x66FFFFFF),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              video.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                height: 1.35,
-                color: hovered ? colors.primary : colors.onSurface,
+              const SizedBox(height: 8),
+              Text(
+                video.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                  color: hovered ? colors.primary : colors.onSurface,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              meta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  if (named)
+                    Flexible(
+                      child: UploaderName(video: video, hub: widget.hub, style: small),
+                    ),
+                  if (note.isNotEmpty)
+                    Text(!named ? note : ' · $note', maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -283,12 +369,7 @@ class _VideoGridCardState extends State<VideoGridCard> {
 
 /// 封面 + 时长的角标。
 class VideoCoverThumb extends StatelessWidget {
-  const VideoCoverThumb({
-    super.key,
-    required this.video,
-    this.width = 168,
-    this.progress,
-  });
+  const VideoCoverThumb({super.key, required this.video, this.width = 168, this.progress});
 
   final BiliVideo video;
   final double width;
@@ -350,6 +431,7 @@ class VideoListRow extends StatelessWidget {
     this.progress,
     this.trailing,
     this.subtitle,
+    this.hub,
   });
 
   final BiliVideo video;
@@ -357,50 +439,54 @@ class VideoListRow extends StatelessWidget {
   final double? progress;
   final Widget? trailing;
   final String? subtitle;
+  final VideoHub? hub;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(NekoRadius.control),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: NekoSpace.xs),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            VideoCoverThumb(video: video, width: 168, progress: progress),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    video.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500, height: 1.35),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    video.upName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle ??
-                        '${formatCount(video.views)} ${tr('播放')} · '
-                            '${formatCount(video.danmakuCount)} ${tr('弹幕')}',
-                    style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
-                  ),
-                ],
+    return VideoMenuRegion(
+      hub: hub,
+      video: video,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(NekoRadius.control),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: NekoSpace.xs),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              VideoCoverThumb(video: video, width: 168, progress: progress),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      video.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500, height: 1.35),
+                    ),
+                    const SizedBox(height: 6),
+                    UploaderName(
+                      video: video,
+                      hub: hub,
+                      style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle ??
+                          '${formatCount(video.views)} ${tr('播放')} · '
+                              '${formatCount(video.danmakuCount)} ${tr('弹幕')}',
+                      style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            ?trailing,
-          ],
+              ?trailing,
+            ],
+          ),
         ),
       ),
     );
@@ -409,13 +495,7 @@ class VideoListRow extends StatelessWidget {
 
 /// 首页横向滚动的卡片。
 class VideoRailCard extends StatelessWidget {
-  const VideoRailCard({
-    super.key,
-    required this.video,
-    required this.onTap,
-    this.progress,
-    this.width = 236,
-  });
+  const VideoRailCard({super.key, required this.video, required this.onTap, this.progress, this.width = 236});
 
   final BiliVideo video;
   final VoidCallback onTap;

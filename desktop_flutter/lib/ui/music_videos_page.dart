@@ -22,11 +22,15 @@ class MusicVideosPage extends StatefulWidget {
     super.key,
     required this.catalog,
     required this.pauseMusic,
+    this.onOpenBili,
     this.provider = MusicProvider.netease,
     this.volume = 75,
   });
   final NativeMusicCatalog catalog;
   final Future<void> Function() pauseMusic;
+
+  /// B 站的视频用软件自己的视频页播放（清晰度、弹幕、评论都在那里）。
+  final void Function(BuildContext context, MusicVideo video)? onOpenBili;
   final MusicProvider provider;
   final double volume;
   @override
@@ -44,6 +48,11 @@ class _MusicVideosPageState extends State<MusicVideosPage> {
 
   Future<void> play(MusicVideo video) async {
     if (resolving) return;
+    final openBili = widget.onOpenBili;
+    if (video.provider == MusicProvider.gatewayBilibili && openBili != null) {
+      openBili(context, video);
+      return;
+    }
     setState(() {
       resolving = true;
       error = null;

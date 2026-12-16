@@ -17,6 +17,8 @@ import 'builtin_music_plugin.dart';
 import 'plugin_subscriptions.dart';
 import 'plugins/script_music_catalog.dart';
 import 'audio_cache.dart';
+import '../video/bili_client.dart' show normalizeUrl;
+import '../video/bili_music.dart';
 export 'catalog_transport.dart' show CatalogRequest, CatalogTransport;
 
 class NativeMusicCatalog
@@ -34,7 +36,9 @@ class NativeMusicCatalog
     BuiltinMusicPlugin? musicPlugin,
     this.subscriptions,
     this.cache,
-  }) : _transport = transport ?? sendCatalogRequest,
+    BiliMusicSource? bili,
+  }) : bili = bili ?? BiliMusicSource(),
+       _transport = transport ?? sendCatalogRequest,
        accounts = accounts ?? AccountStore(),
        _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch) {
     plugin = musicPlugin ?? BuiltinMusicPlugin(transport: _transport);
@@ -45,20 +49,10 @@ class NativeMusicCatalog
   final AccountStore accounts;
   late final BuiltinMusicPlugin plugin;
   final PluginSubscriptions? subscriptions;
+
+  /// B 站视频当音乐播放时的音频来源：直接走 B 站，不经过聚合音源。
+  final BiliMusicSource bili;
   static const _neteaseMagic = r'3go8&$8*3*3h0k(2)2';
-  // Bilibili's DASH audio proxy has been observed returning an HTML block page
-  // for plain GET requests without a Range header, while requests with Range
-  // succeed. Players such as FFmpeg send Range on their own, but ExoPlayer does
-  // not send one for the initial open, so Bilibili audio supplies it
-  // explicitly. The referer and a browser user agent keep the request
-  // compatible with the CDN.
-  static const _bilibiliPlaybackHeaders = {
-    'Referer': 'https://www.bilibili.com/',
-    'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    'Range': 'bytes=0-',
-  };
   ScriptMusicCatalog get scripts => ScriptMusicCatalog(subscriptions!.runtime);
 
   String _lxPlatform(MusicPluginSource source, OnlineSong song) {
@@ -71,7 +65,7 @@ class NativeMusicCatalog
   }
 
   MusicPluginSource? _lxOverride(OnlineSong song) {
-    if (song.pluginSource?.scripted == true) return null;
+    if (song.pluginSource?.scripted == true || isBiliSong(song)) return null;
     if (song.pluginSource != null || song.provider.gateway != null) {
       _pluginSource(song);
     }
@@ -1010,6 +1004,7 @@ class NativeMusicCatalog
       }
       return scripts.resolve(source, song, preferred, exact: download);
     }
+    if (isBiliSong(song)) return bili.resolve(song, preferred, exact: download);
     final lx = _lxOverride(song);
     if (lx != null) {
       final result = await scripts.resolveLx(
@@ -1196,6 +1191,39 @@ class NativeMusicCatalog
     return content;
   }
 
+  /// B 站视频没有歌词：按标题到网易云找同一首歌，不够像就当没有。
+  Future<String> _biliLyrics(OnlineSong song) async {
+    final titles = biliSongTitles(song.title);
+    OnlineSong? best;
+    var bestScore = 0.0;
+    for (final keyword in titles.take(4)) {
+      final SearchPage found;
+      try {
+        found = await search(
+          MusicProvider.netease,
+          keyword.length > 80 ? keyword.substring(0, 80) : keyword,
+          1,
+        );
+      } on MusicSearchException {
+        continue;
+      }
+      for (final candidate in found.songs) {
+        final score = biliTitleScore(
+          titles,
+          song: candidate.title,
+          artist: candidate.artist,
+        );
+        if (score > bestScore) {
+          best = candidate;
+          bestScore = score;
+        }
+      }
+      if (bestScore >= .95) break;
+    }
+    if (best == null || bestScore < .5) return '';
+    return _fetchLyrics(best);
+  }
+
   Future<String> _fetchLyrics(OnlineSong song) async {
     if (song.pluginSource?.scripted == true) {
       final source = _pluginSource(song);
@@ -1204,6 +1232,7 @@ class NativeMusicCatalog
       }
       return scripts.lyrics(source, song);
     }
+    if (isBiliSong(song)) return _biliLyrics(song);
     final lx = _lxOverride(song);
     if (lx != null) {
       final content = await scripts.lxLyrics(lx, _lxPlatform(lx, song), song);
@@ -1300,6 +1329,7 @@ class NativeMusicCatalog
     if (keyword.isEmpty || keyword.length > 200 || page < 1) {
       throw MusicSearchException(tr('请输入 1–200 字的关键词。'));
     }
+    if (provider == biliMusicProvider) return bili.search(keyword, page);
     if (provider.gateway != null) {
       final source = subscriptions?.sources
           .where((item) => item.id == provider.sourceId)
@@ -1370,6 +1400,12 @@ class NativeMusicCatalog
     final resolved = _recommendationSource(provider, source, 'hotSearch');
     if (platform == null || !resolved.enabled) return const [];
     try {
+      if (provider == biliMusicProvider) {
+        return _recommendationWords(
+          await bili.client.hotSearchWords(),
+          limit: _hotSearchLimit,
+        );
+      }
       final body = await plugin.request('music/hotSearch', {
         'platform': platform,
       }, source: resolved.source);
@@ -1399,6 +1435,12 @@ class NativeMusicCatalog
       return const [];
     }
     try {
+      if (provider == biliMusicProvider) {
+        return _recommendationWords(
+          await bili.suggestions(value),
+          limit: _suggestionLimit,
+        );
+      }
       final body = await plugin.request('music/suggest', {
         'platform': platform,
         'keyword': value,
@@ -1503,6 +1545,8 @@ class NativeMusicCatalog
     String keyword,
     int page,
   ) async {
+    // 插件引擎里选「B站」也直接搜 B 站，不走聚合音源
+    if (provider == biliMusicProvider) return bili.search(keyword, page);
     final body = await plugin.request('music/search', {
       'platform': provider.gateway!,
       'keyword': keyword,
@@ -1758,9 +1802,6 @@ class NativeMusicCatalog
         size: _number(body['size']) ?? 0,
         format: _text(body['format']),
         checksum: _text(body['md5']),
-        headers: song.provider.gateway == 'bilibili'
-            ? _bilibiliPlaybackHeaders
-            : const {},
       );
     }
     throw AudioUnavailableException(tr('音源服务未返回可用的完整音频。'));
@@ -1774,6 +1815,19 @@ class NativeMusicCatalog
     keyword = keyword.trim();
     if (keyword.isEmpty || keyword.length > 200 || page < 1) {
       throw MusicSearchException(tr('请输入 1–200 字的关键词。'));
+    }
+    if (provider == biliMusicProvider) {
+      final found = await bili.searchVideos(keyword, page);
+      return SearchVideoPage([
+        for (final video in found.videos)
+          MusicVideo(
+            provider: provider,
+            id: video.bvid,
+            title: video.title,
+            artist: video.upName,
+            artwork: normalizeUrl(video.cover),
+          ),
+      ], found.hasMore);
     }
     final body = await plugin.request('music/mv/search', {
       'platform': BuiltinMusicPlugin.platformFor(provider),
@@ -1799,7 +1853,11 @@ class NativeMusicCatalog
     return SearchVideoPage(videos, videos.isNotEmpty && body['isEnd'] == false);
   }
 
+  /// B 站的视频不在这里取地址，由视频页播放。
   Future<Uri> videoUrl(MusicVideo video) async {
+    if (video.provider == biliMusicProvider) {
+      throw MusicSearchException(tr('MV 服务未返回可播放的视频。'));
+    }
     final platform = BuiltinMusicPlugin.platformFor(video.provider);
     final body = await plugin.request('music/mv/url', {
       'platform': platform,

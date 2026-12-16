@@ -56,28 +56,9 @@ class AnimemusicRepository(private val api: AnimemusicApi = ApiFactory.animemusi
     }
 
     suspend fun lyric(song: Song): List<top.nekoh2o.player.data.model.LyricLine> {
-        var platform = song.providerSource.takeIf { it.isNotBlank() } ?: platformFrom(song.source) ?: return emptyList()
-        var id = song.providerMediaId.ifBlank { song.hash.ifBlank { song.id.toString() } }
-        var title = song.nm
-        if (platform == "bilibili") {
-            var best: top.nekoh2o.player.data.net.AnimemusicSong? = null
-            var bestScore = 0.0
-            var bestPlatform = ""
-            for (target in listOf("kw", "wy")) {
-                val candidates = try { api.search(target, "${song.nm} ${song.ar}".trim(), 1, 10).data }
-                    catch (failure: CancellationException) { throw failure }
-                    catch (_: Exception) { emptyList() }
-                for (candidate in candidates) {
-                    val score = titleScore(song.nm, candidate.title)
-                    if (candidate.id.isNotBlank() && score > bestScore) {
-                        best = candidate; bestScore = score; bestPlatform = target
-                    }
-                }
-                if (bestScore >= 0.95) break
-            }
-            val matched = best?.takeIf { bestScore >= 0.5 } ?: return emptyList()
-            platform = bestPlatform; id = matched.id; title = matched.title
-        }
+        val platform = song.providerSource.takeIf { it.isNotBlank() } ?: platformFrom(song.source) ?: return emptyList()
+        val id = song.providerMediaId.ifBlank { song.hash.ifBlank { song.id.toString() } }
+        val title = song.nm
         val word = try { api.lyricWord(platform, id, title) }
             catch (failure: CancellationException) { throw failure }
             catch (_: Exception) { null }

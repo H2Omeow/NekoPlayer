@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import '../diagnostics/app_info.dart';
@@ -24,6 +23,13 @@ String releaseAssetUrl(String tag, String name) =>
 /// 仓库里每个版本的更新说明（镜像不代理接口时，从这里拿说明）。
 String releaseNotesUrl(String tag) =>
     'https://raw.githubusercontent.com/$githubRepository/$tag/docs/RELEASE_$tag.md';
+
+/// 发布流程为每个版本生成的安装包校验清单。
+const checksumsName = 'SHA256SUMS';
+
+/// tag 会拼进下载地址和本地文件名，只接受正常的版本号写法。
+bool isSafeTag(String tag) =>
+    RegExp(r'^[vV]?\d[0-9A-Za-z.\-]{0,40}$').hasMatch(tag);
 
 // ==================== 更新源 ====================
 
@@ -56,6 +62,19 @@ class UpdateSource {
   final String prefix;
 
   bool get direct => prefix.isEmpty;
+
+  /// 背后是谁在运营。gh-proxy.org 会跳到 gh-proxy.com，两个域名给出同样的校验值
+  /// 不能算互相印证。走明文 http 的镜像谁都能改，返回空串表示不作数。
+  String get operator {
+    if (direct) return id;
+    final uri = Uri.parse(prefix);
+    if (uri.scheme != 'https') return '';
+    final host = uri.host.toLowerCase();
+    return host == 'gh-proxy.org' || host.endsWith('.gh-proxy.org')
+        ? 'gh-proxy.com'
+        : host;
+  }
+
   bool get isCustom => id == updateSourceCustom;
 
   /// 把一个 GitHub 地址换成经由这个源的地址。
@@ -138,19 +157,16 @@ String? tagFromReleaseUrl(String url) {
 
 // ==================== 发布信息 ====================
 
-/// 发布页上的一个附件（安装包）。
+/// 发布页上的一个附件（安装包）。下载地址不取接口里给的，而是按 tag 和文件名自己拼，
+/// 镜像就没法把它换成别处的文件。
 class ReleaseAsset {
-  const ReleaseAsset({
-    required this.name,
-    required this.downloadUrl,
-    this.size = 0,
-  });
+  const ReleaseAsset({required this.name, this.size = 0, this.sha256 = ''});
 
   final String name;
-
-  /// GitHub 上的原始下载地址（不含镜像前缀）。
-  final String downloadUrl;
   final int size;
+
+  /// 接口给出的 SHA-256（小写十六进制），没有时为空。可信程度取决于是从哪个源查到的。
+  final String sha256;
 
   static ReleaseAsset? fromJson(Object? raw) {
     if (raw is! Map) return null;
@@ -160,10 +176,14 @@ class ReleaseAsset {
       return null;
     }
     final size = raw['size'];
+    final digest = raw['digest'];
+    final match = digest is String
+        ? RegExp(r'^sha256:([0-9a-fA-F]{64})$').firstMatch(digest.trim())
+        : null;
     return ReleaseAsset(
       name: name,
-      downloadUrl: url,
       size: size is num ? size.toInt() : 0,
+      sha256: match?.group(1)!.toLowerCase() ?? '',
     );
   }
 }
@@ -249,14 +269,9 @@ class ReleaseInfo {
     body: body,
     source: source,
     assets: [
-      for (final arch in const ['x64', 'arm64'])
-        ReleaseAsset(
-          name: 'NekoPlayer-$tag-windows-$arch-setup.exe',
-          downloadUrl: releaseAssetUrl(
-            tag,
-            'NekoPlayer-$tag-windows-$arch-setup.exe',
-          ),
-        ),
+      for (final kind in UpdatePackageKind.values)
+        for (final arm64 in const [false, true])
+          ReleaseAsset(name: kind.fileName(tag, arm64: arm64)),
     ],
   );
 }
@@ -326,50 +341,36 @@ class _ParsedVersion {
 
 // ==================== 安装包选择 ====================
 
-/// 更新包的目标平台。
-enum UpdateTarget { windowsX64, windowsArm64, linux, other }
+/// 安装包的种类，对应当前这份软件的安装方式。
+enum UpdatePackageKind {
+  windowsSetup('windows', '-setup.exe'),
+  deb('linux', '.deb'),
+  rpm('linux', '.rpm'),
+  tarball('linux', '.tar.gz');
 
-/// 当前进程对应的更新目标。按当前程序的架构选，不跟着系统变：
-/// 在 ARM 版 Windows 上用 x64 模拟运行的安装，继续给它 x64 安装包。
-UpdateTarget currentUpdateTarget() {
-  if (Platform.isWindows) {
-    return Abi.current() == Abi.windowsArm64
-        ? UpdateTarget.windowsArm64
-        : UpdateTarget.windowsX64;
-  }
-  if (Platform.isLinux) return UpdateTarget.linux;
-  return UpdateTarget.other;
+  const UpdatePackageKind(this.platform, this.suffix);
+  final String platform;
+  final String suffix;
+
+  /// 发布流程的命名规则，如 `NekoPlayer-v1.6.0-linux-x64.deb`。
+  String fileName(String tag, {required bool arm64}) =>
+      'NekoPlayer-$tag-$platform-${arm64 ? 'arm64' : 'x64'}$suffix';
 }
 
-/// 当前平台应直接下载的安装包：Windows x64 / arm64 各用对应的 `-setup.exe`。
-///
-/// Linux 不直接下载（deb / rpm / tar.gz 由用户自己挑），其他平台也没有，返回 null。
-ReleaseAsset? installerAsset(ReleaseInfo release, UpdateTarget target) {
-  final suffix = switch (target) {
-    UpdateTarget.windowsX64 => '-windows-x64-setup.exe',
-    UpdateTarget.windowsArm64 => '-windows-arm64-setup.exe',
-    UpdateTarget.linux || UpdateTarget.other => null,
-  };
-  if (suffix == null) return null;
-  final exact = 'NekoPlayer-${release.tagName}$suffix'.toLowerCase();
-  ReleaseAsset? fallback;
-  for (final asset in release.assets) {
-    final name = asset.name.toLowerCase();
-    if (name == exact) return asset;
-    if (fallback == null && name.endsWith(suffix)) fallback = asset;
-  }
-  return fallback;
-}
-
-/// 「下载更新」要打开的地址：有对应安装包就是它的下载地址，否则是发布页；
-/// 都经由 [via]（默认是检查成功的那个源）。
-Uri updateDownloadUri(
+/// 这个版本里适合本机的安装包；没有时返回 null，改为打开发布页。
+ReleaseAsset? packageAsset(
   ReleaseInfo release,
-  UpdateTarget target, {
-  UpdateSource? via,
-}) => (via ?? release.source).wrap(
-  installerAsset(release, target)?.downloadUrl ?? release.htmlUrl,
-);
+  UpdatePackageKind kind, {
+  required bool arm64,
+}) {
+  if (!isSafeTag(release.tagName)) return null;
+  final name = kind.fileName(release.tagName, arm64: arm64);
+  return release.assets.where((asset) => asset.name == name).firstOrNull;
+}
+
+/// 「打开发布页」的地址，经由 [via]（默认是检查成功的那个源）。
+Uri releasePageUri(ReleaseInfo release, {UpdateSource? via}) =>
+    (via ?? release.source).wrap(release.htmlUrl);
 
 // ==================== 网络 ====================
 
@@ -578,6 +579,75 @@ class UpdateChecker {
     }
   }
 
+  /// 从一个源读 [tag] 的校验清单里 [name] 那一行；读不到返回 null。
+  Future<String?> checksumFrom(
+    UpdateSource source,
+    String tag,
+    String name,
+  ) async {
+    try {
+      final response = await _send(
+        source.wrap(releaseAssetUrl(tag, checksumsName)),
+        _pageHeaders,
+      );
+      if (response.statusCode != 200) return null;
+      for (final line in const LineSplitter().convert(response.body)) {
+        final match = RegExp(
+          r'^([0-9a-fA-F]{64})\s+\*?(\S+)\s*$',
+        ).firstMatch(line);
+        if (match != null && match.group(2) == name) {
+          return match.group(1)!.toLowerCase();
+        }
+      }
+    } on UpdateCheckException {
+      // 这个源读不到，由调用方看其他源
+    }
+    return null;
+  }
+
+  /// [asset] 可以相信的 SHA-256；没法确认时返回 null。
+  ///
+  /// 提供安装包的镜像可以连校验值一起换掉，所以不能只听它自己的：GitHub 直连给出的值
+  /// 直接采用；直连不通时，要两家互不相干的镜像给出同一个值。
+  Future<String?> trustedChecksum(
+    ReleaseInfo release,
+    ReleaseAsset asset,
+    List<UpdateSource> sources,
+  ) async {
+    final tag = release.tagName;
+    if (!isSafeTag(tag)) return null;
+    if (release.source.direct && asset.sha256.isNotEmpty) return asset.sha256;
+    final mirrors = [
+      for (final source in sources)
+        if (source.operator.isNotEmpty && !source.direct) source,
+    ];
+    final claims = [
+      for (final source in mirrors)
+        checksumFrom(
+          source,
+          tag,
+          asset.name,
+        ).then((value) => (operator: source.operator, value: value)),
+    ];
+    final direct = await checksumFrom(UpdateSource.github, tag, asset.name);
+    if (direct != null) return direct;
+    final backers = <String, Set<String>>{};
+    void count(String value, String operator) {
+      if (value.isEmpty || operator.isEmpty) return;
+      backers.putIfAbsent(value, () => {}).add(operator);
+    }
+
+    count(asset.sha256, release.source.operator);
+    for (final claim in await Future.wait(claims)) {
+      count(claim.value ?? '', claim.operator);
+    }
+    final agreed = [
+      for (final entry in backers.entries)
+        if (entry.value.length >= 2) entry.key,
+    ];
+    return agreed.length == 1 ? agreed.single : null;
+  }
+
   Future<UpdateHttpResponse> _send(
     Uri uri,
     Map<String, String> headers, {
@@ -615,22 +685,18 @@ class UpdateChecker {
   }
 }
 
-// ==================== 设置与节流 ====================
+// ==================== 设置 ====================
 
 /// 持久化的更新设置。
 class UpdatePreferences {
   const UpdatePreferences({
     this.autoCheck = true,
-    this.lastCheckedAt = 0,
     this.ignoredVersion = '',
     this.source = updateSourceAuto,
     this.customMirror = '',
   });
 
   final bool autoCheck;
-
-  /// 上次成功检查的时间（毫秒时间戳），0 表示从未检查过。
-  final int lastCheckedAt;
 
   /// 用户选了「忽略此版本」的版本号（不带 v），自动检查不再为它弹窗。
   final String ignoredVersion;
@@ -646,13 +712,11 @@ class UpdatePreferences {
 
   UpdatePreferences copyWith({
     bool? autoCheck,
-    int? lastCheckedAt,
     String? ignoredVersion,
     String? source,
     String? customMirror,
   }) => UpdatePreferences(
     autoCheck: autoCheck ?? this.autoCheck,
-    lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
     ignoredVersion: ignoredVersion ?? this.ignoredVersion,
     source: source ?? this.source,
     customMirror: customMirror ?? this.customMirror,
@@ -660,7 +724,6 @@ class UpdatePreferences {
 
   String encode() => jsonEncode({
     'autoCheck': autoCheck,
-    'lastCheckedAt': lastCheckedAt,
     'ignoredVersion': ignoredVersion,
     'source': source,
     'customMirror': customMirror,
@@ -675,9 +738,6 @@ class UpdatePreferences {
       final source = json['source'];
       return UpdatePreferences(
         autoCheck: json['autoCheck'] is bool ? json['autoCheck'] as bool : true,
-        lastCheckedAt: json['lastCheckedAt'] is num
-            ? (json['lastCheckedAt'] as num).toInt()
-            : 0,
         ignoredVersion: json['ignoredVersion'] is String
             ? json['ignoredVersion'] as String
             : '',
@@ -692,22 +752,6 @@ class UpdatePreferences {
       return const UpdatePreferences();
     }
   }
-}
-
-/// 自动检查的最短间隔。
-const autoCheckInterval = Duration(hours: 24);
-
-/// 现在是否该自动检查：开关打开，且距上次检查已满 [interval]。
-/// 系统时间被往回调过（上次检查时间在未来）时也检查，避免一直卡住不查。
-bool autoCheckDue(
-  UpdatePreferences preferences,
-  DateTime now, {
-  Duration interval = autoCheckInterval,
-}) {
-  if (!preferences.autoCheck) return false;
-  if (preferences.lastCheckedAt <= 0) return true;
-  final elapsed = now.millisecondsSinceEpoch - preferences.lastCheckedAt;
-  return elapsed < 0 || elapsed >= interval.inMilliseconds;
 }
 
 /// 是否要为 [release] 弹出更新提示：比当前版本新才提示；

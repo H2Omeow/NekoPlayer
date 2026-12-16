@@ -1,12 +1,31 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitType;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show ServicesBinding;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/library_store.dart';
 import '../diagnostics/app_info.dart';
+import '../diagnostics/crash_guard.dart';
 import '../diagnostics/crash_log.dart';
 import 'update_checker.dart';
+import 'update_installer.dart';
+import 'update_task.dart';
+
+Future<Directory> _updatesDirectory() async =>
+    Directory(p.join((await getApplicationCacheDirectory()).path, 'updates'));
+
+/// 装新版时退出本程序。直接要求退出，不受「关闭时最小化到托盘」影响。
+Future<void> _quitForUpdate() async {
+  CrashGuard.shutdown();
+  // 正常退出卡住时兜底，否则安装程序会一直等
+  Timer(const Duration(seconds: 3), () => exit(0));
+  await ServicesBinding.instance.exitApplication(AppExitType.required);
+}
 
 /// 更新设置的持久化，沿用其他设置的 SharedPreferences JSON 存法。
 class PreferencesUpdateStore implements LibraryStore {
@@ -45,21 +64,35 @@ class UpdateResult {
   final int? statusCode;
 }
 
-/// 检查更新的状态与设置：手动检查、启动后的自动检查（24 小时节流）、忽略某个版本。
+/// 检查更新的状态与设置：手动检查、每次启动后的自动检查、忽略某个版本，
+/// 以及软件内的下载安装（[task]）。
 class UpdateController extends ChangeNotifier {
   UpdateController({
     required LibraryStore store,
     UpdateChecker? checker,
-    DateTime Function()? clock,
+    UpdateInstaller? installer,
+    UpdateDownloadTransport? downloadTransport,
+    Future<Directory> Function()? directory,
+    Future<void> Function()? quit,
     String currentVersion = appVersion,
   }) : _store = store,
        _checker = checker ?? UpdateChecker(currentVersion: currentVersion),
-       _clock = clock ?? DateTime.now,
-       currentVersion = normalizeVersion(currentVersion);
+       currentVersion = normalizeVersion(currentVersion) {
+    task = UpdateTask(
+      checker: _checker,
+      sources: () => downloadSources,
+      directory: directory ?? _updatesDirectory,
+      quit: quit ?? _quitForUpdate,
+      currentVersion: this.currentVersion,
+      installer: installer,
+      transport: downloadTransport,
+    );
+  }
 
   final LibraryStore _store;
   final UpdateChecker _checker;
-  final DateTime Function() _clock;
+
+  late final UpdateTask task;
 
   /// 当前版本号（不带构建号），如 `1.5.2`。
   final String currentVersion;
@@ -131,11 +164,10 @@ class UpdateController extends ChangeNotifier {
   /// 手动检查：比当前版本新就提示（不管是否被忽略过）。
   Future<UpdateResult> checkNow() => _check(manual: true);
 
-  /// 自动检查：开关关闭、距上次检查不足 24 小时、已是最新、版本被忽略或检查失败时
-  /// 都返回 null。失败只写日志，不打扰用户。
+  /// 自动检查：开关关闭、已是最新、版本被忽略或检查失败时都返回 null。失败只写日志，不打扰用户。
   Future<ReleaseInfo?> runAutoCheck() async {
     await load();
-    if (_disposed || !autoCheckDue(_preferences, _clock())) return null;
+    if (_disposed || !autoCheck) return null;
     final result = await _check(manual: false);
     return result.status == UpdateStatus.available ? result.release : null;
   }
@@ -147,6 +179,7 @@ class UpdateController extends ChangeNotifier {
   }) {
     _autoTimer?.cancel();
     _autoTimer = Timer(delay, () async {
+      await task.cleanUp();
       final release = await runAutoCheck();
       if (release != null && !_disposed) onAvailable(release);
     });
@@ -161,10 +194,6 @@ class UpdateController extends ChangeNotifier {
       final release = await (_fetching ??= _checker.fetchLatest(
         sources: _preferences.sources,
       ));
-      _preferences = _preferences.copyWith(
-        lastCheckedAt: _clock().millisecondsSinceEpoch,
-      );
-      await _save();
       final offer = shouldOfferUpdate(
         release,
         currentVersion: currentVersion,
@@ -197,7 +226,7 @@ class UpdateController extends ChangeNotifier {
     try {
       await _store.write(_preferences.encode());
     } catch (_) {
-      // 写不进去只影响下次启动是否重复检查，不影响本次
+      // 写不进去只影响下次启动，不影响本次
     }
   }
 
@@ -209,6 +238,7 @@ class UpdateController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _autoTimer?.cancel();
+    task.dispose();
     super.dispose();
   }
 }

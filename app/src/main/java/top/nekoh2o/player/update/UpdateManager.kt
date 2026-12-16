@@ -2,6 +2,7 @@ package top.nekoh2o.player.update
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,13 +22,12 @@ sealed interface UpdateState {
 /**
  * 检查更新的入口：「关于」页手动检查，启动时按设置自动检查。
  *
- * 自动检查一天最多一次，网络失败静默；被「忽略此版本」的版本不再自动弹出，手动检查仍会显示。
+ * 每次打开软件自动检查一次，网络失败静默；被「忽略此版本」的版本不再自动弹出，手动检查仍会显示。
  * 这些记录只在本机，不参与云同步。
  */
 object UpdateManager {
     private const val PREFS = "update_check"
     private const val KEY_AUTO = "auto_check"
-    private const val KEY_LAST = "last_check_at"
     private const val KEY_IGNORED = "ignored_version"
     private const val KEY_SOURCE = "source"
     private const val KEY_CUSTOM = "custom_mirror"
@@ -35,7 +35,10 @@ object UpdateManager {
     /** 「更新源」设置的取值：自动、自定义，其余是 [UpdateSource.id]。 */
     const val SOURCE_AUTO = "auto"
     const val SOURCE_CUSTOM = "custom"
-    const val AUTO_INTERVAL_MS = 24 * 60 * 60 * 1000L
+
+    /** 软件一直在后台没退出时，隔这么久再切回来也算「重新打开」。 */
+    private const val REOPEN_AFTER_MS = 60 * 60 * 1000L
+    private var lastAutoCheckAt = 0L
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -108,9 +111,9 @@ object UpdateManager {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty()
 
-    /** 是否该自动检查：开关打开，且距上次检查满 [AUTO_INTERVAL_MS]（时间被调回过去也算满）。 */
-    internal fun shouldAutoCheck(enabled: Boolean, lastCheckAt: Long, now: Long): Boolean =
-        enabled && (lastCheckAt <= 0 || now < lastCheckAt || now - lastCheckAt >= AUTO_INTERVAL_MS)
+    /** 是否该自动检查：开关打开，且是新打开的界面，或离上次检查已经很久（[elapsedMs] 为空 = 还没查过）。 */
+    internal fun shouldAutoCheck(enabled: Boolean, newlyOpened: Boolean, elapsedMs: Long?): Boolean =
+        enabled && (newlyOpened || elapsedMs == null || elapsedMs >= REOPEN_AFTER_MS)
 
     /** 自动检查是否要弹窗：比当前新，且不是用户忽略过的版本。 */
     internal fun shouldPrompt(latest: String, current: String, ignored: String?): Boolean =
@@ -122,7 +125,6 @@ object UpdateManager {
         _state.value = UpdateState.Checking
         _state.value = try {
             val release = checker.latest(sources(context))
-            prefs(context).edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
             if (UpdateChecker.isNewer(release.version, currentVersion(context))) UpdateState.Available(release)
             else UpdateState.UpToDate(release.version)
         } catch (e: CancellationException) {
@@ -133,14 +135,16 @@ object UpdateManager {
         }
     }
 
-    /** 启动后自动检查：不满足条件直接返回，失败不打扰用户。 */
-    suspend fun autoCheck(context: Context) {
+    /** 打开软件后自动检查：不满足条件直接返回，失败不打扰用户。 */
+    suspend fun autoCheck(context: Context, newlyOpened: Boolean) {
         val p = prefs(context)
-        val now = System.currentTimeMillis()
-        if (!shouldAutoCheck(p.getBoolean(KEY_AUTO, true), p.getLong(KEY_LAST, 0), now)) return
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = lastAutoCheckAt.takeIf { it > 0 }?.let { now - it }
+        if (!shouldAutoCheck(p.getBoolean(KEY_AUTO, true), newlyOpened, elapsed)) return
+        lastAutoCheckAt = now
+        UpdateInstaller.cleanUp(context, currentVersion(context))
         try {
             val release = checker.latest(sources(context))
-            p.edit().putLong(KEY_LAST, now).apply()
             val current = currentVersion(context)
             if (UpdateChecker.isNewer(release.version, current)) {
                 _state.value = UpdateState.Available(release)
@@ -156,6 +160,11 @@ object UpdateManager {
     fun ignore(context: Context, version: String) {
         prefs(context).edit().putString(KEY_IGNORED, version).apply()
         dismissPrompt()
+    }
+
+    /** 收起到后台的下载完成了：重新弹出，让用户点安装。 */
+    internal fun promptAgain(release: ReleaseInfo) {
+        _prompt.value = release
     }
 
     fun dismissPrompt() {

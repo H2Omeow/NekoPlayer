@@ -29,7 +29,7 @@ class BiliClient(
     private val client: OkHttpClient = defaultClient()
 ) {
 
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
         isLenient = true
@@ -72,6 +72,7 @@ class BiliClient(
                 cover = normalizeUrl(d.pic),
                 upName = d.owner.name,
                 upFace = normalizeUrl(d.owner.face),
+                upMid = d.owner.mid,
                 durationSec = d.duration,
                 views = d.stat.view,
                 danmakuCount = d.stat.danmaku,
@@ -84,7 +85,17 @@ class BiliClient(
             owner = d.owner,
             stat = d.stat,
             tname = d.tname,
-            copyright = d.copyright
+            copyright = d.copyright,
+            season = d.season?.let { season ->
+                VideoSeason(
+                    id = season.id,
+                    title = season.title,
+                    episodes = season.sections.flatMap { it.episodes }.filter { it.bvid.isNotEmpty() }.map {
+                        SeasonEpisode(it.bvid, it.title, normalizeUrl(it.arc.pic), it.arc.duration, it.arc.stat.view)
+                    }.distinctBy { it.bvid }
+                )
+            }?.takeIf { it.episodes.size > 1 },
+            interactive = d.rights.isSteinGate == 1
         )
     }
 
@@ -142,26 +153,6 @@ class BiliClient(
     }
 
     // ==================== 推荐 / 热门 ====================
-
-    suspend fun comments(aid: Long, next: Int = 0, ps: Int = 20): Pair<List<CommentItem>, Int> {
-        val text = getJson(
-            "https://api.bilibili.com/x/v2/reply/main?oid=$aid&type=1&mode=3&next=$next&ps=$ps"
-        )
-        val resp = json.decodeFromString<BiliResp<BiliReplyData>>(text)
-        if (resp.code != 0) return emptyList<CommentItem>() to 0
-        val all = resp.data?.topReplies.orEmpty() + resp.data?.replies.orEmpty()
-        val items = all.map {
-            CommentItem(
-                rpid = it.rpid,
-                uname = it.member.uname,
-                face = normalizeUrl(it.member.avatar),
-                content = it.content.message,
-                like = it.like,
-                ctime = it.ctime
-            )
-        }
-        return items to (resp.data?.cursor?.allCount ?: 0)
-    }
 
     suspend fun related(bvid: String): List<VideoItem> {
         val text = getJson("https://api.bilibili.com/x/web-interface/archive/related?bvid=$bvid")
@@ -224,6 +215,7 @@ class BiliClient(
                 out += v.copy(
                     upName = up.uname,
                     upFace = normalizeUrl(up.face),
+                    upMid = up.mid,
                     badges = v.badges + up.uname.take(6)
                 )
             }
@@ -408,7 +400,7 @@ class BiliClient(
             "re_src" to "11"
         ))
 
-    private suspend fun action(
+    internal suspend fun action(
         url: String,
         extra: Map<String, String>,
         alsoOk: Set<Int> = emptySet()
@@ -420,6 +412,16 @@ class BiliClient(
         }.build()
         checkWriteResult(postForm(url, body), alsoOk)
         return true
+    }
+
+    /** 需要读返回内容的写接口（发评论）：成功时返回整段响应。 */
+    internal suspend fun submit(url: String, extra: Map<String, String>): String {
+        val csrf = requireCsrf()
+        val body = FormBody.Builder().apply {
+            extra.forEach { (k, v) -> add(k, v) }
+            add("csrf", csrf)
+        }.build()
+        return postForm(url, body).also { checkWriteResult(it) }
     }
 
     /** 写接口必带的 csrf（bili_jct）。只导入了 SESSDATA 的登录态能看不能互动，要单独说清楚。 */
@@ -463,7 +465,7 @@ class BiliClient(
 
     // ==================== HTTP 基础设施 ====================
 
-    private suspend fun signed(params: Map<String, String>): String {
+    internal suspend fun signed(params: Map<String, String>): String {
         val key = ensureMixinKey()
         return BiliSign.sign(params, key)
     }
@@ -485,7 +487,7 @@ class BiliClient(
         }
     }
 
-    private suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
         val request = requestBuilder(url).get().build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -511,6 +513,12 @@ class BiliClient(
                 body to cookies
             }
         }
+
+    /** 只取开头几个字节，看这个媒体地址能不能用。 */
+    internal suspend fun probe(url: String): Boolean = withContext(Dispatchers.IO) {
+        val request = requestBuilder(url).header("Range", "bytes=0-15").get().build()
+        client.newCall(request).execute().use { it.isSuccessful }
+    }
 
     private suspend fun getBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
         val request = requestBuilder(url).get().build()
@@ -569,10 +577,11 @@ class BiliClient(
             .followRedirects(true)
             .build()
 
+        /** 图片地址统一成 https：接口里有的不带协议，有的是 `http://`。 */
         fun normalizeUrl(raw: String): String = when {
-            raw.isEmpty() -> ""
             raw.startsWith("//") -> "https:$raw"
-            raw.startsWith("http") -> raw
+            raw.startsWith("http://") && raw.substringAfter("//").substringBefore('/').substringBefore(':')
+                .let { it.endsWith(".hdslb.com") || it.endsWith(".bilibili.com") } -> "https" + raw.removePrefix("http")
             else -> raw
         }
 
@@ -678,6 +687,7 @@ private fun BiliSearchVideo.toItem(): VideoItem {
         title = clean,
         cover = BiliClient.normalizeUrl(pic),
         upName = author,
+        upMid = mid,
         durationSec = BiliClient.parseDuration(duration),
         views = play,
         danmakuCount = videoReview,
@@ -693,6 +703,7 @@ private fun BiliRelatedData.toItem(): VideoItem = VideoItem(
     cover = BiliClient.normalizeUrl(pic),
     upName = owner.name,
     upFace = BiliClient.normalizeUrl(owner.face),
+    upMid = owner.mid,
     durationSec = duration,
     views = stat.view,
     danmakuCount = stat.danmaku

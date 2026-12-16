@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.6.0** (Android `versionCode 43`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.6.0 release notes (Chinese)](docs/RELEASE_v1.6.0.md)
+The current release is **v1.7.0** (Android `versionCode 44`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.7.0 release notes (Chinese)](docs/RELEASE_v1.7.0.md)
 
 ## Download and install
 
@@ -14,25 +14,27 @@ The current release is **v1.6.0** (Android `versionCode 43`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.0/NekoPlayer-v1.6.0.apk) · [v1.6.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.6.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.7.0/NekoPlayer-v1.7.0.apk) · [v1.7.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.7.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new in v1.6.0
+## What's new in v1.7.0
 
-- Redesigned video page, modeled on the Bilibili app (Android) and the Bilibili website (desktop).
-- Android: recommendations now appear right below the video. The video stays fixed at the top while playing and, when paused, shrinks into a "Resume playback" bar as you scroll. Tablets in landscape get a two-column layout.
-- Android: fixed long-press speed-up accidentally changing brightness or volume, and bullet comments drawn as hollow outlines.
-- Desktop: the video shrinks into a floating window while you read comments, has its own volume control, and search results are shown as a cover grid.
+- Bilibili comments can be liked and replied to, with creator, pinned, and level badges. Search suggestions appear from the first character.
+- Multi-part videos, collections with autoplay, and interactive videos are supported. Videos resume where you left off and keep playing in the bottom bar after you leave the video page.
+- Listen to Bilibili videos as music and add them to playlists and favorites. Audio now comes directly from Bilibili instead of a third-party aggregator.
+- New creator pages, plus your Bilibili history, favorites, watch later list, and followed creators.
+- The app checks for updates each time it opens, then downloads and installs them in the app.
 
-See the [v1.6.0 release notes](docs/RELEASE_v1.6.0.md) (Chinese).
+See the [v1.7.0 release notes](docs/RELEASE_v1.7.0.md) (Chinese).
 
 ## Features
 
 ### Video (Bilibili)
 
-- The dedicated video tab offers search, recommendations, popular videos, category filters, and direct BV input. Resume videos from the home page or browse watch history in your video profile.
-- The player supports quality switching, playback speed, fullscreen, resume, related videos, comments, and descriptions.
+- The dedicated video tab offers search, recommendations, popular videos, category filters, and direct BV input. Resume videos from the home page. After signing in, browse your Bilibili history, favorites, watch later list, and followed creators.
+- The player supports quality switching, playback speed, fullscreen, resume, multi-part videos and collections, interactive videos, and related videos. Comments can be liked and replied to. Videos keep playing in the bottom bar after you leave the page.
+- Videos can be played as music and added to the queue, playlists, and favorites.
 - Danmaku supports scrolling, top, and bottom modes, with controls for font size, speed, opacity, display area, density, outline, shadow, and color. Android also supports keyword blocking and duplicate merging.
-- Bilibili sign-in supports QR codes and cookie import. Android also supports in-app web sign-in. Signing in lets you send danmaku, like videos, give coins, add favorites, and follow creators.
+- Bilibili sign-in supports QR codes and cookie import. Android also supports in-app web sign-in. Signing in lets you send danmaku and comments, like videos, give coins, add favorites, and follow creators.
 - On Android, the player can refresh the video URL and switch to a lower quality after a network playback error.
 
 ### Music

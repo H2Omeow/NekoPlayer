@@ -3,6 +3,8 @@ package top.nekoh2o.player.ui.components
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +86,10 @@ fun DetailPage(
 
 /** 平板、横屏等宽屏上正文的最大宽度：再宽一行字就太长、列表左右离得太远。 */
 val ReadableContentWidth = 840.dp
+
+/** 整页（标题栏和列表一起）限宽居中，用在自己占满宽度的视频模块里。 */
+fun Modifier.readablePage(): Modifier =
+    fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = ReadableContentWidth).fillMaxWidth()
 
 /** 页面内容的统一边距：左右 16，底部留出空间避免贴边。 */
 val PageContentPadding = PaddingValues(

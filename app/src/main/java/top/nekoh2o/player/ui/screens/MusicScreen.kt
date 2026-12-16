@@ -76,7 +76,7 @@ class MusicCallbacks(
 )
 
 @Composable
-fun MusicScreen(vm: PlayerViewModel) {
+fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
     val state by vm.ui.collectAsState()
     val plugins by PluginStore.state.collectAsState()
     var managingPlugins by remember { mutableStateOf(false) }
@@ -145,6 +145,7 @@ fun MusicScreen(vm: PlayerViewModel) {
     if (showMv) MvSheet(
         state.musicSource, state.query,
         onPauseMusic = { if (vm.ui.value.isPlaying) vm.togglePlay() },
+        onOpenBiliVideo = onOpenBiliVideo,
         onDismiss = { showMv = false }
     )
     addTarget?.let { song -> AddToPlaylistDialog(vm, song) { addTarget = null } }

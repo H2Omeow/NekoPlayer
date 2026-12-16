@@ -5,6 +5,13 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bili_episodes.dart';
+import 'bili_mine.dart';
+import 'bili_player_api.dart';
+import 'bili_replies.dart';
+import 'bili_space.dart';
+import 'bili_suggest.dart';
+
 /// B 站视频模块的网络与数据层。
 ///
 /// 桌面端直接走 B 站的公开 Web 接口，不依赖 JS 插件：
@@ -23,6 +30,7 @@ class BiliVideo {
     required this.cover,
     required this.upName,
     this.upFace = '',
+    this.upMid = 0,
     this.durationSec = 0,
     this.views = 0,
     this.danmakuCount = 0,
@@ -35,6 +43,9 @@ class BiliVideo {
   final String cover;
   final String upName;
   final String upFace;
+
+  /// UP 主的 uid；数据源没给时是 0，界面上就不做成可点的。
+  final int upMid;
   final int durationSec;
   final int views;
   final int danmakuCount;
@@ -47,6 +58,7 @@ class BiliVideo {
     cover: cover ?? this.cover,
     upName: upName,
     upFace: upFace,
+    upMid: upMid,
     durationSec: durationSec,
     views: views,
     danmakuCount: danmakuCount,
@@ -71,6 +83,9 @@ class BiliDetail {
     this.shareCount = 0,
     this.reprint = false,
     this.noReprint = false,
+    this.pages = const [],
+    this.season,
+    this.interactive = false,
   });
 
   final BiliVideo video;
@@ -92,6 +107,15 @@ class BiliDetail {
 
   /// 自制且 UP 主声明了「未经授权，禁止转载」。
   final bool noReprint;
+
+  /// 分 P；单 P 的视频也有一项。
+  final List<BiliPart> pages;
+
+  /// 所在的合集；不在合集里时为 null。
+  final BiliSeason? season;
+
+  /// 互动视频：剧情分支由播放器来选，不按分 P 播。
+  final bool interactive;
 }
 
 /// UP 主名片里播放页用得到的部分。
@@ -100,24 +124,6 @@ class BiliUpCard {
 
   final int follower;
   final int archiveCount;
-}
-
-class BiliComment {
-  const BiliComment({
-    required this.rpid,
-    required this.uname,
-    required this.face,
-    required this.content,
-    required this.like,
-    required this.ctime,
-  });
-
-  final int rpid;
-  final String uname;
-  final String face;
-  final String content;
-  final int like;
-  final int ctime;
 }
 
 class BiliDanmaku {
@@ -151,6 +157,7 @@ class BiliPlaySource {
     this.dash = false,
     this.codecId = 0,
     this.audioId = 0,
+    this.audioStreams = const [],
   });
 
   /// DASH 时是纯视频流；durl（mp4 单文件）时音视频在同一个文件里。
@@ -177,6 +184,9 @@ class BiliPlaySource {
 
   /// 音频流 id：30216=64K，30232=132K，30280=192K；没有独立音频时为 0。
   final int audioId;
+
+  /// 这个视频提供的全部音频流，含 Hi-Res（30251，来自 `dash.flac`）。当音乐播放时按音质挑。
+  final List<BiliDashStream> audioStreams;
 
   /// 视频的主地址在前、备用地址在后（去重、去空）。
   List<String> get videoUrls => distinctUrls([url, ...backupUrls]);
@@ -242,13 +252,13 @@ class BiliDashStream {
     ]);
     if (urls.isEmpty) return null;
     return BiliDashStream(
-      id: _asInt(raw['id']),
+      id: asInt(raw['id']),
       url: urls.first,
       backupUrls: urls.skip(1).toList(growable: false),
-      bandwidth: _asInt(raw['bandwidth']),
-      codecId: _asInt(raw['codecid'] ?? raw['codecId']),
-      width: _asInt(raw['width']),
-      height: _asInt(raw['height']),
+      bandwidth: asInt(raw['bandwidth']),
+      codecId: asInt(raw['codecid'] ?? raw['codecId']),
+      width: asInt(raw['width']),
+      height: asInt(raw['height']),
       frameRate: '${raw['frame_rate'] ?? raw['frameRate'] ?? ''}',
     );
   }
@@ -305,6 +315,9 @@ class BiliException implements Exception {
   /// 登录态缺失或失效（未登录 / csrf 校验失败）。
   bool get needsLogin => code == -101 || code == -111;
 
+  /// 被 B 站风控拦下（-352、-412 或 HTTP 412）。
+  bool get restricted => code == -352 || code == -412 || code == -799;
+
   @override
   String toString() => message;
 }
@@ -329,6 +342,11 @@ class BiliSession {
   final _changes = StreamController<BiliAccount>.broadcast();
 
   Stream<BiliAccount> get changes => _changes.stream;
+
+  /// 音乐播放器取 B 站音频时，视频页可能还没打开过，登录信息要先读出来。
+  Future<void> ensureLoaded() async {
+    if (_prefs == null) await load();
+  }
 
   Future<void> load() async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -441,6 +459,14 @@ class BiliClient {
   final HttpClient _client;
   final BiliSession _session = BiliSession.instance;
 
+  // 各组接口放在自己的文件里，共用这里的请求、签名和登录态
+  BiliSession get session => _session;
+  late final BiliReplyApi replies = BiliReplyApi(this);
+  late final BiliPlayerApi player = BiliPlayerApi(this);
+  late final BiliSpaceApi space = BiliSpaceApi(this);
+  late final BiliMineApi mine = BiliMineApi(this);
+  late final BiliSuggestApi suggest = BiliSuggestApi(this);
+
   String _mixinKey = '';
   String _followingOffset = '';
   DateTime _mixinFetched = DateTime.fromMillisecondsSinceEpoch(0);
@@ -460,7 +486,7 @@ class BiliClient {
 
   Future<void> refreshAccount() async {
     try {
-      final nav = await _getJson('https://api.bilibili.com/x/web-interface/nav', signed: false);
+      final nav = await getJson('https://api.bilibili.com/x/web-interface/nav', signed: false);
       final data = nav['data'];
       if (data is Map && data['isLogin'] != true && _session.cookieHeader.isNotEmpty) {
         // 服务端明确说未登录：本机保存的 Cookie 已失效。继续显示「已登录」只会让
@@ -489,7 +515,7 @@ class BiliClient {
         'https://api.bilibili.com/x/web-interface/wbi/search/type'
         '?search_type=video&keyword=${Uri.encodeQueryComponent(keyword)}'
         '&page=$page&order=$order';
-    final body = await _getJson(url, signed: true);
+    final body = await getJson(url, signed: true);
     final data = body['data'];
     if (data is! Map) throw const BiliException('搜索无结果');
     final result = data['result'];
@@ -507,60 +533,30 @@ class BiliClient {
 
   Future<List<BiliVideo>> popular({int page = 1}) async {
     final uri = Uri.parse('https://api.bilibili.com/x/web-interface/popular?ps=20&pn=$page');
-    final body = await _getJson(uri.toString(), signed: false);
+    final body = await getJson(uri.toString(), signed: false);
     final list = body['data']?['list'];
     if (list is! List) return const [];
     return list.whereType<Map>().map(_videoFromSearch).toList(growable: false);
   }
 
   Future<BiliDetail> detail(String bvid) async {
-    final body = await _getJson(
+    final body = await getJson(
       'https://api.bilibili.com/x/web-interface/wbi/view?bvid=$bvid',
       signed: true,
     );
     final data = body['data'];
     if (data is! Map) throw const BiliException('视频信息获取失败');
-    final owner = data['owner'] as Map?;
-    final stat = data['stat'] as Map?;
-    final video = BiliVideo(
-      bvid: (data['bvid'] as String?) ?? bvid,
-      aid: (data['aid'] as num?)?.toInt() ?? 0,
-      title: cleanTitle((data['title'] as String?) ?? ''),
-      cover: normalizeUrl((data['pic'] as String?) ?? ''),
-      upName: (owner?['name'] as String?) ?? '',
-      upFace: normalizeUrl((owner?['face'] as String?) ?? ''),
-      durationSec: (data['duration'] as num?)?.toInt() ?? 0,
-      views: (stat?['view'] as num?)?.toInt() ?? 0,
-      danmakuCount: (stat?['danmaku'] as num?)?.toInt() ?? 0,
-      pubdate: (data['pubdate'] as num?)?.toInt() ?? 0,
-    );
-    return BiliDetail(
-      video: video,
-      cid: (data['cid'] as num?)?.toInt() ?? 0,
-      desc: (data['desc'] as String?) ?? '',
-      tname: (data['tname'] as String?) ?? '',
-      ownerMid: (owner?['mid'] as num?)?.toInt() ?? 0,
-      ownerFace: normalizeUrl((owner?['face'] as String?) ?? ''),
-      views: (stat?['view'] as num?)?.toInt() ?? 0,
-      danmakuCount: (stat?['danmaku'] as num?)?.toInt() ?? 0,
-      replyCount: (stat?['reply'] as num?)?.toInt() ?? 0,
-      likeCount: (stat?['like'] as num?)?.toInt() ?? 0,
-      coinCount: (stat?['coin'] as num?)?.toInt() ?? 0,
-      favCount: (stat?['favorite'] as num?)?.toInt() ?? 0,
-      shareCount: (stat?['share'] as num?)?.toInt() ?? 0,
-      reprint: (data['copyright'] as num?)?.toInt() == 2,
-      noReprint: ((data['rights'] as Map?)?['no_reprint'] as num?)?.toInt() == 1,
-    );
+    return parseDetail(data, bvid);
   }
 
   /// UP 主的粉丝数和投稿数，不登录也能取到。
   Future<BiliUpCard> upCard(int mid) async {
-    final body = await _getJson('https://api.bilibili.com/x/web-interface/card?mid=$mid', signed: false);
+    final body = await getJson('https://api.bilibili.com/x/web-interface/card?mid=$mid', signed: false);
     return parseUpCard(body);
   }
 
   Future<List<BiliVideo>> related(String bvid) async {
-    final body = await _getJson(
+    final body = await getJson(
       'https://api.bilibili.com/x/web-interface/archive/related?bvid=$bvid',
       signed: false,
     );
@@ -570,7 +566,7 @@ class BiliClient {
   }
 
   Future<BiliPlaySource> playUrl(String bvid, int cid, {int qn = 80}) => resolvePlaySource(
-    (fnval) => _getJson(
+    (fnval) => getJson(
       'https://api.bilibili.com/x/player/wbi/playurl'
       '?bvid=$bvid&cid=$cid&qn=$qn&fnval=$fnval&fnver=0&fourk=1',
       signed: true,
@@ -603,7 +599,7 @@ class BiliClient {
   }
 
   Future<BiliQrTicket> qrGenerate() async {
-    final body = await _getJson(
+    final body = await getJson(
       'https://passport.bilibili.com/x/passport-login/web/qrcode/generate',
       signed: false,
     );
@@ -655,7 +651,7 @@ class BiliClient {
     int fontSize = 25,
     int color = 0xFFFFFF,
   }) async {
-    await _action('https://api.bilibili.com/x/v2/dm/post', {
+    await postAction('https://api.bilibili.com/x/v2/dm/post', {
       'type': '1',
       'oid': '$cid',
       'aid': '$aid',
@@ -670,41 +666,10 @@ class BiliClient {
     return true;
   }
 
-  Future<({List<BiliComment> items, int next, bool isEnd})> comments(int aid, {int next = 0}) async {
-    final body = await _getJson(
-      'https://api.bilibili.com/x/v2/reply/main?type=1&oid=$aid&mode=3&next=$next&ps=20',
-      signed: false,
-    );
-    final data = body['data'] as Map?;
-    final list = <BiliComment>[];
-    for (final key in const ['top_replies', 'replies']) {
-      final raw = data?[key];
-      if (raw is! List) continue;
-      for (final item in raw.whereType<Map>()) {
-        final member = item['member'] as Map?;
-        final content = item['content'] as Map?;
-        list.add(BiliComment(
-          rpid: (item['rpid'] as num?)?.toInt() ?? 0,
-          uname: (member?['uname'] as String?) ?? '',
-          face: normalizeUrl((member?['avatar'] as String?) ?? ''),
-          content: (content?['message'] as String?) ?? '',
-          like: (item['like'] as num?)?.toInt() ?? 0,
-          ctime: (item['ctime'] as num?)?.toInt() ?? 0,
-        ));
-      }
-    }
-    final cursor = data?['cursor'] as Map?;
-    return (
-      items: list,
-      next: (cursor?['next'] as num?)?.toInt() ?? 0,
-      isEnd: (cursor?['is_end'] as bool?) ?? true,
-    );
-  }
-
   /// 当前账号是否已点赞/投币/收藏该视频；未登录时返回全空状态。
   Future<BiliRelation> relation(int aid) async {
     if (!_session.account.isLogin) return BiliRelation.none;
-    final body = await _getJson('https://api.bilibili.com/x/web-interface/archive/relation?aid=$aid', signed: false);
+    final body = await getJson('https://api.bilibili.com/x/web-interface/archive/relation?aid=$aid', signed: false);
     final data = body['data'];
     if (data is! Map) return BiliRelation.none;
     return BiliRelation(
@@ -715,13 +680,13 @@ class BiliClient {
   }
 
   /// 点赞 / 取消点赞（取消是 like=2）。「已经赞过」「本来就没赞」按成功处理。
-  Future<void> like(int aid, {required bool liked}) => _action(
+  Future<void> like(int aid, {required bool liked}) => postAction(
         'https://api.bilibili.com/x/web-interface/archive/like',
         {'aid': '$aid', 'like': liked ? '1' : '2'},
         alsoOk: liked ? const {65006} : const {65004},
       );
 
-  Future<void> coin(int aid, int count) => _action(
+  Future<void> coin(int aid, int count) => postAction(
         'https://api.bilibili.com/x/web-interface/coin/add',
         {'aid': '$aid', 'multiply': '$count', 'select_like': '0'},
       );
@@ -736,7 +701,7 @@ class BiliClient {
       mid = _session.account.mid;
     }
     if (mid <= 0) throw const BiliException('请先登录 B 站账号', -101);
-    final body = await _getJson(
+    final body = await getJson(
       'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=$mid&rid=$aid&type=2',
       signed: false,
     );
@@ -760,7 +725,7 @@ class BiliClient {
       if (!fav) return;
       throw const BiliException('没有可用的收藏夹，请先在 B 站创建一个', -404);
     }
-    await _action('https://api.bilibili.com/x/v3/fav/resource/deal', {
+    await postAction('https://api.bilibili.com/x/v3/fav/resource/deal', {
       'rid': '$aid',
       'type': '2',
       if (fav) 'add_media_ids': ids.join(',') else 'del_media_ids': ids.join(','),
@@ -771,7 +736,7 @@ class BiliClient {
   Future<bool> isFollowing(int mid) async {
     if (mid == 0) return false;
     try {
-      final body = await _getJson('https://api.bilibili.com/x/relation?fid=$mid', signed: false);
+      final body = await getJson('https://api.bilibili.com/x/relation?fid=$mid', signed: false);
       final data = body['data'] as Map?;
       final attribute = (data?['attribute'] as num?)?.toInt() ?? 0;
       return attribute == 2 || attribute == 6;
@@ -780,14 +745,14 @@ class BiliClient {
     }
   }
 
-  Future<void> follow(int mid, {required bool follow}) => _action(
+  Future<void> follow(int mid, {required bool follow}) => postAction(
         'https://api.bilibili.com/x/relation/modify',
         {'fid': '$mid', 'act': follow ? '1' : '2', 're_src': '11'},
       );
 
   Future<List<String>> hotSearchWords() async {
     try {
-      final body = await _getJson('https://api.bilibili.com/x/web-interface/search/square?limit=10', signed: false);
+      final body = await getJson('https://api.bilibili.com/x/web-interface/search/square?limit=10', signed: false);
       final data = body['data'] as Map?;
       final trending = data?['trending'] as Map?;
       final list = trending?['list'];
@@ -803,7 +768,7 @@ class BiliClient {
     // 这个接口按上一页返回的 offset 翻页，只传 page 的话每页都是同一批内容
     if (page <= 1) _followingOffset = '';
     final offset = _followingOffset.isEmpty ? '' : '&offset=${Uri.encodeQueryComponent(_followingOffset)}';
-    final body = await _getJson(
+    final body = await getJson(
       'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video&page=$page$offset',
       signed: false,
     );
@@ -827,6 +792,7 @@ class BiliClient {
         cover: normalizeUrl((archive['cover'] as String?) ?? ''),
         upName: ((modules?['module_author'] as Map?)?['name'] as String?) ?? '',
         upFace: normalizeUrl((((modules?['module_author'] as Map?)?['face'] as String?) ?? '')),
+        upMid: ((modules?['module_author'] as Map?)?['mid'] as num?)?.toInt() ?? 0,
         durationSec: parseDuration(((archive['duration_text'] as String?) ?? '')),
         views: 0,
         danmakuCount: 0,
@@ -848,7 +814,9 @@ class BiliClient {
 
   /// 写操作：失败时抛出带服务端 code/message 的 [BiliException]，由界面如实展示，
   /// 而不是把限流、参数错误、网络错误一律说成「请先登录」。
-  Future<void> _action(String url, Map<String, String> data, {Set<int> alsoOk = const {}}) async {
+  ///
+  /// 返回响应里的 `data`（没有就是空表）。
+  Future<Map<String, dynamic>> postAction(String url, Map<String, String> data, {Set<int> alsoOk = const {}}) async {
     final csrf = _requireCsrf();
     await _ensureDeviceCookie();
     final response = await _send(
@@ -866,7 +834,10 @@ class BiliClient {
     }
     if (decoded is! Map) throw const BiliException('B 站返回了无法识别的内容');
     final code = (decoded['code'] as num?)?.toInt() ?? -1;
-    if (code == 0 || alsoOk.contains(code)) return;
+    if (code == 0 || alsoOk.contains(code)) {
+      final result = decoded['data'];
+      return result is Map ? Map<String, dynamic>.from(result) : const {};
+    }
     final message = (decoded['message'] as String?) ?? '';
     throw BiliException(message.isEmpty ? '操作失败（$code）' : message, code);
   }
@@ -875,7 +846,7 @@ class BiliClient {
   Future<void> _ensureDeviceCookie() async {
     if (_session.cookieValue('buvid3').isNotEmpty || _session.deviceCookie.isNotEmpty) return;
     try {
-      final body = await _getJson('https://api.bilibili.com/x/frontend/finger/spi', signed: false);
+      final body = await getJson('https://api.bilibili.com/x/frontend/finger/spi', signed: false);
       final data = body['data'];
       if (data is! Map) return;
       final b3 = (data['b_3'] as String?) ?? '';
@@ -901,6 +872,8 @@ class BiliClient {
       title: cleanTitle((raw['title'] as String?) ?? ''),
       cover: normalizeUrl((raw['pic'] as String?) ?? ''),
       upName: (raw['author'] as String?) ?? (raw['owner']?['name'] as String?) ?? '',
+      upFace: normalizeUrl((raw['upic'] as String?) ?? (raw['owner']?['face'] as String?) ?? ''),
+      upMid: (raw['mid'] as num?)?.toInt() ?? (raw['owner']?['mid'] as num?)?.toInt() ?? 0,
       durationSec: duration is num ? duration.toInt() : parseDuration(duration?.toString() ?? ''),
       // 搜索结果用 play / video_review，热门与相关推荐用 stat.view / stat.danmaku
       views: (raw['play'] as num?)?.toInt() ?? (raw['stat']?['view'] as num?)?.toInt() ?? 0,
@@ -909,7 +882,8 @@ class BiliClient {
     );
   }
 
-  Future<Map<String, dynamic>> _getJson(String url, {required bool signed}) async {
+  /// GET 一个 JSON 接口。业务码非 0 时抛 [BiliException]；-101（未登录）原样返回，由调用方决定怎么说。
+  Future<Map<String, dynamic>> getJson(String url, {bool signed = false}) async {
     final uri = Uri.parse(url);
     final finalUri = signed ? await _signed(uri) : uri;
     final response = await _send(finalUri, signed: false);
@@ -957,7 +931,7 @@ class BiliClient {
       if (bytes.length > 8 * 1024 * 1024) throw const BiliException('响应过大');
     }
     if (response.statusCode != 200 && !binary) {
-      throw BiliException('HTTP ${response.statusCode}');
+      throw BiliException('HTTP ${response.statusCode}', response.statusCode == 412 ? -412 : -1);
     }
     return _BiliResponse(
       body: binary ? '' : utf8.decode(bytes, allowMalformed: true),
@@ -984,7 +958,7 @@ class BiliClient {
       return _mixinKey;
     }
     try {
-      final body = await _getJson('https://api.bilibili.com/x/web-interface/nav', signed: false);
+      final body = await getJson('https://api.bilibili.com/x/web-interface/nav', signed: false);
       final wbi = body['data']?['wbi_img'];
       if (wbi is! Map) return _mixinKey;
       final img = keyFromUrl((wbi['img_url'] as String?) ?? '');
@@ -1097,7 +1071,7 @@ Map<int, String> acceptLabelMap(Map data) {
   if (qualities is! List || labels is! List) return const {};
   return {
     for (var i = 0; i < qualities.length && i < labels.length; i++)
-      if (_asInt(qualities[i]) > 0 && '${labels[i]}'.isNotEmpty) _asInt(qualities[i]): '${labels[i]}',
+      if (asInt(qualities[i]) > 0 && '${labels[i]}'.isNotEmpty) asInt(qualities[i]): '${labels[i]}',
   };
 }
 
@@ -1116,7 +1090,9 @@ BiliPlaySource? parseDashPlaySource(Map data, {required int qn}) {
   final qualities = [for (final video in videos) video.id];
   final target = pickTargetQuality(qualities, qn)!;
   final video = videos.firstWhere((item) => item.id == target);
-  final audio = pickDashAudio(_dashStreams(dash['audio']));
+  final audios = _dashStreams(dash['audio']);
+  final audio = pickDashAudio(audios);
+  final flac = dash['flac'] is Map ? BiliDashStream.fromJson((dash['flac'] as Map)['audio']) : null;
   final labels = acceptLabelMap(data);
   return BiliPlaySource(
     url: video.url,
@@ -1130,6 +1106,7 @@ BiliPlaySource? parseDashPlaySource(Map data, {required int qn}) {
     dash: true,
     codecId: video.codecId,
     audioId: audio?.id ?? 0,
+    audioStreams: [?flac, ...audios],
   );
 }
 
@@ -1145,12 +1122,12 @@ BiliPlaySource parseDurlPlaySource(Map data, {required int qn}) {
           if (item is String) normalizeUrl(item),
   ]);
   if (urls.isEmpty) throw const BiliException('该视频暂无可用直链');
-  final quality = data['quality'] is num ? _asInt(data['quality']) : qn;
+  final quality = data['quality'] is num ? asInt(data['quality']) : qn;
   final labels = acceptLabelMap(data);
   final accepts = [
     if (data['accept_quality'] is List)
       for (final item in data['accept_quality'] as List)
-        if (_asInt(item) > 0 && !biliExcludedQualities.contains(_asInt(item))) _asInt(item),
+        if (asInt(item) > 0 && !biliExcludedQualities.contains(asInt(item))) asInt(item),
   ];
   return BiliPlaySource(
     url: urls.first,
@@ -1159,6 +1136,45 @@ BiliPlaySource parseDurlPlaySource(Map data, {required int qn}) {
     label: qualityLabel(quality),
     acceptQuality: accepts,
     acceptLabels: [for (final item in accepts) labels[item] ?? qualityLabel(item)],
+  );
+}
+
+/// 解析 `x/web-interface/wbi/view` 的 data。
+BiliDetail parseDetail(Map data, String bvid) {
+  final owner = data['owner'] as Map?;
+  final stat = data['stat'] as Map?;
+  final video = BiliVideo(
+    bvid: (data['bvid'] as String?) ?? bvid,
+    aid: (data['aid'] as num?)?.toInt() ?? 0,
+    title: cleanTitle((data['title'] as String?) ?? ''),
+    cover: normalizeUrl((data['pic'] as String?) ?? ''),
+    upName: (owner?['name'] as String?) ?? '',
+    upFace: normalizeUrl((owner?['face'] as String?) ?? ''),
+    upMid: (owner?['mid'] as num?)?.toInt() ?? 0,
+    durationSec: (data['duration'] as num?)?.toInt() ?? 0,
+    views: (stat?['view'] as num?)?.toInt() ?? 0,
+    danmakuCount: (stat?['danmaku'] as num?)?.toInt() ?? 0,
+    pubdate: (data['pubdate'] as num?)?.toInt() ?? 0,
+  );
+  return BiliDetail(
+    video: video,
+    cid: (data['cid'] as num?)?.toInt() ?? 0,
+    desc: (data['desc'] as String?) ?? '',
+    tname: (data['tname'] as String?) ?? '',
+    ownerMid: (owner?['mid'] as num?)?.toInt() ?? 0,
+    ownerFace: normalizeUrl((owner?['face'] as String?) ?? ''),
+    views: (stat?['view'] as num?)?.toInt() ?? 0,
+    danmakuCount: (stat?['danmaku'] as num?)?.toInt() ?? 0,
+    replyCount: (stat?['reply'] as num?)?.toInt() ?? 0,
+    likeCount: (stat?['like'] as num?)?.toInt() ?? 0,
+    coinCount: (stat?['coin'] as num?)?.toInt() ?? 0,
+    favCount: (stat?['favorite'] as num?)?.toInt() ?? 0,
+    shareCount: (stat?['share'] as num?)?.toInt() ?? 0,
+    reprint: (data['copyright'] as num?)?.toInt() == 2,
+    noReprint: ((data['rights'] as Map?)?['no_reprint'] as num?)?.toInt() == 1,
+    pages: parseParts(data['pages']),
+    season: parseSeason(data['ugc_season']),
+    interactive: ((data['rights'] as Map?)?['is_stein_gate'] as num?)?.toInt() == 1,
   );
 }
 
@@ -1171,11 +1187,14 @@ List<String> distinctUrls(Iterable<String> urls) {
   ];
 }
 
-int _asInt(Object? value) => switch (value) {
+/// 接口里的数字有时是字符串，缺失时当 0。
+int asInt(Object? value) => switch (value) {
   num() => value.toInt(),
   String() => int.tryParse(value.trim()) ?? 0,
   _ => 0,
 };
+
+String asText(Object? value) => value is String ? value : '';
 
 String keyFromUrl(String url) {
   final file = url.split('/').last;
@@ -1186,6 +1205,8 @@ String keyFromUrl(String url) {
 String normalizeUrl(String raw) {
   if (raw.isEmpty) return raw;
   if (raw.startsWith('//')) return 'https:$raw';
+  // 图片和封面有时给的是 http 地址，同一个地址换成 https 一样能取
+  if (raw.startsWith('http://') && raw.contains('.hdslb.com/')) return raw.replaceFirst('http://', 'https://');
   return raw;
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.OndemandVideo
@@ -58,7 +59,14 @@ import top.nekoh2o.player.ui.screens.HomeScreen
 import top.nekoh2o.player.ui.screens.LibraryTab
 import top.nekoh2o.player.ui.screens.MineScreen
 import top.nekoh2o.player.ui.screens.MusicScreen
+import top.nekoh2o.player.ui.screens.AddToPlaylistDialog
+import top.nekoh2o.player.ui.screens.video.LocalVideoMusic
+import top.nekoh2o.player.ui.screens.video.VideoMusicActions
+import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.ui.screens.video.VideoScreen
+import top.nekoh2o.player.ui.screens.video.VideoSession
+import top.nekoh2o.player.ui.screens.video.biliImage
+import top.nekoh2o.player.ui.screens.video.biliThumbnail
 import top.nekoh2o.player.ui.social.SocialScreen
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.Immersive
@@ -152,8 +160,19 @@ fun MainScaffold(
             )
         }
 
+        var addingSong by remember { mutableStateOf<Song?>(null) }
+        val videoMusic = remember(vm) {
+            object : VideoMusicActions {
+                override fun listen(songs: List<Song>, index: Int, positionMs: Long) = vm.playAll(songs, index, positionMs)
+                override fun enqueue(songs: List<Song>) = vm.addAllToQueue(songs)
+                override fun addToPlaylist(song: Song) { addingSong = song }
+                override fun toggleFavorite(song: Song) = vm.toggleFav(song)
+                override fun isFavorite(song: Song) = vm.isFav(song)
+            }
+        }
         CompositionLocalProvider(
-            LocalSongShareHandler provides { song -> vm.socialVm.openShareComposer(song) }
+            LocalSongShareHandler provides { song -> vm.socialVm.openShareComposer(song) },
+            LocalVideoMusic provides videoMusic
         ) {
         MainLayout(
             tab = tab,
@@ -165,7 +184,13 @@ fun MainScaffold(
             socialUnread = socialState.unread,
             onSelect = ::select,
             miniPlayer = {
-                state.current?.let { song ->
+                // 谁最后开始播就显示谁：有视频在后台时盖过歌曲，关掉视频再变回来
+                val video = VideoNow.mini
+                if (video != null) VideoMiniPlayer(
+                    session = video,
+                    onOpen = { VideoNow.openRequest = video.bvid; select(Tab.VIDEO) },
+                    onClose = VideoNow::close
+                ) else state.current?.let { song ->
                     MiniPlayer(
                         song = song,
                         isPlaying = state.isPlaying,
@@ -184,7 +209,7 @@ fun MainScaffold(
                     onBrowse = { select(Tab.MUSIC) },
                     onOpenLibrary = { libraryTab = it; select(Tab.MINE) }
                 )
-                Tab.MUSIC -> MusicScreen(vm)
+                Tab.MUSIC -> MusicScreen(vm, onOpenBiliVideo = { VideoNow.openRequest = it; select(Tab.VIDEO) })
                 Tab.VIDEO -> VideoScreen(onLogin = onStartSsoLogin)
                 Tab.SOCIAL -> SocialScreen(vm, onStartSsoLogin)
                 Tab.MINE -> MineScreen(
@@ -195,6 +220,7 @@ fun MainScaffold(
                 )
             }
         }
+        addingSong?.let { song -> AddToPlaylistDialog(vm, song) { addingSong = null } }
         }
     }
 }
@@ -399,10 +425,83 @@ fun MiniPlayer(
     }
 }
 
+/** 离开视频页后接着放的视频：点开回到视频页，右边的叉停止播放。 */
+@Composable
+private fun VideoMiniPlayer(session: VideoSession, onOpen: () -> Unit, onClose: () -> Unit) {
+    val item = session.detail?.item ?: return
+    VideoMiniPlayer(
+        title = item.title, upName = item.upName, cover = item.cover,
+        isPlaying = !session.core.paused,
+        progress = {
+            val total = session.core.durationMs
+            if (total > 0) session.core.positionMs.toFloat() / total else 0f
+        },
+        onOpen = onOpen, onToggle = session.core::togglePlay, onClose = onClose
+    )
+}
+
+@Composable
+fun VideoMiniPlayer(
+    title: String,
+    upName: String,
+    cover: String,
+    isPlaying: Boolean,
+    progress: () -> Float,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.padding(horizontal = NekoSpace.sm, vertical = NekoSpace.xs),
+        shape = RoundedCornerShape(NekoRadius.card),
+        color = colors.surfaceContainerHigh
+    ) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().padding(start = NekoSpace.sm, end = NekoSpace.xs, top = NekoSpace.sm, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.weight(1f).clickableRow(rowLabel = "$title，$upName", actionLabel = tr("回到视频"), onClick = onOpen),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    biliImage(
+                        biliThumbnail(cover, 320),
+                        Modifier.height(44.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(NekoRadius.cover))
+                    )
+                    Spacer(Modifier.width(NekoSpace.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text(upName, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) tr("暂停") else tr("播放"),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.Close, contentDescription = tr("关闭视频"))
+                }
+            }
+            MiniProgressLine(progress)
+        }
+    }
+}
+
 @Composable
 private fun MiniProgressBar(progressFlow: StateFlow<PlaybackProgress>) {
     val p by progressFlow.collectAsState()
-    val fraction = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
+    MiniProgressLine { if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f }
+}
+
+@Composable
+private fun MiniProgressLine(progress: () -> Float) {
+    val fraction = progress().coerceIn(0f, 1f)
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.padding(horizontal = NekoSpace.md).padding(bottom = 6.dp)

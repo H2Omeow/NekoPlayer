@@ -34,6 +34,8 @@ data class ReleaseInfo(
     /** APK 的 GitHub 原地址；下载时再按所选来源套镜像。 */
     val apkUrl: String,
     val apkSize: Long,
+    /** APK 的 SHA-256（小写十六进制）；接口没给时为空。 */
+    val apkSha256: String = "",
     /** 这次检查成功用的来源，默认下载也走它。 */
     val source: UpdateSource = UpdateChecker.DIRECT
 ) {
@@ -57,7 +59,8 @@ class UpdateChecker(
     private data class Asset(
         val name: String = "",
         @SerialName("browser_download_url") val url: String = "",
-        val size: Long = 0
+        val size: Long = 0,
+        val digest: String? = null
     )
 
     @Serializable
@@ -180,10 +183,13 @@ class UpdateChecker(
                 pageUrl = r.htmlUrl.ifEmpty { RELEASES_URL },
                 publishedAt = r.publishedAt.orEmpty(),
                 apkUrl = apk?.url.orEmpty(),
-                apkSize = apk?.size ?: 0
+                apkSize = apk?.size ?: 0,
+                apkSha256 = apk?.digest.orEmpty().removePrefix("sha256:").lowercase()
+                    .takeIf { it.matches(SHA256) }.orEmpty()
             )
         }
 
+        private val SHA256 = Regex("[0-9a-f]{64}")
         private val PRE_SUFFIX = Regex("^(pre|alpha|beta|rc|dev|preview)")
 
         /**

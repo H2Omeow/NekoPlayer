@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
 import 'package:nekoplayer_desktop/ui/video/danmaku_overlay.dart';
 import 'package:nekoplayer_desktop/ui/video/video_fullscreen.dart';
+import 'package:nekoplayer_desktop/ui/video/video_hub.dart';
 import 'package:nekoplayer_desktop/ui/video/video_player_controls.dart';
 import 'package:nekoplayer_desktop/ui/video/video_player_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_watch_layout.dart';
@@ -21,6 +23,7 @@ import 'video_fakes.dart';
 
 late FakeVideoPlayer player;
 late VideoSettingsStore store;
+late VideoHub hub;
 
 Future<void> openPage(WidgetTester tester, Size size, {FakeBiliClient? client, double textScale = 1}) async {
   tester.view.physicalSize = size;
@@ -29,6 +32,8 @@ Future<void> openPage(WidgetTester tester, Size size, {FakeBiliClient? client, d
   addTearDown(tester.view.resetDevicePixelRatio);
   player = FakeVideoPlayer();
   store = await VideoSettingsStore.open();
+  hub = await fakeHub(player: player, client: client, store: store);
+  unawaited(hub.session!.open(sampleVideo));
   await tester.pumpWidget(
     MaterialApp(
       theme: nekoTheme(),
@@ -36,11 +41,9 @@ Future<void> openPage(WidgetTester tester, Size size, {FakeBiliClient? client, d
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: VideoPlayerPage(
-        video: sampleVideo,
-        client: client ?? FakeBiliClient(),
-        store: store,
-        createSurface: fakeSurface(player),
+      home: HubHost(
+        hub: hub,
+        child: VideoPlayerPage(hub: hub),
       ),
     ),
   );
@@ -127,11 +130,13 @@ void main() {
 
     testWidgets('操作按钮排成一行，不是竖着堆叠', (tester) async {
       await openPage(tester, const Size(1010, 704));
+      // 评论区里也有点赞图标，只看操作栏里的
+      Finder inBar(Finder target) => find.descendant(of: find.byType(VideoActionBar), matching: target);
       final buttons = [
-        find.byIcon(Icons.thumb_up),
-        find.byType(CoinIcon),
-        find.byIcon(Icons.star_border),
-        find.byIcon(Icons.share_outlined),
+        inBar(find.byIcon(Icons.thumb_up)),
+        inBar(find.byType(CoinIcon)),
+        inBar(find.byIcon(Icons.star_border)),
+        inBar(find.byIcon(Icons.share_outlined)),
       ];
       final centers = [for (final button in buttons) tester.getCenter(button)];
       for (var index = 1; index < centers.length; index++) {
@@ -298,7 +303,7 @@ void main() {
 
     testWidgets('正在输入弹幕时按键不当快捷键，点回画面后恢复', (tester) async {
       await openPage(tester, const Size(1344, 804));
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.descendant(of: find.byType(DanmakuInput), matching: find.byType(TextField)));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);

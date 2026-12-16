@@ -319,39 +319,6 @@ void main() {
     expect(line.words.map((word) => word.duration.inMilliseconds), [400, 600]);
   });
 
-  test(
-    'Bilibili lyric matching tries another source after a failure',
-    () async {
-      final platforms = <String>[];
-      final plugin = BuiltinMusicPlugin(
-        transport: (request) async {
-          final platform = request.uri.queryParameters['platform']!;
-          platforms.add(platform);
-          if (platform == 'kw') throw const SocketException('offline');
-          if (request.uri.path.endsWith('/search')) {
-            return {
-              'code': 200,
-              'data': [
-                {'id': 'matched', 'title': song.title},
-              ],
-            };
-          }
-          return {'code': 200, 'lyric': '[00:01]匹配歌词'};
-        },
-      );
-      final result = await plugin.lyrics(
-        OnlineSong(
-          provider: MusicProvider.gatewayBilibili,
-          id: 'BV123',
-          title: song.title,
-          artist: song.artist,
-        ),
-      );
-      expect(result['lyric'], '[00:01]匹配歌词');
-      expect(platforms, ['kw', 'wy', 'wy']);
-    },
-  );
-
   for (final failure in ['empty', 'unavailable', 'HTTP']) {
     test('$failure word lyrics fall back to line lyrics', () async {
       final requests = <CatalogRequest>[];

@@ -40,6 +40,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import top.nekoh2o.player.update.UpdateInstaller
+import top.nekoh2o.player.update.InstallState
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,7 +147,7 @@ fun AboutSettings() {
         )
         SettingsSwitchTile(
             title = tr("自动检查更新"),
-            subtitle = tr("启动时检查，一天最多一次；有新版本时提醒"),
+            subtitle = tr("每次打开软件时检查，有新版本时提醒"),
             icon = Icons.Outlined.Autorenew,
             checked = autoCheck ?: true,
             onCheckedChange = { UpdateManager.setAutoCheck(context, it) }
@@ -208,14 +214,20 @@ fun AboutSettings() {
     }
 }
 
-/** 主界面挂一个：启动几秒后按设置自动检查，有新版本时弹窗。 */
+/** 主界面挂一个：每次打开软件检查一次更新，有新版本时弹窗。 */
 @Composable
 fun UpdatePrompt() {
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        // 让首屏先加载完，再去访问网络
-        delay(5_000)
-        UpdateManager.autoCheck(context)
+    val scope = rememberCoroutineScope()
+    var newlyOpened by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        val fresh = newlyOpened
+        newlyOpened = false
+        scope.launch {
+            // 让首屏先加载完，再去访问网络
+            if (fresh) delay(3_000)
+            UpdateManager.autoCheck(context, fresh)
+        }
     }
     val release by UpdateManager.prompt.collectAsState()
     val sourceSetting by UpdateManager.sourceSetting(context).collectAsState()
@@ -230,6 +242,7 @@ fun UpdatePrompt() {
     }
 }
 
+/** 新版本弹窗：看更新说明，在软件里直接下载并安装。 */
 @Composable
 fun UpdateDialog(
     release: ReleaseInfo,
@@ -239,7 +252,61 @@ fun UpdateDialog(
     onIgnore: () -> Unit
 ) {
     val context = LocalContext.current
-    var sourceMenu by remember { mutableStateOf(false) }
+    val state by UpdateInstaller.state.collectAsState()
+    var source by remember { mutableStateOf(release.source) }
+    // 打开弹窗时就已经下载好的，等用户点；在弹窗里等到下载完的，直接弹系统安装界面
+    var waiting by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        UpdateInstaller.dialogVisible = true
+        onDispose { UpdateInstaller.dialogVisible = false }
+    }
+    fun install(file: java.io.File) {
+        if (!UpdateInstaller.install(context, file)) {
+            Toast.makeText(context, tr("打不开系统安装器"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(state) {
+        when (val s = state) {
+            is InstallState.Downloading, is InstallState.Verifying -> waiting = true
+            is InstallState.Ready -> if (waiting) {
+                waiting = false
+                install(s.file)
+            }
+            else -> waiting = false
+        }
+    }
+    UpdateDialogContent(
+        release = release,
+        currentVersion = currentVersion,
+        state = state,
+        sources = sources,
+        source = source,
+        onSource = { source = it },
+        onDownload = { UpdateInstaller.start(context, release, source, sources) },
+        onInstall = ::install,
+        onCancel = UpdateInstaller::cancel,
+        onOpenPage = { openLink(context, release.pageUrl) },
+        onDismiss = onDismiss,
+        onIgnore = onIgnore
+    )
+}
+
+@Composable
+internal fun UpdateDialogContent(
+    release: ReleaseInfo,
+    currentVersion: String,
+    state: InstallState,
+    sources: List<UpdateSource>,
+    source: UpdateSource,
+    onSource: (UpdateSource) -> Unit,
+    onDownload: () -> Unit,
+    onInstall: (java.io.File) -> Unit,
+    onCancel: () -> Unit,
+    onOpenPage: () -> Unit,
+    onDismiss: () -> Unit,
+    onIgnore: () -> Unit
+) {
+    val busy = state is InstallState.Downloading || state is InstallState.Verifying
     NekoAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("发现新版本 {version}", "version" to release.version)) },
@@ -249,7 +316,6 @@ fun UpdateDialog(
                     if (currentVersion.isNotEmpty()) add(tr("当前 {version}", "version" to currentVersion))
                     if (release.publishedAt.length >= 10) add(tr("发布于 {date}", "date" to release.publishedAt.take(10)))
                     if (release.apkSize > 0) add(tr("安装包 {size}", "size" to formatSize(release.apkSize)))
-                    if (!release.source.isDirect) add(tr("经 {mirror}", "mirror" to release.source.label))
                 }
                 if (meta.isNotEmpty()) {
                     Text(
@@ -264,45 +330,101 @@ fun UpdateDialog(
                         notes,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .heightIn(max = 300.dp)
                             .verticalScroll(rememberScrollState())
                     )
                 }
-                // 默认从检查成功的来源下载；下不动时可以换一个
-                Box {
-                    TextButton(
-                        onClick = { sourceMenu = true },
-                        contentPadding = PaddingValues(horizontal = 0.dp)
-                    ) { Text(tr("换个下载源")) }
-                    DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
-                        sources.forEach { source ->
-                            DropdownMenuItem(
-                                text = { Text(if (source.isDirect) tr("GitHub 直连") else source.label) },
-                                onClick = {
-                                    sourceMenu = false
-                                    openLink(context, release.downloadUrl(source))
-                                    onDismiss()
-                                }
-                            )
+                when (state) {
+                    is InstallState.Downloading -> DownloadProgress(state)
+                    is InstallState.Verifying -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(tr("正在校验…"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    is InstallState.Ready -> Text(
+                        tr("安装包已下载好，点「安装」后按系统提示操作。"),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    is InstallState.Failed -> {
+                        Text(
+                            state.reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        TextButton(onClick = onOpenPage, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                            Text(tr("打开发布页"))
                         }
                     }
+                    InstallState.Idle -> Unit
                 }
+                if (!busy && state !is InstallState.Ready) SourcePicker(sources, source, onSource)
             }
         },
         confirmButton = {
-            Button(onClick = {
-                openLink(context, release.downloadUrl())
-                onDismiss()
-            }) { Text(tr("下载更新")) }
+            when (state) {
+                is InstallState.Ready -> Button(onClick = { onInstall(state.file) }) { Text(tr("安装")) }
+                is InstallState.Failed -> Button(onClick = onDownload) { Text(tr("重新下载")) }
+                InstallState.Idle -> Button(onClick = onDownload) { Text(tr("立即更新")) }
+                else -> Button(onClick = onDismiss) { Text(tr("后台下载")) }
+            }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onIgnore) { Text(tr("忽略此版本")) }
-                TextButton(onClick = onDismiss) { Text(tr("稍后")) }
+                if (busy) {
+                    TextButton(onClick = onCancel) { Text(tr("取消")) }
+                } else {
+                    TextButton(onClick = onIgnore) { Text(tr("忽略此版本")) }
+                    TextButton(onClick = onDismiss) { Text(tr("稍后")) }
+                }
             }
         }
     )
 }
+
+@Composable
+private fun DownloadProgress(state: InstallState.Downloading) {
+    Column(verticalArrangement = Arrangement.spacedBy(NekoSpace.xs)) {
+        if (state.total > 0) {
+            val fraction = (state.received.toFloat() / state.total).coerceIn(0f, 1f)
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Text(
+            buildString {
+                append(tr("正在下载…")).append(' ').append(formatSize(state.received))
+                if (state.total > 0) append(" / ").append(formatSize(state.total))
+                append(" · ").append(sourceName(state.source))
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 默认用检查成功的来源；下不动会自动换，也可以自己先选一个。 */
+@Composable
+private fun SourcePicker(sources: List<UpdateSource>, source: UpdateSource, onSource: (UpdateSource) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            Text(tr("下载源：{source}", "source" to sourceName(source)))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            sources.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(sourceName(item)) },
+                    onClick = {
+                        open = false
+                        onSource(item)
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun sourceName(source: UpdateSource): String = if (source.isDirect) tr("GitHub 直连") else source.label
 
 @Composable
 private fun sourceLabel(setting: UpdateManager.SourceSetting): String = when (setting.choice) {

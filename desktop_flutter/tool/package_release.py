@@ -223,6 +223,13 @@ Root: HKCU; Subkey: "Software\Classes\nekoplayer\DefaultIcon"; ValueType: string
 Root: HKCU; Subkey: "Software\Classes\nekoplayer\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{{app}}\NekoPlayer.exe"" ""%1"""; Flags: uninsdeletekey
 [Run]
 Filename: "{{app}}\NekoPlayer.exe"; Description: "Launch NekoPlayer"; Flags: nowait postinstall skipifsilent
+; In-app updates run Setup with /SILENT /relaunch=1 and expect the new version to open.
+Filename: "{{app}}\NekoPlayer.exe"; Flags: nowait; Check: RelaunchAfterUpdate
+[Code]
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{{param:relaunch|0}}') = '1');
+end;
 '''
 
 

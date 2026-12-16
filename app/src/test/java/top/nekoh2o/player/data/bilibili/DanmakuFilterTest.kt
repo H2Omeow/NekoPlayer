@@ -83,6 +83,13 @@ class DanmakuFilterTest {
     }
 
     @Test
+    fun `merging only drops repeats that are close together`() {
+        val items = listOf(item("哈哈", progress = 1_000), item("哈哈", progress = 9_000), item("哈哈", progress = 60_000))
+        val merged = DanmakuFilter.apply(items, defaults.copy(mergeDuplicate = true))
+        assertEquals("一分钟后的同一句是新的反应", listOf(1_000L, 60_000L), merged.map { it.progressMs })
+    }
+
+    @Test
     fun `density cap keeps the heaviest entries`() {
         val items = (1..10).map { item("d$it", weight = it) }
         val capped = DanmakuFilter.capByDensity(items, 3)

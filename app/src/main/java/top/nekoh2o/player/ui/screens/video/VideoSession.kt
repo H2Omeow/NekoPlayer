@@ -1,0 +1,383 @@
+package top.nekoh2o.player.ui.screens.video
+
+import android.content.Context
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.DanmakuItem
+import top.nekoh2o.player.data.bilibili.PlaySource
+import top.nekoh2o.player.data.bilibili.UpCard
+import top.nekoh2o.player.data.bilibili.VideoDetail
+import top.nekoh2o.player.data.bilibili.VideoItem
+import top.nekoh2o.player.data.repo.VideoRepository
+import top.nekoh2o.player.data.store.VideoHistoryStore
+import top.nekoh2o.player.data.store.VideoSettings
+import top.nekoh2o.player.data.store.VideoSettingsStore
+import top.nekoh2o.player.data.store.WatchEntry
+import top.nekoh2o.player.i18n.NekoI18n.tr
+
+/** 和 runCatching 一样，但不吞掉协程取消：切到别的视频后，旧请求的结果不能再写进页面。 */
+internal suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+/** 默认清晰度逐级降档：播放失败一次降一档（直链失效、本机解不了 4K 等）。 */
+internal fun qualityFor(base: Int, step: Int): Int {
+    val order = intArrayOf(120, 112, 80, 64, 32, 16)
+    val start = order.indexOfFirst { it <= base }.let { if (it < 0) order.size - 1 else it }
+    return order[(start + step).coerceAtMost(order.size - 1)]
+}
+
+/** 打开视频时从哪里开始；都是 0 表示自动接着上次看。 */
+data class VideoStart(val positionMs: Long = 0, val cid: Long = 0) {
+    val auto: Boolean get() = positionMs == 0L && cid == 0L
+}
+
+/** 上次看到的位置值不值得跳过去：刚开头和快看完的都从头放。 */
+internal fun worthResuming(positionMs: Long, durationSec: Int): Boolean =
+    positionMs >= 5_000 && (durationSec <= 0 || positionMs <= durationSec * 1000L - 10_000)
+
+/**
+ * 一个正在看的视频：播放器、详情、弹幕和播放顺序。不跟页面走，
+ * 离开视频页后由底部小播放器继续控制；由 [VideoNow] 创建和关闭。
+ */
+@Stable
+class VideoSession internal constructor(
+    context: Context,
+    val bvid: String,
+    private val start: VideoStart,
+    private val repo: VideoRepository,
+    private val history: VideoHistoryStore,
+    private val settings: () -> VideoSettings,
+    /** 合集放到下一集：换成另一个视频。 */
+    private val advance: (String) -> Unit,
+    onPlaying: () -> Unit
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val core = VideoCore(context, scope, settings().player.defaultSpeed)
+
+    var detail by mutableStateOf<VideoDetail?>(null)
+    var loading by mutableStateOf(true)
+        private set
+    /** 详情没取到的原因。 */
+    var error by mutableStateOf<String?>(null)
+        private set
+    /** 详情有了，但播放地址没取到。 */
+    var playError by mutableStateOf<String?>(null)
+        private set
+    var source by mutableStateOf<PlaySource?>(null)
+        private set
+    var danmaku by mutableStateOf<List<DanmakuItem>>(emptyList())
+    var related by mutableStateOf<List<VideoItem>>(emptyList())
+        private set
+    var upCard by mutableStateOf<UpCard?>(null)
+        private set
+    var cid by mutableLongStateOf(0)
+        private set
+    /** 刚从上次看到的位置接着播，提示一下；0 表示不用提示。 */
+    var resumedFromMs by mutableLongStateOf(0)
+    /** 互动视频的剧情进度；普通视频为 null。 */
+    var stein by mutableStateOf<SteinPlay?>(null)
+        private set
+    val comments = CommentsState(repo, scope)
+
+    private var qualityStep by mutableIntStateOf(0)
+    private var pickedQuality: Int? = null
+    private var resumeAtMs = 0L
+    private var partJob: Job? = null
+    private var sourceJob: Job? = null
+    private var retries = 0
+
+    init {
+        core.onPlaying = onPlaying
+        core.onPaused = { saveProgress(); report() }
+        core.onEnded = ::onEnded
+        core.onFatalError = {
+            if (qualityStep < 3) {
+                qualityStep += 1
+                retries += 1
+                fetchSource(fresh = retries % 2 == 1)
+            }
+        }
+        load()
+        scope.launch {
+            var ticks = 0
+            while (true) {
+                delay(250)
+                stein?.onProgress(core.positionMs, core.durationMs)
+                if (!core.isPlaying) continue
+                ticks++
+                if (ticks % 12 == 0) saveProgress()
+                if (ticks % 60 == 0) report()
+            }
+        }
+    }
+
+    fun load() {
+        loading = true
+        error = null
+        scope.launch {
+            attempt { repo.detail(bvid) }
+                .onSuccess { d ->
+                    detail = d
+                    // 详情一到就先把页面显示出来，其余内容各自加载，谁也不等谁
+                    loading = false
+                    launch { attempt { repo.related(bvid) }.onSuccess { list -> related = list.distinctBy { it.bvid } } }
+                    launch { attempt { repo.upCard(d.owner.mid) }.onSuccess { upCard = it } }
+                    comments.open(d.item.aid)
+                    if (d.interactive) startStein(d) else startPlain(d)
+                }
+                .onFailure {
+                    error = it.message?.ifBlank { null } ?: tr("加载失败")
+                    loading = false
+                }
+        }
+    }
+
+    // ==================== 播放哪一段 ====================
+
+    val pages get() = detail?.pages.orEmpty()
+    val pageIndex: Int get() = pages.indexOfFirst { it.cid == cid }.coerceAtLeast(0)
+
+    private fun durationSecOf(d: VideoDetail, cid: Long): Int =
+        d.pages.firstOrNull { it.cid == cid }?.duration?.takeIf { it > 0 } ?: d.item.durationSec
+
+    private suspend fun startPlain(d: VideoDetail) {
+        val from = if (start.auto) lastWatched(d) else start
+        val target = from.cid.takeIf { wanted -> d.pages.any { it.cid == wanted } } ?: d.cid
+        // 记录属于别的分 P（被 UP 主换掉了）时，位置也不能用
+        val position = from.positionMs.takeIf {
+            (from.cid == 0L || from.cid == target) && worthResuming(it, durationSecOf(d, target))
+        } ?: 0L
+        resumedFromMs = position
+        playPart(target, position)
+    }
+
+    /** 登录后以账号的观看进度为准，取不到或没有时用本机的。 */
+    private suspend fun lastWatched(d: VideoDetail): VideoStart {
+        if (!settings().player.rememberProgress) return VideoStart()
+        if (BiliSession.isLogin()) {
+            val cloud = withTimeoutOrNull(1500) { attempt { repo.playerInfo(bvid, d.item.aid, d.cid) }.getOrNull() }
+            if (cloud != null && cloud.lastCid != 0L && cloud.lastPositionMs > 0) {
+                return VideoStart(cloud.lastPositionMs, cloud.lastCid)
+            }
+        }
+        val local = history.entry(bvid) ?: return VideoStart()
+        return VideoStart(local.positionMs, local.cid)
+    }
+
+    private suspend fun startStein(d: VideoDetail) {
+        val graph = attempt { repo.playerInfo(bvid, d.item.aid, d.cid).graphVersion }.getOrDefault(0)
+        if (graph == 0L) {
+            // 取不到剧情图就当普通视频放第一段，总比打不开强
+            playPart(d.cid, 0)
+            return
+        }
+        stein = SteinPlay(
+            scope = scope,
+            fetch = { edge -> repo.steinNode(bvid, graph, edge) },
+            play = ::playPart,
+            pause = core::pause
+        ).also { it.start(d.cid) }
+    }
+
+    /** 用户点了选集。 */
+    fun selectPage(index: Int) {
+        val page = pages.getOrNull(index) ?: return
+        if (page.cid == cid) return
+        saveProgress()
+        report()
+        resumedFromMs = 0
+        playPart(page.cid, 0)
+    }
+
+    private fun playPart(cid: Long, startMs: Long) {
+        val d = detail ?: return
+        partJob?.cancel()
+        this.cid = cid
+        source = null
+        danmaku = emptyList()
+        qualityStep = 0
+        retries = 0
+        resumeAtMs = startMs
+        core.clear()
+        fetchSource(fresh = true)
+        partJob = scope.launch {
+            attempt { repo.danmaku(cid, d.item.aid, durationSecOf(d, cid)) }.onSuccess { danmaku = it }
+        }
+    }
+
+    /** 取播放地址并从 [resumeAtMs]（或当前进度）接着放。[fresh] 时先清掉旧地址。 */
+    private fun fetchSource(fresh: Boolean, quality: Int? = null, onFailure: ((Throwable) -> Unit)? = null) {
+        val target = cid
+        sourceJob?.cancel()
+        if (source != null) resumeAtMs = core.currentPosition()
+        if (fresh) source = null
+        playError = null
+        sourceJob = scope.launch {
+            val wanted = quality ?: qualityFor(pickedQuality ?: settings().player.defaultQuality, qualityStep)
+            attempt { repo.play(bvid, target, wanted) }
+                .onSuccess {
+                    if (source != null) resumeAtMs = core.currentPosition()
+                    source = it
+                    core.load(it, resumeAtMs)
+                }
+                .onFailure {
+                    if (onFailure != null) onFailure(it)
+                    else playError = tr("无法获取播放地址：{reason}", "reason" to (it.message ?: ""))
+                }
+        }
+    }
+
+    fun retrySource() = fetchSource(fresh = true)
+
+    fun selectQuality(quality: Int, onFailure: (Throwable) -> Unit) {
+        fetchSource(fresh = false, quality = quality) { onFailure(it) }
+        pickedQuality = quality
+        qualityStep = 0
+    }
+
+    fun restartFromBeginning() {
+        resumedFromMs = 0
+        core.seekTo(0)
+    }
+
+    // ==================== 播完之后 ====================
+
+    /** 当前视频在合集里的位置，不在合集里时为 -1。 */
+    val episodeIndex: Int get() = detail?.season?.episodes?.indexOfFirst { it.bvid == bvid } ?: -1
+
+    private fun onEnded() {
+        saveProgress()
+        report()
+        stein?.let { it.onEnded(core.positionMs); return }
+        if (!settings().player.autoPlayNext) return
+        val nextPage = pages.getOrNull(pageIndex + 1)
+        if (nextPage != null) {
+            selectPage(pageIndex + 1)
+            return
+        }
+        // 只接着放合集的下一集，不自动跳到相关推荐
+        detail?.season?.episodes?.takeIf { episodeIndex >= 0 }?.getOrNull(episodeIndex + 1)?.let { advance(it.bvid) }
+    }
+
+    // ==================== 观看进度 ====================
+
+    private fun saveProgress() {
+        val d = detail ?: return
+        val position = core.positionMs
+        if (stein != null || !settings().player.rememberProgress || position <= 3000 || d.item.durationSec <= 0) return
+        history.upsert(
+            WatchEntry(
+                bvid = d.item.bvid,
+                aid = d.item.aid,
+                cid = cid,
+                title = d.item.title,
+                cover = d.item.cover,
+                upName = d.item.upName,
+                durationSec = durationSecOf(d, cid),
+                positionMs = position
+            )
+        )
+    }
+
+    private fun report() {
+        val d = detail ?: return
+        val seconds = core.positionMs / 1000
+        val part = cid
+        if (stein != null || part == 0L || seconds <= 0 || !settings().player.syncHistory || !BiliSession.isLogin()) return
+        // 页面关掉后这最后一次也要发出去，所以不用会话自己的作用域；失败不打扰用户
+        VideoNow.background.launch { runCatching { repo.reportProgress(d.item.aid, part, seconds) } }
+    }
+
+    internal fun close() {
+        if (core.positionMs > 0 && !core.ended) {
+            saveProgress()
+            if (!core.paused) report()
+        }
+        scope.cancel()
+        core.release()
+    }
+}
+
+/** 正在看的视频，全软件只有一个。 */
+object VideoNow {
+    internal val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    var session by mutableStateOf<VideoSession?>(null)
+        private set
+    /** 视频页正显示着；此时底部不用再放小播放器。 */
+    var pageVisible by mutableStateOf(false)
+        private set
+    /** 视频页之外要求打开的视频（点底部小播放器、MV 搜索结果）；视频页打开后清掉。 */
+    var openRequest by mutableStateOf<String?>(null)
+
+    /** 视频开始出声时调用，用来暂停音乐。 */
+    var onVideoPlaying: () -> Unit = {}
+
+    private var context: Context? = null
+    private var repo: VideoRepository? = null
+
+    /** 底部要不要显示视频的小播放器。 */
+    val mini: VideoSession? get() = session?.takeIf { !pageVisible && it.detail != null }
+
+    /** 打开视频；已经在放同一个时接着用，不重新加载。 */
+    fun open(context: Context, bvid: String, start: VideoStart, repo: VideoRepository): VideoSession {
+        session?.let { if (it.bvid == bvid && it.error == null) return it }
+        this.context = context.applicationContext
+        this.repo = repo
+        return replace(bvid, start)!!
+    }
+
+    private fun replace(bvid: String, start: VideoStart): VideoSession? {
+        val app = context ?: return null
+        val source = repo ?: return null
+        session?.close()
+        val store = VideoSettingsStore(app)
+        return VideoSession(
+            context = app, bvid = bvid, start = start, repo = source,
+            history = VideoHistoryStore(app),
+            settings = store::load,
+            // 在播放器的回调里直接释放它自己会出问题，挪到下一轮
+            advance = { next -> CoroutineScope(Dispatchers.Main).launch { replace(next, VideoStart()) } },
+            onPlaying = { onVideoPlaying() }
+        ).also { session = it }
+    }
+
+    fun enterPage() { pageVisible = true }
+
+    /** 离开视频页：还能播的留给底部小播放器，没打开成功或已经播完的直接关掉。 */
+    fun leavePage() {
+        pageVisible = false
+        val current = session ?: return
+        if (current.detail == null || current.core.ended || current.source == null && current.playError != null) close()
+    }
+
+    /** 音乐开始播放：视频让位。 */
+    fun onMusicPlaying() {
+        val current = session ?: return
+        if (pageVisible) current.core.pause() else close()
+    }
+
+    fun close() {
+        session?.close()
+        session = null
+    }
+}

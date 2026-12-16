@@ -38,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.currentComposer
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -124,9 +125,31 @@ import top.nekoh2o.player.ui.screens.video.CollapsingPlayerLayout
 import top.nekoh2o.player.ui.screens.video.ContinueBar
 import top.nekoh2o.player.ui.screens.video.ContinueBarHeight
 import top.nekoh2o.player.ui.screens.video.DanmakuOverlay
+import top.nekoh2o.player.ui.screens.video.CommentActions
+import top.nekoh2o.player.ui.screens.video.CommentsState
+import top.nekoh2o.player.ui.screens.video.HomeFeedState
+import top.nekoh2o.player.ui.screens.video.LibraryKind
+import top.nekoh2o.player.ui.screens.video.LibraryState
+import top.nekoh2o.player.ui.screens.video.LocalVideoMusic
+import top.nekoh2o.player.ui.screens.video.SearchPageState
+import top.nekoh2o.player.ui.screens.video.UpPageState
+import top.nekoh2o.player.ui.screens.video.VideoLibraryScreen
+import top.nekoh2o.player.ui.screens.video.VideoMusicActions
+import top.nekoh2o.player.ui.screens.video.VideoProfileScreen
+import top.nekoh2o.player.ui.screens.video.VideoSearchScreen
+import top.nekoh2o.player.ui.screens.video.VideoUpScreen
+import top.nekoh2o.player.ui.screens.video.commentItems
+import top.nekoh2o.player.ui.nav.VideoMiniPlayer
+import top.nekoh2o.player.ui.screens.UpdateDialogContent
+import top.nekoh2o.player.update.InstallState
+import top.nekoh2o.player.update.ReleaseInfo
+import top.nekoh2o.player.update.UpdateChecker
 import top.nekoh2o.player.ui.screens.video.PlayerChrome
 import top.nekoh2o.player.ui.screens.video.PlayerCollapseState
 import top.nekoh2o.player.ui.screens.video.VideoDetailScreen
+import top.nekoh2o.player.ui.screens.video.VideoHomeContent
+import top.nekoh2o.player.ui.screens.video.VideoNow
+import top.nekoh2o.player.ui.screens.video.VideoStart
 import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
 import top.nekoh2o.player.ui.screens.greeting
 import top.nekoh2o.player.ui.social.SocialUiState
@@ -238,19 +261,72 @@ class UiPreviewTest {
             }
             shoot("$size-video-$v", rounds = 40) {
                 AppFrame(variant, NavTab.VIDEO, s) {
-                    CallPrivate(
-                        "top.nekoh2o.player.ui.screens.video.VideoHomeScreenKt", "VideoHomeContent",
-                        video, account, VideoSettings(), history, 0,
-                        { _: String, _: Long -> }, { _: String -> }, {}, {}
+                    val scope = rememberCoroutineScope()
+                    VideoHomeContent(
+                        state = remember { HomeFeedState(video, scope) }, account = account, history = history,
+                        historyVersion = 0, onOpenVideo = { _, _, _ -> }, onOpenUp = {}, onOpenSearch = {},
+                        onOpenProfile = {}, onLogin = {}
                     )
                 }
             }
             shoot("$size-video-detail-$v", rounds = 40) {
                 AppFrame(variant, NavTab.VIDEO, s) {
-                    VideoDetailScreen(
-                        bvid = Fake.bvid(0), startMs = 0L, settings = VideoSettings(), repo = video, history = history,
-                        account = account, onBack = {}, onOpenVideo = {}, onLogin = {}, onOpenDanmakuSettings = {},
-                        onOpenPlayerSettings = {}, onToggleDanmaku = {}, onProgress = { _, _ -> }
+                    CompositionLocalProvider(LocalVideoMusic provides Fake.videoMusic) { VideoDetailScreen(
+                        bvid = Fake.bvid(0), start = VideoStart(), settings = VideoSettings(), repo = video,
+                        account = account, onBack = {}, onOpenVideo = {}, onOpenUp = {}, onLogin = {}, onOpenDanmakuSettings = {},
+                        onOpenPlayerSettings = {}, onToggleDanmaku = {}, onToggleAutoPlay = {}
+                    ) }
+                }
+            }
+            shoot("$size-video-comments-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    val comments = remember { CommentsState(video, scope).apply { open(1) } }
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        commentItems(comments, CommentActions({}, { _, _ -> }, {}, {}, { _, _ -> }))
+                    }
+                }
+            }
+            shoot("$size-video-suggest-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    VideoSearchScreen(remember { SearchPageState("", video, scope).apply { type("周") } }, {}, {}, {})
+                }
+            }
+            for ((tab, name) in listOf(0 to "up", 1 to "up-dynamics")) shoot("$size-video-$name-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    val page = remember { UpPageState(300_000L, video, scope).apply { this.tab = tab } }
+                    VideoUpScreen(page, true, {}, {}, {}, {})
+                }
+            }
+            for (kind in listOf(LibraryKind.HISTORY, LibraryKind.FAVORITES)) shoot("$size-video-${kind.name.lowercase()}-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    CompositionLocalProvider(LocalVideoMusic provides Fake.videoMusic) {
+                        VideoLibraryScreen(remember { LibraryState(kind, Fake.BILI_MID, video, scope) }, {}, { _, _ -> }, {})
+                    }
+                }
+            }
+            shoot("$size-video-profile-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    VideoProfileScreen(account, video, history, 0, {}, {}, {}, {}, {}, {}, {}, {})
+                }
+            }
+            shoot("$size-video-mini-$v") {
+                AppFrame(variant, NavTab.HOME, s, miniPlayer = {
+                    VideoMiniPlayer(Fake.videos[0].first, Fake.videos[0].second, Fake.img("cover-0"), true, { 0.4f }, {}, {}, {})
+                }) { HomeContent(s, greeting(21), Fake.actions, {}, {}, {}, {}) }
+            }
+            for ((name, installing) in listOf(
+                "ready" to InstallState.Idle, "downloading" to InstallState.Downloading("9.9.9", 21_000_000L, 48_000_000L, UpdateChecker.DIRECT)
+            )) shoot("$size-update-$name-$v") {
+                AppFrame(variant, NavTab.HOME, s) {
+                    HomeContent(s, greeting(21), Fake.actions, {}, {}, {}, {})
+                    UpdateDialogContent(
+                        release = Fake.release, currentVersion = "1.6.0", state = installing,
+                        sources = (listOf(UpdateChecker.DIRECT) + UpdateChecker.MIRRORS), source = Fake.release.source, onSource = {},
+                        onDownload = {}, onInstall = {}, onCancel = {}, onOpenPage = {}, onDismiss = {}, onIgnore = {}
                     )
                 }
             }
@@ -373,7 +449,11 @@ class UiPreviewTest {
 
     /** 复刻 MainActivity + MainScaffold：NekoTheme → （可选）模糊壁纸 + 遮罩 → MainLayout。 */
     @Composable
-    private fun AppFrame(variant: Variant, tab: NavTab, state: UiState, content: @Composable () -> Unit) {
+    private fun AppFrame(
+        variant: Variant, tab: NavTab, state: UiState,
+        miniPlayer: (@Composable () -> Unit)? = null,
+        content: @Composable () -> Unit
+    ) {
         val settings = state.settings
         NekoTheme(controlAlpha = settings.controlAlpha, translucent = variant.wallpaper) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -398,9 +478,9 @@ class UiPreviewTest {
                         socialUnread = 3,
                         onSelect = {},
                         miniPlayer = {
-                            state.current?.let { song ->
-                                MiniPlayer(song, state.isPlaying, remember { MutableStateFlow(Fake.progress) }, {}, {}, {})
-                            }
+                            val song = state.current
+                            if (miniPlayer != null) miniPlayer()
+                            else if (song != null) MiniPlayer(song, state.isPlaying, remember { MutableStateFlow(Fake.progress) }, {}, {}, {})
                         },
                         content = content
                     )
@@ -455,6 +535,7 @@ class UiPreviewTest {
             note("FAIL $name: $cause\n" + StringWriter().also { cause.printStackTrace(PrintWriter(it)) })
         } finally {
             runCatching { controller?.pause()?.stop()?.destroy() }
+            VideoNow.close()
             runCatching { settle(3) }
         }
     }
@@ -650,12 +731,49 @@ class UiPreviewTest {
                 path.endsWith("/x/web-interface/popular") -> 200 to ok { putJsonObject("data") { videos("list"); put("no_more", false) } }
                 path.endsWith("/x/web-interface/wbi/view") -> 200 to detail()
                 path.endsWith("/x/web-interface/card") -> 200 to ok {
-                    putJsonObject("data") { put("follower", 268_000L); put("archive_count", 143L) }
+                    putJsonObject("data") {
+                        put("follower", 268_000L); put("archive_count", 143L); put("like_num", 1_930_000L)
+                        putJsonObject("card") {
+                            put("name", Fake.videos[0].second); put("face", Fake.img("up-0")); put("attention", 86)
+                            put("sign", "在海边录歌，偶尔剪片。商务合作请发站内信。")
+                            putJsonObject("level_info") { put("current_level", 6) }
+                            putJsonObject("Official") { put("title", "bilibili 知名音乐 UP 主") }
+                        }
+                        putJsonObject("space") { put("l_img", Fake.img("banner")) }
+                    }
                 }
                 path.endsWith("/x/web-interface/archive/related") -> 200 to ok { videos("data") }
-                path.endsWith("/x/v2/reply/main") -> 200 to ok {
-                    putJsonObject("data") { putJsonObject("cursor") { put("all_count", 326); put("is_end", true) } }
-                }
+                path.endsWith("/x/v2/reply/main") -> 200 to """{"code":0,"data":{"cursor":{"all_count":326,"is_end":true},
+                    "upper":{"mid":300000},
+                    "top_replies":[${reply(1, 300_000, Fake.videos[0].second, 6, "曲目单：1:23 海边的夏天，05:40 晚风。器材清单我放在动态里了，大家慢慢听[doge]", 1)}],
+                    "replies":[
+                        ${reply(2, 11, "吹海风的猫", 5, "03:15 这里的和声太好听了，戴耳机能听出左边有海浪声。", 0, ""","up_action":{"like":true,"reply":true},"rcount":12,"replies":[
+                            ${reply(21, 300_000, Fake.videos[0].second, 6, "这是现场真收进来的，没有后期加", 0)},
+                            ${reply(22, 12, "夜航船", 3, "原来如此，难怪这么自然[doge]", 0)}]""")},
+                        ${reply(3, 13, "纸飞机", 2, "想问一下两支话筒是怎么摆的？我在阳台录的时候总是有风噪，换了防风罩还是不行，是不是位置太高了？\n另外混响用的是哪个插件，方便说一下吗，谢谢！", 0, pictures = 1)},
+                        ${reply(4, 14, "今天也要早睡", 0, "第一！", 0)}
+                    ]}}"""
+                path.endsWith("/main/suggest") -> 200 to """{"code":0,"result":{"tag":[${
+                    listOf("周杰伦", "周杰伦 晴天 现场", "周深", "周深 大鱼", "周末 歌单", "周传雄 黄昏", "周笔畅").joinToString(",") {
+                        """{"value":"$it","name":"<em class=\"suggest_high_light\">周</em>${it.drop(1)}"}"""
+                    }}]}}"""
+                path.endsWith("/x/relation/stat") -> 200 to """{"code":0,"data":{"following":186,"follower":42}}"""
+                path.endsWith("/x/space/wbi/arc/search") -> 200 to """{"code":0,"data":{"page":{"count":143},"list":{"vlist":[${
+                    Fake.videos.mapIndexed { i, v ->
+                        """{"bvid":"${Fake.bvid(i)}","aid":${i + 1},"title":"${v.first}","pic":"${Fake.img("cover-$i")}","author":"UP","length":"0${i % 9}:3$i","play":${4800 * (i + 3)},"video_review":${i * 31},"created":1760000000}"""
+                    }.joinToString(",")}]}}}"""
+                path.endsWith("/x/polymer/web-dynamic/v1/feed/space") -> 200 to dynamics()
+                path.endsWith("/x/web-interface/history/cursor") -> 200 to """{"code":0,"data":{"cursor":{},"list":[${
+                    Fake.videos.take(6).mapIndexed { i, v ->
+                        val at = System.currentTimeMillis() / 1000 - i * 40_000L
+                        """{"title":"${v.first}","cover":"${Fake.img("cover-$i")}","history":{"bvid":"${Fake.bvid(i)}","oid":${i + 1},"cid":9},"author_name":"${v.second}","author_mid":7,"author_face":"${Fake.img("up-$i")}","view_at":$at,"progress":${if (i == 2) -1 else 60 * (i + 1)},"duration":480}"""
+                    }.joinToString(",")}]}}"""
+                path.endsWith("/x/v3/fav/folder/created/list-all") ->
+                    200 to """{"code":0,"data":{"list":[{"id":1,"title":"默认收藏夹","media_count":128},{"id":2,"title":"现场","media_count":36},{"id":3,"title":"学吉他","media_count":9}]}}"""
+                path.endsWith("/x/v3/fav/resource/list") -> 200 to """{"code":0,"data":{"has_more":false,"medias":[${
+                    Fake.videos.take(7).mapIndexed { i, v ->
+                        """{"id":${i + 1},"type":2,"bvid":"${Fake.bvid(i)}","title":"${if (i == 3) "已失效视频" else v.first}","cover":"${Fake.img("cover-$i")}","attr":${if (i == 3) 9 else 0},"duration":300,"upper":{"mid":7,"name":"${v.second}"},"cnt_info":{"play":52000,"danmaku":310}}"""
+                    }.joinToString(",")}]}}"""
                 else -> 404 to """{"code":-404,"message":"preview"}"""
             }
             Response.Builder()
@@ -666,6 +784,27 @@ class UiPreviewTest {
                 .body(body.toResponseBody("application/json".toMediaType()))
                 .build()
         }.build()
+
+        private fun reply(
+            id: Int, mid: Int, name: String, level: Int, text: String, liked: Int, extra: String = "", pictures: Int = 0
+        ) = """{"rpid":$id,"mid":$mid,"ctime":1760000000,"like":${900 / id},"action":$liked,
+            "member":{"uname":"$name","avatar":"${Fake.img("face-$mid")}","level_info":{"current_level":$level}},
+            "reply_control":{"location":"IP属地：浙江"},
+            "content":{"message":"$text","emote":{"[doge]":{"url":"${Fake.img("emote")}"}}${
+                if (pictures > 0) ""","pictures":[{"img_src":"${Fake.img("comment-pic")}","img_width":1200,"img_height":800}]""" else ""}}$extra}"""
+
+        private fun dynamics(): String {
+            fun item(id: Int, type: String, dynamic: String, extra: String = "") =
+                """{"id_str":"$id","type":"$type","modules":{"module_author":{"name":"${Fake.videos[0].second}","face":"${Fake.img("up-0")}","mid":300000,"pub_time":"昨天 21:30","pub_action":"${if (type == "DYNAMIC_TYPE_AV") "投稿了视频" else ""}"},
+                    "module_dynamic":$dynamic,"module_stat":{"forward":{"count":12},"comment":{"count":86},"like":{"count":2304}}}$extra}"""
+            val archive = item(2, "DYNAMIC_TYPE_AV", """{"major":{"archive":{"bvid":"${Fake.bvid(1)}","title":"${Fake.videos[1].first}","cover":"${Fake.img("cover-1")}","duration_text":"12:34","stat":{"play":"18.3万","danmaku":"1204"}}}}""")
+            val pictures = (1..5).joinToString(",") { """{"url":"${Fake.img("dyn-$it")}","width":1000,"height":1000}""" }
+            return """{"code":0,"data":{"has_more":false,"offset":"","items":[
+                ${item(1, "DYNAMIC_TYPE_DRAW", """{"major":{"opus":{"summary":{"text":"今天的海特别安静，下一期打算录一整晚的潮声。器材照放这里，需要清单的可以在评论区问。"},"pics":[$pictures]}}}""")},
+                $archive,
+                ${item(3, "DYNAMIC_TYPE_FORWARD", """{"desc":{"text":"这一期很多人没看到，再推荐一次"}}""", ""","orig":$archive""")}
+            ]}}"""
+        }
 
         private fun ok(data: JsonObjectBuilder.() -> Unit) = buildJsonObject {
             put("code", 0)
@@ -692,6 +831,23 @@ class UiPreviewTest {
                 put("bvid", Fake.bvid(0))
                 put("cid", 2_000_000L)
                 put("title", Fake.videos[0].first)
+                putJsonArray("pages") {
+                    listOf("海边的夏天", "晚风", "灯塔与船", "返场：潮声").forEachIndexed { i, part ->
+                        add(buildJsonObject { put("cid", 2_000_000L + i); put("page", i + 1); put("part", part); put("duration", 188 + i) })
+                    }
+                }
+                putJsonObject("ugc_season") {
+                    put("id", 1); put("title", "海边录音计划")
+                    putJsonArray("sections") {
+                        add(buildJsonObject {
+                            putJsonArray("episodes") {
+                                for (i in 0..5) add(buildJsonObject {
+                                    put("bvid", Fake.bvid(i)); put("cid", 2_000_000L + i); put("title", "第 ${i + 1} 期 ${Fake.videos[i].first}")
+                                })
+                            }
+                        })
+                    }
+                }
                 put("pic", Fake.img("cover-0"))
                 put("desc", "在海边录的一期现场，收音用的是两支小振膜话筒，后期只做了很轻的混响。\n曲目单和器材清单在评论区置顶，喜欢的话欢迎点赞收藏，下一期想听什么也可以留言告诉我。")
                 put("tname", "音乐现场")
@@ -730,6 +886,18 @@ class UiPreviewTest {
     // ==================== 假数据 ====================
 
     private object Fake {
+        val videoMusic = object : VideoMusicActions {
+            override fun listen(songs: List<Song>, index: Int, positionMs: Long) = Unit
+            override fun enqueue(songs: List<Song>) = Unit
+            override fun addToPlaylist(song: Song) = Unit
+            override fun toggleFavorite(song: Song) = Unit
+            override fun isFavorite(song: Song) = false
+        }
+        val release = ReleaseInfo(
+            version = "9.9.9", title = "v9.9.9", notes = "- 评论区可以点赞和回复\n- 视频能当音乐播放，加进歌单\n- 更新直接在软件里下载安装",
+            pageUrl = "https://github.com/", publishedAt = "2026-12-20T07:04:52Z", apkUrl = "https://github.com/a.apk", apkSize = 48_000_000L
+        )
+
         const val BILI_MID = 20240601L
         const val WALLPAPER = "https://preview.invalid/wallpaper.jpg"
 
