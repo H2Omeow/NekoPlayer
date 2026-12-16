@@ -4,7 +4,7 @@
 
 面向 Android、Windows 与 Linux 的音乐与视频播放器。音乐侧接入网易云、酷狗及聚合音源，视频侧直连 B 站；同时提供账号同步、社区、文件云存储与管理后台。
 
-当前版本为 **v1.5.3**（Android `versionCode 42`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.5.3 更新说明](docs/RELEASE_v1.5.3.md)
+当前版本为 **v1.6.0**（Android `versionCode 43`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.6.0 更新说明](docs/RELEASE_v1.6.0.md)
 
 ## 下载与安装
 
@@ -14,16 +14,16 @@
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | 按系统架构选择安装包 |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | 需要 GTK 3 和 libmpv |
 
-发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.5.3/NekoPlayer-v1.5.3.apk) · [v1.5.3 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.3) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.6.0/NekoPlayer-v1.6.0.apk) · [v1.6.0 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.6.0) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## v1.5.3 更新
+## v1.6.0 更新
 
-- B 站改用 DASH 取流，登录后可选 1080P 及以上清晰度（之前只有 720P / 360P）（双端）。
-- 修复 Android 看 B 站视频时破音：播放视频会暂停后台音乐，不再两路声音叠加。
-- 新增「关于」页与检查更新，可开启自动检查；内置 gh-proxy.com、ghfast.top 等 GitHub 镜像，也可填写自定义镜像（双端）。
-- Android 应用名统一为 NekoPlayer。
+- 重做视频播放页：手机版参考 B 站 App，桌面版参考 B 站网页。
+- Android：推荐视频直接显示在视频下方；播放时画面固定在顶部，暂停后下滑逐渐收起成「继续播放」条；平板横屏为左右两栏。
+- Android：修复长按倍速时误触亮度和音量，以及弹幕显示成空心字。
+- 桌面端：浏览评论时视频缩成小窗继续播放；新增视频音量调节；搜索结果改为封面墙。
 
-详见 [v1.5.3 发布说明](docs/RELEASE_v1.5.3.md)。
+详见 [v1.6.0 发布说明](docs/RELEASE_v1.6.0.md)。
 
 ## 功能
 

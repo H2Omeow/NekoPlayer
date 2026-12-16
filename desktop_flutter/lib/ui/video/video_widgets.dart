@@ -35,6 +35,252 @@ class VideoCoverImage extends StatelessWidget {
   }
 }
 
+/// 圆形头像；没有地址或加载失败时是一个人形图标。
+class VideoAvatar extends StatelessWidget {
+  const VideoAvatar({super.key, required this.url, required this.radius});
+
+  final String url;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: colors.surfaceContainerHigh,
+      foregroundImage: url.isEmpty ? null : NetworkImage(url, headers: _imageHeaders),
+      // 头像取不到很常见，退回图标就行，不用当成程序错误记进日志
+      onForegroundImageError: url.isEmpty ? null : (_, _) {},
+      child: Icon(Icons.person_outline, size: radius * 0.9, color: colors.onSurfaceVariant),
+    );
+  }
+}
+
+/// 播放数和弹幕数，图标加数字。数据源没给的（历史记录、关注动态）不显示，免得写成「0 播放」。
+class VideoStatsRow extends StatelessWidget {
+  const VideoStatsRow({super.key, required this.video, required this.style});
+
+  final BiliVideo video;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconSize = (style?.fontSize ?? 12) + 2;
+    Widget stat(IconData icon, int count) => Flexible(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: iconSize, color: style?.color),
+          const SizedBox(width: 3),
+          Flexible(child: Text(formatCount(count), maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: style)),
+        ],
+      ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (video.views > 0) stat(Icons.smart_display_outlined, video.views),
+        if (video.views > 0 && video.danmakuCount > 0) const SizedBox(width: 10),
+        if (video.danmakuCount > 0) stat(Icons.subtitles_outlined, video.danmakuCount),
+      ],
+    );
+  }
+}
+
+/// 硬币：圆里一个「币」字。Material 图标只有美元符号，放在投币上不合适。和手机版是同一个图形。
+class CoinIcon extends StatelessWidget {
+  const CoinIcon({super.key, required this.size, required this.color, this.filled = false});
+
+  final double size;
+  final Color color;
+
+  /// 已投币：实心圆，字镂空；没投：空心圆。
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size.square(size), painter: _CoinPainter(color: color, filled: filled));
+}
+
+class _CoinPainter extends CustomPainter {
+  const _CoinPainter({required this.color, required this.filled});
+
+  final Color color;
+  final bool filled;
+
+  /// 「币」字轮廓，坐标按 24×24 的图标网格。
+  static final _glyph = Path()
+    ..addPolygon(const [
+      Offset(7.25, 6.5),
+      Offset(16.75, 6.5),
+      Offset(16.75, 8),
+      Offset(12.75, 8),
+      Offset(12.75, 10),
+      Offset(16.5, 10),
+      Offset(16.5, 15),
+      Offset(15, 15),
+      Offset(15, 11.5),
+      Offset(12.75, 11.5),
+      Offset(12.75, 18),
+      Offset(11.25, 18),
+      Offset(11.25, 11.5),
+      Offset(9, 11.5),
+      Offset(9, 15),
+      Offset(7.5, 15),
+      Offset(7.5, 10),
+      Offset(11.25, 10),
+      Offset(11.25, 8),
+      Offset(7.25, 8),
+    ], true);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final disc = Rect.fromCircle(center: const Offset(12, 12), radius: 10);
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addOval(disc);
+    // 空心圆：再挖掉里面一圈，字就变成实心的了
+    if (!filled) path.addOval(disc.deflate(2));
+    path.addPath(_glyph, Offset.zero);
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_CoinPainter old) => old.color != color || old.filled != filled;
+}
+
+/// 封面墙每列目标宽度约 240：窄窗口 2 列，宽屏自动加列。
+SliverGridDelegate videoGridDelegate(BuildContext context, double width) {
+  final columns = (width / 240).floor().clamp(2, 8);
+  final cardWidth = (width - NekoSpace.lg * (columns - 1)) / columns;
+  // 行高 = 封面 + 两行标题 + 一行副标题。按宽高比硬算的话窄卡片放不下文字，会被裁掉
+  final textHeight = MediaQuery.textScalerOf(context).scale(56) + 16;
+  return SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: columns,
+    mainAxisSpacing: NekoSpace.lg,
+    crossAxisSpacing: NekoSpace.lg,
+    mainAxisExtent: cardWidth * 9 / 16 + textHeight,
+  );
+}
+
+/// 封面墙里的一张卡片：播放数、弹幕数、时长压在封面底部，下面是两行标题和 UP 主。
+class VideoGridCard extends StatefulWidget {
+  const VideoGridCard({super.key, required this.video, required this.onTap});
+
+  final BiliVideo video;
+  final VoidCallback onTap;
+
+  @override
+  State<VideoGridCard> createState() => _VideoGridCardState();
+}
+
+class _VideoGridCardState extends State<VideoGridCard> {
+  bool hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final video = widget.video;
+    const onCover = TextStyle(color: Colors.white, fontSize: 12, height: 1.3);
+    final overlay = theme.textTheme.labelMedium?.merge(onCover) ?? onCover;
+    final meta = [
+      if (video.upName.isNotEmpty) video.upName,
+      if (video.pubdate > 0) formatPubdate(video.pubdate, full: false),
+    ].join(' · ');
+    return Semantics(
+      button: true,
+      label: video.title,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(NekoRadius.card),
+        onTap: widget.onTap,
+        onHover: (value) => setState(() => hovered = value),
+        onFocusChange: (value) => setState(() => hovered = value),
+        hoverColor: Colors.transparent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(NekoRadius.card),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AnimatedScale(
+                      scale: hovered ? 1.04 : 1,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                      child: VideoCoverImage(url: video.cover),
+                    ),
+                    AnimatedOpacity(
+                      opacity: hovered ? 1 : 0,
+                      duration: const Duration(milliseconds: 140),
+                      child: Container(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        alignment: Alignment.center,
+                        child: const Icon(Icons.play_circle_fill, color: Colors.white, size: 44),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(10, 18, 10, 7),
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00000000), Color(0xB3000000)],
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: VideoStatsRow(video: video, style: overlay),
+                              ),
+                            ),
+                            if (video.durationSec > 0) ...[
+                              const SizedBox(width: 6),
+                              Text(formatDuration(video.durationSec), style: overlay),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              video.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                height: 1.35,
+                color: hovered ? colors.primary : colors.onSurface,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              meta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 封面 + 时长的角标。
 class VideoCoverThumb extends StatelessWidget {
   const VideoCoverThumb({

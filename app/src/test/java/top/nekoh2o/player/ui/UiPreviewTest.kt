@@ -17,24 +17,36 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.currentComposer
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.Coil
 import coil.ImageLoader
@@ -69,8 +81,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.LyricWord
@@ -106,6 +120,13 @@ import top.nekoh2o.player.ui.screens.MusicSource
 import top.nekoh2o.player.ui.screens.PlayerControls
 import top.nekoh2o.player.ui.screens.AboutSettings
 import top.nekoh2o.player.ui.screens.SettingsHome
+import top.nekoh2o.player.ui.screens.video.CollapsingPlayerLayout
+import top.nekoh2o.player.ui.screens.video.ContinueBar
+import top.nekoh2o.player.ui.screens.video.ContinueBarHeight
+import top.nekoh2o.player.ui.screens.video.DanmakuOverlay
+import top.nekoh2o.player.ui.screens.video.PlayerChrome
+import top.nekoh2o.player.ui.screens.video.PlayerCollapseState
+import top.nekoh2o.player.ui.screens.video.VideoDetailScreen
 import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
 import top.nekoh2o.player.ui.screens.greeting
 import top.nekoh2o.player.ui.social.SocialUiState
@@ -168,6 +189,9 @@ class UiPreviewTest {
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
         outDir = File(OUTPUT!!).apply { mkdirs() }
+        // 播放页有一直在动的加载圈；默认的 Choreographer 立即执行帧回调，主线程会永远空不下来
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         NetworkGuard.install()
         Coil.setImageLoader(ImageLoader.Builder(app).components { add(FakeImages) }.build())
     }
@@ -221,6 +245,15 @@ class UiPreviewTest {
                     )
                 }
             }
+            shoot("$size-video-detail-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    VideoDetailScreen(
+                        bvid = Fake.bvid(0), startMs = 0L, settings = VideoSettings(), repo = video, history = history,
+                        account = account, onBack = {}, onOpenVideo = {}, onLogin = {}, onOpenDanmakuSettings = {},
+                        onOpenPlayerSettings = {}, onToggleDanmaku = {}, onProgress = { _, _ -> }
+                    )
+                }
+            }
             shoot("$size-social-$v") {
                 AppFrame(variant, NavTab.SOCIAL, s) { SocialMessages(Fake.social()) }
             }
@@ -245,6 +278,43 @@ class UiPreviewTest {
             }
             shoot("$size-cloud-files-$v") {
                 AppFrame(variant, NavTab.MINE, s) { CloudFilesScreen(onLogin = {}, onBack = {}) }
+            }
+        }
+
+        for (collapsedDp in listOf(90, 400)) shoot("$size-video-collapsed-$collapsedDp") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                val state = remember { PlayerCollapseState() }
+                val density = LocalDensity.current
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    CollapsingPlayerLayout(
+                        state = state, collapsible = true, fullscreen = false,
+                        player = {
+                            AsyncImage(Fake.img("cover-9"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            if (state.fraction > 0.5f) ContinueBar(false, {}, {}, Modifier.fillMaxSize())
+                        },
+                        tabs = { Text("标签行") },
+                        details = {}
+                    ) { _, padding ->
+                        LazyColumn(contentPadding = padding) {
+                            items(40) { Text("第 $it 行", Modifier.height(60.dp), color = Color.White) }
+                        }
+                    }
+                }
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    state.connection.onPreScroll(Offset(0f, with(density) { -collapsedDp.dp.toPx() }), NestedScrollSource.UserInput)
+                }
+            }
+        }
+        shoot("$size-video-controls") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    VideoControls(fullscreen = false, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    ContinueBar(false, {}, {}, Modifier.fillMaxWidth().height(ContinueBarHeight))
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        VideoControls(fullscreen = true, Modifier.requiredSize(maxOf(maxWidth, 720.dp), 320.dp))
+                    }
+                }
             }
         }
 
@@ -280,6 +350,25 @@ class UiPreviewTest {
         listOf(MusicSource("netease", "网易云音乐"), MusicSource("kugou", "酷狗音乐")) +
             runCatching { PluginStore.sources().map { MusicSource(it.id, it.name) } }.getOrDefault(emptyList())
 
+    @Composable
+    private fun VideoControls(fullscreen: Boolean, modifier: Modifier) {
+        val danmaku = listOf("终于等到更新了", "这个镜头好美", "前方高能", "哈哈哈哈哈哈", "收藏了").mapIndexed { i, text ->
+            DanmakuItem(i.toLong(), 60_000L - i * 1_300L, 1, 25, if (i == 2) 0xFFD200 else 0xFFFFFF, text, 10)
+        }
+        Box(modifier) {
+            AsyncImage(Fake.img("cover-9"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            DanmakuOverlay(danmaku, VideoSettings().danmaku, { 63_000L })
+            PlayerChrome(
+                title = Fake.videos[9].first, isPlaying = true, positionMs = 63_000, durationMs = 245_000,
+                bufferedMs = 120_000, speed = 1f, qualityLabel = "1080P 高清", acceptQuality = listOf(112, 80, 64),
+                acceptLabels = listOf("1080P+", "1080P", "720P"), onSelectQuality = {}, danmakuOn = true,
+                fullscreen = fullscreen, onBack = {}, onTogglePlay = {}, onSeekPreview = {}, onSeek = {},
+                onToggleDanmaku = {}, onOpenDanmakuSettings = {}, onSpeed = {}, onMenuOpen = {},
+                onToggleFullscreen = {}, onOpenPlayerSettings = {}
+            )
+        }
+    }
+
     // ==================== 外壳 ====================
 
     /** 复刻 MainActivity + MainScaffold：NekoTheme → （可选）模糊壁纸 + 遮罩 → MainLayout。 */
@@ -303,6 +392,7 @@ class UiPreviewTest {
                         tab = tab,
                         useRail = useRail,
                         immersive = false,
+                        hideBottomBars = Immersive.videoPage,
                         transparent = variant.wallpaper,
                         snackbar = remember { SnackbarHostState() },
                         socialUnread = 3,
@@ -558,6 +648,14 @@ class UiPreviewTest {
             val (code, body) = when {
                 path.endsWith("/x/web-interface/nav") -> 200 to nav()
                 path.endsWith("/x/web-interface/popular") -> 200 to ok { putJsonObject("data") { videos("list"); put("no_more", false) } }
+                path.endsWith("/x/web-interface/wbi/view") -> 200 to detail()
+                path.endsWith("/x/web-interface/card") -> 200 to ok {
+                    putJsonObject("data") { put("follower", 268_000L); put("archive_count", 143L) }
+                }
+                path.endsWith("/x/web-interface/archive/related") -> 200 to ok { videos("data") }
+                path.endsWith("/x/v2/reply/main") -> 200 to ok {
+                    putJsonObject("data") { putJsonObject("cursor") { put("all_count", 326); put("is_end", true) } }
+                }
                 else -> 404 to """{"code":-404,"message":"preview"}"""
             }
             Response.Builder()
@@ -584,6 +682,25 @@ class UiPreviewTest {
                 putJsonObject("wbi_img") {
                     put("img_url", "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png")
                     put("sub_url", "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png")
+                }
+            }
+        }
+
+        private fun detail() = ok {
+            putJsonObject("data") {
+                put("aid", 1_000_000L)
+                put("bvid", Fake.bvid(0))
+                put("cid", 2_000_000L)
+                put("title", Fake.videos[0].first)
+                put("pic", Fake.img("cover-0"))
+                put("desc", "在海边录的一期现场，收音用的是两支小振膜话筒，后期只做了很轻的混响。\n曲目单和器材清单在评论区置顶，喜欢的话欢迎点赞收藏，下一期想听什么也可以留言告诉我。")
+                put("tname", "音乐现场")
+                put("duration", 754)
+                put("pubdate", 1_760_000_000L)
+                putJsonObject("owner") { put("mid", 300_000L); put("name", Fake.videos[0].second); put("face", Fake.img("up-0")) }
+                putJsonObject("stat") {
+                    put("view", 183_200L); put("danmaku", 1_204L); put("reply", 326L)
+                    put("favorite", 8_800L); put("coin", 4_100L); put("like", 12_600L); put("share", 1_930L)
                 }
             }
         }

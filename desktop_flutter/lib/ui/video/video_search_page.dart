@@ -252,14 +252,23 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     if (results.isEmpty) {
       return Center(child: Text(tr('没有找到相关视频'), style: TextStyle(color: colors.onSurfaceVariant)));
     }
-    return ListView.builder(
+    return CustomScrollView(
       controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.sm, NekoSpace.lg, NekoSpace.xl),
-      itemCount: results.length + 1,
-      itemBuilder: (context, index) {
-        if (index >= results.length) {
-          return Padding(
-            padding: const EdgeInsets.all(NekoSpace.lg),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(NekoSpace.xl, NekoSpace.md, NekoSpace.xl, 0),
+          sliver: SliverLayoutBuilder(
+            builder: (context, constraints) => SliverGrid.builder(
+              gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
+              itemCount: results.length,
+              itemBuilder: (context, index) =>
+                  VideoGridCard(video: results[index], onTap: () => widget.onOpenVideo(results[index])),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.lg, NekoSpace.lg, NekoSpace.xxl),
             child: Center(
               child: loadingMore
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
@@ -279,11 +288,9 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
                             )
                           : const SizedBox(height: 22),
             ),
-          );
-        }
-        final video = results[index];
-        return VideoListRow(video: video, onTap: () => widget.onOpenVideo(video));
-      },
+          ),
+        ),
+      ],
     );
   }
 }

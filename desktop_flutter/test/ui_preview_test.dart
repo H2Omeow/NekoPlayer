@@ -1,5 +1,6 @@
 // Renders key screens to PNG for visual review:
 //   NEKO_UI_PREVIEW_DIR=/tmp/neko-preview flutter test test/ui_preview_test.dart
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -17,11 +18,17 @@ import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 import 'package:nekoplayer_desktop/ui/neko_app.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
+import 'package:nekoplayer_desktop/ui/video/video_player_page.dart';
+import 'package:nekoplayer_desktop/ui/video/video_search_page.dart';
+import 'package:nekoplayer_desktop/ui/video/video_watch_layout.dart';
+import 'package:nekoplayer_desktop/video/bili_client.dart';
+import 'package:nekoplayer_desktop/video/video_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'fakes.dart';
+import 'video_fakes.dart';
 
 final String? _output = Platform.environment['NEKO_UI_PREVIEW_DIR'];
 
@@ -158,14 +165,93 @@ Future<PlayerController> _sampleController() async {
   return controller;
 }
 
+/// 截图用的网络图片：按地址给一张固定的渐变图，封面上的文字才看得出效果。
+class _GradientImages implements HttpClient {
+  _GradientImages(this.images);
+  final List<Uint8List> images;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _ImageRequest(
+    images[(int.tryParse(url.pathSegments.last) ?? 0) % images.length],
+  );
+  @override
+  set autoUncompress(bool value) {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _ImageRequest implements HttpClientRequest {
+  _ImageRequest(this.bytes);
+  final Uint8List bytes;
+  @override
+  final HttpHeaders headers = _NoHeaders();
+  @override
+  Future<HttpClientResponse> close() async => _ImageResponse(bytes);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _NoHeaders implements HttpHeaders {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _ImageResponse extends Stream<List<int>> implements HttpClientResponse {
+  _ImageResponse(this.bytes);
+  final Uint8List bytes;
+  @override
+  int get statusCode => HttpStatus.ok;
+  @override
+  int get contentLength => bytes.length;
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int>)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => Stream<List<int>>.value(bytes).listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+Future<List<Uint8List>> _gradients() async {
+  final images = <Uint8List>[];
+  for (var index = 0; index < 7; index++) {
+    final recorder = ui.PictureRecorder();
+    final hue = index * 51.0;
+    Canvas(recorder).drawRect(
+      const Rect.fromLTWH(0, 0, 320, 180),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset.zero, const Offset(320, 180), [
+          HSVColor.fromAHSV(1, hue, 0.45, 0.85).toColor(),
+          HSVColor.fromAHSV(1, (hue + 60) % 360, 0.6, 0.5).toColor(),
+        ]),
+    );
+    final image = await recorder.endRecording().toImage(320, 180);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    images.add(data!.buffer.asUint8List());
+  }
+  return images;
+}
+
 void main() {
   if (_output == null) return;
+  late List<Uint8List> gradients;
   setUpAll(() async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     // 部分页面还在用旧版接口
     SharedPreferences.setMockInitialValues({});
     Directory(_output!).createSync(recursive: true);
+    gradients = await _gradients();
     await _loadFont('Neko CJK', 'assets/fonts/NotoSansCJKsc-Regular.otf');
     final artifacts = File(Platform.resolvedExecutable).parent.parent.parent;
     for (final weight in ['Regular', 'Medium', 'Bold']) {
@@ -266,4 +352,143 @@ void main() {
       });
     }
   }
+
+  // 视频播放页：放在真实外壳里（侧栏和底部播放条都占地方），数据和画面是假的。
+  for (final (brightness, size) in [
+    (Brightness.dark, const Size(1280, 800)),
+    (Brightness.dark, const Size(1600, 900)),
+    (Brightness.dark, const Size(1920, 1080)),
+    (Brightness.dark, const Size(900, 760)),
+    (Brightness.light, const Size(1600, 900)),
+  ]) {
+    final suffix = '${brightness.name}-${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('video player $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      debugDisableShadows = false;
+      debugNetworkImageHttpClientProvider = () => _GradientImages(gradients);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = await _sampleController();
+      final appearance = AppearanceController()..readable = false;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('preview-root'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: nekoTheme(brightness: brightness),
+            builder: (context, child) =>
+                AppearanceScope(controller: appearance, child: child!),
+            home: PlayerShell(controller: controller),
+          ),
+        ),
+      );
+      // 侧栏收成图标时没有文字，用悬停提示找
+      final entry = find.text('视频');
+      await tester.tap(
+        entry.evaluate().isEmpty ? find.byTooltip('视频') : entry.last,
+      );
+      await _settle(tester);
+      final player = FakeVideoPlayer();
+      final store = await VideoSettingsStore.open();
+      final navigator = tester
+          .stateList<NavigatorState>(find.byType(Navigator))
+          .last;
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoPlayerPage(
+            video: sampleVideo,
+            client: FakeBiliClient(
+              danmakuItems: [
+                for (var index = 0; index < 60; index++)
+                  BiliDanmaku(
+                    progressMs: 60000 + index * 700,
+                    mode: index % 12 == 5 ? 5 : 1,
+                    fontSize: 25,
+                    color: index % 4 == 1 ? 0xFFD54F : 0xFFFFFF,
+                    content: const ['前方高能', '这个配置真不错', '哈哈哈哈哈', '已三连', 'BGM 好听'][index % 5],
+                  ),
+              ],
+            ),
+            store: store,
+            createSurface: fakeSurface(player),
+          ),
+        ),
+      );
+      await _settle(tester);
+      player.emit(
+        duration: const Duration(seconds: 754),
+        position: const Duration(seconds: 88),
+        buffer: const Duration(seconds: 210),
+      );
+      await _settle(tester);
+      // 网络图片的解码是真实的异步，假时钟等不到
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 600)),
+      );
+      await _capture(tester, 'video-player-$suffix');
+      if (size.width == 1600 && brightness == Brightness.dark) {
+        await tester.tap(find.text('1080P'));
+        await _capture(tester, 'video-player-quality-$suffix');
+        await tester.tapAt(const Offset(1400, 110));
+        await tester.drag(
+          find.byType(VideoWatchLayout),
+          const Offset(0, -900),
+          warnIfMissed: false,
+        );
+        await _capture(tester, 'video-player-mini-$suffix');
+        await tester.drag(
+          find.byType(VideoWatchLayout),
+          const Offset(0, 900),
+          warnIfMissed: false,
+        );
+        await _settle(tester);
+        await tester.tap(find.byTooltip('全屏'));
+        await _capture(tester, 'video-player-fullscreen-$suffix');
+        await tester.tap(find.byTooltip('退出全屏').last);
+        await _settle(tester);
+      }
+      if (size.width == 900) {
+        await tester.drag(
+          find.byType(VideoWatchLayout),
+          const Offset(0, -560),
+          warnIfMissed: false,
+        );
+        await _capture(tester, 'video-player-scrolled-$suffix');
+      }
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      debugDisableShadows = true;
+      debugNetworkImageHttpClientProvider = null;
+    });
+  }
+
+  testWidgets('video search cards', (tester) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1;
+    debugNetworkImageHttpClientProvider = () => _GradientImages(gradients);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('preview-root'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: nekoTheme(brightness: Brightness.dark),
+          home: VideoSearchPage(
+            client: FakeBiliClient(),
+            onOpenVideo: (_) {},
+            initialQuery: '猫',
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    await _capture(tester, 'video-search-dark-1280x760');
+    await tester.pumpWidget(const SizedBox());
+    debugNetworkImageHttpClientProvider = null;
+  });
 }

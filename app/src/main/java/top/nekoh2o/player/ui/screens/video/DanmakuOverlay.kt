@@ -14,16 +14,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.store.DanmakuSettings
@@ -157,8 +161,10 @@ private fun drawDanmaku(
     laneHeightPx: Float,
     laneCount: Int
 ) {
-    val strokeWidth = settings.strokeWidth.coerceIn(0f, 6f)
-    val shadow = if (settings.shadow) Shadow(Color.Black.copy(alpha = 0.9f), Offset(0f, 1.5f), 3f) else null
+    // 设置里的粗细指看得见的描边宽度；描边以字形轮廓为中线，有一半压在字下面，所以线宽要翻倍
+    val strokePx = with(scope) { settings.strokeWidth.coerceIn(0f, 6f).dp.toPx() * 2f }
+    val outline = if (strokePx > 0.2f) Stroke(strokePx, join = StrokeJoin.Round) else null
+    val shadow = if (settings.shadow) Shadow(Color.Black.copy(alpha = 0.9f), Offset(0f, 1.5f), 3f) else Shadow.None
     val family = when (settings.fontFamily) {
         "serif" -> FontFamily.Serif
         "mono" -> FontFamily.Monospace
@@ -170,59 +176,60 @@ private fun drawDanmaku(
         if (t < 0) continue
         if (p.mode == 4 || p.mode == 5) {
             if (t > STATIC_MS) continue
-            val style = baseStyle(p, settings.bold, family, shadow)
-            val layout = measurer.measure(p.text, style)
+            val layout = measurer.measure(p.text, baseStyle(p, settings.bold, family))
             val x = (width - layout.size.width) / 2f
             val y = if (p.mode == 5) {
                 p.lane * laneHeightPx + 6f
             } else {
                 height - (p.lane + 1) * laneHeightPx - 6f
             }
-            drawStyled(scope, measurer, p, style, strokeWidth, Offset(x, y))
+            drawStyled(scope, layout, p.color, outline, shadow, Offset(x, y))
             continue
         }
         if (p.durationMs <= 0L || t > p.durationMs) continue
         val progress = t.toFloat() / p.durationMs
-        val style = baseStyle(p, settings.bold, family, shadow)
-        val layout = measurer.measure(p.text, style)
+        val layout = measurer.measure(p.text, baseStyle(p, settings.bold, family))
         val textW = layout.size.width.toFloat()
         val x = width - progress * (width + textW)
         if (x + textW < 0f || x > width) continue
         val lane = p.lane % laneCount
-        drawStyled(scope, measurer, p, style, strokeWidth, Offset(x, lane * laneHeightPx + 4f))
+        drawStyled(scope, layout, p.color, outline, shadow, Offset(x, lane * laneHeightPx + 4f))
     }
 }
 
 private fun baseStyle(
     p: PreparedDanmaku,
     bold: Boolean,
-    family: FontFamily,
-    shadow: Shadow?
+    family: FontFamily
 ): TextStyle = TextStyle(
     color = p.color,
     fontSize = p.fontSizeSp.sp,
     fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-    fontFamily = family,
-    shadow = shadow
+    fontFamily = family
 )
 
+/**
+ * 先描边再填充。两遍用的是同一份排版，也就是同一支画笔，所以每一遍都要写明线条样式和阴影：
+ * 不写就会沿用上一遍的，填充画成描边，字就成了空心的。
+ */
 private fun drawStyled(
     scope: androidx.compose.ui.graphics.drawscope.DrawScope,
-    measurer: androidx.compose.ui.text.TextMeasurer,
-    p: PreparedDanmaku,
-    style: TextStyle,
-    strokeWidth: Float,
+    layout: TextLayoutResult,
+    color: Color,
+    outline: Stroke?,
+    shadow: Shadow,
     offset: Offset
 ) {
-    if (strokeWidth > 0.1f) {
-        val strokeStyle = style.copy(
-            drawStyle = Stroke(width = strokeWidth),
-            color = Color.Black.copy(alpha = 0.62f),
-            shadow = null
+    if (outline != null) {
+        scope.drawText(
+            layout,
+            color = Color.Black.copy(alpha = 0.62f * color.alpha),
+            topLeft = offset,
+            shadow = Shadow.None,
+            drawStyle = outline
         )
-        scope.drawText(measurer.measure(p.text, strokeStyle), topLeft = offset)
     }
-    scope.drawText(measurer.measure(p.text, style), topLeft = offset)
+    scope.drawText(layout, color = color, topLeft = offset, shadow = shadow, drawStyle = Fill)
 }
 
 /** 进度条上的弹幕热力条：按 1% 分桶统计，返回 0..1 的归一化数组。 */

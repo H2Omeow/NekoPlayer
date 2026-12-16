@@ -12624,6 +12624,46 @@
       "en": "Download source: {source}",
       "ja": "ダウンロード元：{source}",
       "zh-TW": "下載來源：{source}"
+    },
+    "展开": {
+      "zh-TW": "展開",
+      "en": "Expand",
+      "ja": "展開"
+    },
+    "点我发弹幕": {
+      "zh-TW": "點我發彈幕",
+      "en": "Send a comment",
+      "ja": "コメントを送る"
+    },
+    "{count} 个视频": {
+      "zh-TW": "{count} 部影片",
+      "en": "{count} videos",
+      "ja": "動画 {count} 本"
+    },
+    "回到播放器": {
+      "zh-TW": "回到播放器",
+      "en": "Back to player",
+      "ja": "プレーヤーに戻る"
+    },
+    "清晰度": {
+      "zh-TW": "畫質",
+      "en": "Quality",
+      "ja": "画質"
+    },
+    "转载": {
+      "zh-TW": "轉載",
+      "en": "Reposted",
+      "ja": "転載"
+    },
+    "未经作者授权，禁止转载": {
+      "zh-TW": "未經作者授權，禁止轉載",
+      "en": "Reposting without permission is prohibited",
+      "ja": "無断転載禁止"
+    },
+    "已装填 {count} 条弹幕": {
+      "zh-TW": "已裝填 {count} 則彈幕",
+      "en": "{count} comments loaded",
+      "ja": "コメント {count} 件を読み込み済み"
     }
   },
   "sourceLocale": "zh-CN",

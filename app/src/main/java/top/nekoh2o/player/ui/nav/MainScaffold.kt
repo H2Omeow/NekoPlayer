@@ -159,6 +159,7 @@ fun MainScaffold(
             tab = tab,
             useRail = useRail,
             immersive = Immersive.active,
+            hideBottomBars = Immersive.videoPage,
             transparent = wallpaper != null,
             snackbar = snackbar,
             socialUnread = socialState.unread,
@@ -204,6 +205,8 @@ fun MainLayout(
     tab: Tab,
     useRail: Boolean,
     immersive: Boolean,
+    /** 收起底部导航和迷你播放器，把高度让给页面内容；侧边导航不受影响。 */
+    hideBottomBars: Boolean = false,
     transparent: Boolean,
     snackbar: SnackbarHostState,
     socialUnread: Int,
@@ -236,7 +239,7 @@ fun MainLayout(
         bottomBar = {
             // 宽屏用侧边导航，迷你播放器放到内容区底部（见下面），底栏整个不出现，
             // 底部内边距交给 Scaffold 按系统栏计算
-            if (!immersive && !useRail) {
+            if (!immersive && !useRail && !hideBottomBars) {
                 Column {
                     miniPlayer()
                     NavigationBar(
@@ -312,7 +315,7 @@ fun MainLayout(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) { content() }
                 }
-                if (useRail && !immersive) {
+                if (useRail && !immersive && !hideBottomBars) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Box(Modifier.widthIn(max = ReadableContentWidth)) { miniPlayer() }
                     }

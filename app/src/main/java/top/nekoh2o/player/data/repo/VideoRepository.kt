@@ -8,6 +8,7 @@ import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.data.bilibili.QrState
 import top.nekoh2o.player.data.bilibili.QrTicket
+import top.nekoh2o.player.data.bilibili.UpCard
 import top.nekoh2o.player.data.bilibili.VideoDetail
 import top.nekoh2o.player.data.bilibili.VideoItem
 import top.nekoh2o.player.data.bilibili.VideoRelation
@@ -64,6 +65,7 @@ class VideoRepository(
     suspend fun like(aid: Long, liked: Boolean = true): Boolean = api.like(aid, liked)
     suspend fun coin(aid: Long): Boolean = api.coin(aid)
     suspend fun favorite(aid: Long, add: Boolean = true): Boolean = api.favorite(aid, add)
+    suspend fun upCard(mid: Long): UpCard = api.upCard(mid)
     suspend fun isFollowing(mid: Long): Boolean = api.isFollowing(mid)
     suspend fun follow(mid: Long, follow: Boolean): Boolean = api.follow(mid, follow)
 

@@ -41,6 +41,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
   _DanmakuLayout? _layout;
   List<BiliDanmaku>? _layoutSource;
   DanmakuSettings? _layoutSettings;
+  TextStyle? _layoutStyle;
 
   @override
   void dispose() {
@@ -51,6 +52,12 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
   @override
   Widget build(BuildContext context) {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    // 字体跟界面走。不指定的话引擎会用系统默认字体，缺中文字形的系统上弹幕会变成一排空心方框
+    final theme = Theme.of(context).textTheme.bodyMedium;
+    final style = TextStyle(
+      fontFamily: theme?.fontFamily,
+      fontFamilyFallback: theme?.fontFamilyFallback,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = widget.width ?? constraints.maxWidth;
@@ -59,11 +66,13 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
             _layoutSettings != widget.settings ||
             _layout?.width != width ||
             _layout?.height != height ||
-            _layout?.pixelRatio != pixelRatio) {
+            _layout?.pixelRatio != pixelRatio ||
+            _layoutStyle != style) {
           _layoutSource = widget.items;
           _layoutSettings = widget.settings;
+          _layoutStyle = style;
           _layout?.dispose();
-          _layout = _buildLayout(widget.items, widget.settings, width, height, pixelRatio);
+          _layout = _buildLayout(widget.items, widget.settings, width, height, pixelRatio, style);
         }
         return IgnorePointer(
           child: ClipRect(
@@ -115,6 +124,7 @@ class _DanmakuLayout {
     required this.width,
     required this.height,
     required this.pixelRatio,
+    required this.style,
     required this.laneHeight,
     required this.lanes,
     required this.entries,
@@ -124,6 +134,9 @@ class _DanmakuLayout {
   final double width;
   final double height;
   final double pixelRatio;
+
+  /// 只带字体；字号、颜色、描边逐条决定。
+  final TextStyle style;
   final double laneHeight;
   final int lanes;
   final List<_PlacedDanmaku> entries;
@@ -148,6 +161,7 @@ _DanmakuLayout _buildLayout(
   double width,
   double height,
   double pixelRatio,
+  TextStyle style,
 ) {
   final laneHeight = 26.0 * settings.fontScale;
   final usable = height * settings.area.clamp(0.2, 1.0).toDouble();
@@ -227,6 +241,7 @@ _DanmakuLayout _buildLayout(
     width: width,
     height: height,
     pixelRatio: pixelRatio,
+    style: style,
     laneHeight: laneHeight,
     lanes: lanes,
     entries: placed,
@@ -303,7 +318,7 @@ class _DanmakuPainter extends CustomPainter {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: TextStyle(
+        style: layout.style.copyWith(
           fontSize: fontSize,
           fontWeight: weight,
           color: settings.keepColor ? Color(0xFF000000 | entry.item.color) : Colors.white,
@@ -320,7 +335,7 @@ class _DanmakuPainter extends CustomPainter {
       stroke = TextPainter(
         text: TextSpan(
           text: text,
-          style: TextStyle(
+          style: layout.style.copyWith(
             fontSize: fontSize,
             fontWeight: weight,
             foreground: Paint()

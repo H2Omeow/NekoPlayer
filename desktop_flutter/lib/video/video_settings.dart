@@ -111,23 +111,33 @@ class VideoSettings {
     this.danmaku = const DanmakuSettings(),
     this.quality = 80,
     this.rate = 1.0,
+    this.volume = 100,
+    this.muted = false,
     this.rememberPosition = true,
   });
 
   final DanmakuSettings danmaku;
   final int quality;
   final double rate;
+
+  /// 视频自己的音量（0–100），和底部音乐播放条的音量互不影响。
+  final double volume;
+  final bool muted;
   final bool rememberPosition;
 
   VideoSettings copyWith({
     DanmakuSettings? danmaku,
     int? quality,
     double? rate,
+    double? volume,
+    bool? muted,
     bool? rememberPosition,
   }) => VideoSettings(
     danmaku: danmaku ?? this.danmaku,
     quality: quality ?? this.quality,
     rate: rate ?? this.rate,
+    volume: volume ?? this.volume,
+    muted: muted ?? this.muted,
     rememberPosition: rememberPosition ?? this.rememberPosition,
   );
 
@@ -135,6 +145,8 @@ class VideoSettings {
     'danmaku': danmaku.toJson(),
     'quality': quality,
     'rate': rate,
+    'volume': volume,
+    'muted': muted,
     'rememberPosition': rememberPosition,
   };
 
@@ -144,6 +156,8 @@ class VideoSettings {
         : const DanmakuSettings(),
     quality: (json['quality'] as num?)?.toInt() ?? 80,
     rate: (json['rate'] as num?)?.toDouble() ?? 1.0,
+    volume: ((json['volume'] as num?)?.toDouble() ?? 100).clamp(0, 100).toDouble(),
+    muted: json['muted'] as bool? ?? false,
     rememberPosition: json['rememberPosition'] as bool? ?? true,
   );
 }
@@ -321,6 +335,6 @@ class VideoSettingsStore extends ChangeNotifier {
       updateSettings(_settings.copyWith(danmaku: const DanmakuSettings()));
 
   void resetPlayer() => updateSettings(
-    _settings.copyWith(quality: 80, rate: 1.0, rememberPosition: true),
+    _settings.copyWith(quality: 80, rate: 1.0, volume: 100, muted: false, rememberPosition: true),
   );
 }

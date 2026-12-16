@@ -65,7 +65,8 @@ fun formatCount(n: Long): String {
     // 英文环境用 K/M/B，中日环境用万/億
     val english = NekoI18n.activeLanguageTag().startsWith("en")
     return when {
-        n >= 1_000_000_000 -> if (english) "%.1fB".format(n / 1_000_000_000.0) else tr("%.1f亿").format(n / 100_000_000.0)
+        !english && n >= 100_000_000 -> tr("%.1f亿").format(n / 100_000_000.0)
+        n >= 1_000_000_000 -> "%.1fB".format(n / 1_000_000_000.0)
         n >= 1_000_000 -> if (english) "%.1fM".format(n / 1_000_000.0) else tr("%.1f万").format(n / 10_000.0)
         n >= 10_000 -> if (english) "%.1fK".format(n / 1_000.0) else tr("%.1f万").format(n / 10_000.0)
         else -> n.toString()

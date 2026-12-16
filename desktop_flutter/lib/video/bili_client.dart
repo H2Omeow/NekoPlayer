@@ -69,6 +69,8 @@ class BiliDetail {
     this.coinCount = 0,
     this.favCount = 0,
     this.shareCount = 0,
+    this.reprint = false,
+    this.noReprint = false,
   });
 
   final BiliVideo video;
@@ -84,6 +86,20 @@ class BiliDetail {
   final int coinCount;
   final int favCount;
   final int shareCount;
+
+  /// 投稿类型是「转载」（接口里 copyright 为 2；1 是自制）。
+  final bool reprint;
+
+  /// 自制且 UP 主声明了「未经授权，禁止转载」。
+  final bool noReprint;
+}
+
+/// UP 主名片里播放页用得到的部分。
+class BiliUpCard {
+  const BiliUpCard({required this.follower, required this.archiveCount});
+
+  final int follower;
+  final int archiveCount;
 }
 
 class BiliComment {
@@ -532,7 +548,15 @@ class BiliClient {
       coinCount: (stat?['coin'] as num?)?.toInt() ?? 0,
       favCount: (stat?['favorite'] as num?)?.toInt() ?? 0,
       shareCount: (stat?['share'] as num?)?.toInt() ?? 0,
+      reprint: (data['copyright'] as num?)?.toInt() == 2,
+      noReprint: ((data['rights'] as Map?)?['no_reprint'] as num?)?.toInt() == 1,
     );
+  }
+
+  /// UP 主的粉丝数和投稿数，不登录也能取到。
+  Future<BiliUpCard> upCard(int mid) async {
+    final body = await _getJson('https://api.bilibili.com/x/web-interface/card?mid=$mid', signed: false);
+    return parseUpCard(body);
   }
 
   Future<List<BiliVideo>> related(String bvid) async {
@@ -1174,6 +1198,15 @@ String cleanTitle(String raw) => raw
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>');
 
+/// 名片接口的返回值；缺字段时当作取不到，由调用方决定不显示，而不是显示成 0。
+BiliUpCard parseUpCard(Map<String, dynamic> body) {
+  final data = body['data'];
+  final follower = data is Map ? data['follower'] : null;
+  final archives = data is Map ? data['archive_count'] : null;
+  if (follower is! num || archives is! num) throw const BiliException('UP 主信息获取失败');
+  return BiliUpCard(follower: follower.toInt(), archiveCount: archives.toInt());
+}
+
 int parseDuration(String raw) {
   if (raw.isEmpty) return 0;
   final parts = raw.split(':').map((e) => int.tryParse(e.trim()) ?? 0).toList();
@@ -1192,6 +1225,16 @@ String formatDuration(int seconds) {
   final s = seconds % 60;
   String two(int v) => v.toString().padLeft(2, '0');
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+}
+
+/// 发布时间（秒级时间戳，按本机时区）。[full] 为 false 时只要日期，今年的省略年份。
+String formatPubdate(int seconds, {bool full = true, DateTime? now}) {
+  if (seconds <= 0) return '';
+  final time = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  String two(int v) => v.toString().padLeft(2, '0');
+  final day = '${two(time.month)}-${two(time.day)}';
+  if (!full) return time.year == (now ?? DateTime.now()).year ? day : '${time.year}-$day';
+  return '${time.year}-$day ${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
 }
 
 String qualityLabel(int qn) => switch (qn) {

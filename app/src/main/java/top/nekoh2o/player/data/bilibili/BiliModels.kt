@@ -273,6 +273,15 @@ data class VideoDetail(
     val copyright: Int = 1
 )
 
+/** UP 主名片（`x/web-interface/card`），只取视频页要显示的两个数。 */
+@Serializable
+data class BiliCardData(
+    val follower: Long = 0,
+    @SerialName("archive_count") val archiveCount: Long = 0
+)
+
+data class UpCard(val followers: Long, val videos: Long)
+
 /** 当前账号与某个视频的互动状态（`x/web-interface/archive/relation`）。 */
 @Serializable
 data class BiliRelationData(

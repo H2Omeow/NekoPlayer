@@ -380,6 +380,16 @@ class BiliClient(
         return resp.data?.list.orEmpty()
     }
 
+    /** UP 主名片：粉丝数和投稿数，不需要登录。 */
+    suspend fun upCard(mid: Long): UpCard {
+        val resp = json.decodeFromString<BiliResp<BiliCardData>>(
+            getJson("https://api.bilibili.com/x/web-interface/card?mid=$mid")
+        )
+        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
+        val d = resp.data ?: throw BiliHttpException(-404, resp.message)
+        return UpCard(followers = d.follower, videos = d.archiveCount)
+    }
+
     /** 是否已关注该 UP（0 未关注，2/6 已关注）。 */
     suspend fun isFollowing(mid: Long): Boolean {
         if (!BiliSession.isLogin()) return false

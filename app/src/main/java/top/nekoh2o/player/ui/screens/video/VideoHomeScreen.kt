@@ -147,8 +147,8 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 onLogin = { showLogin = true },
                 onOpenDanmakuSettings = { showDanmakuSheet = true },
                 onOpenPlayerSettings = { showPlayerSheet = true },
-                onProgress = { _, _ -> },
-                onSendDanmakuClick = {}
+                onToggleDanmaku = { on -> settingsStore.update { it.copy(danmaku = it.danmaku.copy(enabled = on)) } },
+                onProgress = { _, _ -> }
             )
         }
     }

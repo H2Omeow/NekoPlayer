@@ -14,10 +14,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -31,8 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
@@ -49,7 +47,6 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
@@ -87,6 +84,25 @@ private fun biliHeaders(): Map<String, String> {
     return headers
 }
 
+/** 播放器的暂停状态和恢复入口，供视频页收起播放器、显示「继续播放」条时使用。 */
+@Stable
+class VideoPlayerHandle {
+    /** 用户暂停或已播放完毕；缓冲中不算暂停。 */
+    var paused by mutableStateOf(false)
+        internal set
+    var ended by mutableStateOf(false)
+        internal set
+    internal var onResume: () -> Unit = {}
+    internal var readPosition: () -> Long? = { null }
+
+    fun resume() = onResume()
+
+    /** 此刻的播放进度；播放器还没建好时为 null。 */
+    fun currentPosition(): Long? = readPosition()
+}
+
+private const val LONG_PRESS_MS = 420L
+
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerBox(
@@ -105,6 +121,13 @@ fun VideoPlayerBox(
     onOpenPlayerSettings: () -> Unit,
     onSelectQuality: (Int) -> Unit = {},
     onFatalError: () -> Unit = {},
+    /** 连播放地址都没取到时的原因，点画面重试。 */
+    loadError: String? = null,
+    onRetryLoad: () -> Unit = {},
+    onToggleDanmaku: (Boolean) -> Unit = {},
+    handle: VideoPlayerHandle = remember { VideoPlayerHandle() },
+    /** 播放器正在收起（高度小于完整高度）：不显示控制条，也不响应亮度/音量滑动。 */
+    collapsing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -149,15 +172,23 @@ fun VideoPlayerBox(
     var ended by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(playerSettings.defaultSpeed) }
 
+    // 监听器和手势识别器都只创建一次，里面要用到最新的回调、设置和收起状态
+    val currentOnEnded by rememberUpdatedState(onEnded)
+    val currentOnFatalError by rememberUpdatedState(onFatalError)
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentLoadError by rememberUpdatedState(loadError)
+    val currentOnRetryLoad by rememberUpdatedState(onRetryLoad)
+    val currentSettings by rememberUpdatedState(playerSettings)
+    val currentCollapsing by rememberUpdatedState(collapsing)
+
     // 播放器事件
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_ENDED) {
-                    ended = true
-                    onEnded()
-                }
+                // 播完后往回拖进度会离开 ENDED，「已播放完毕」要跟着消失
+                ended = state == Player.STATE_ENDED
+                if (ended) currentOnEnded()
                 if (state == Player.STATE_READY) {
                     errorText = null
                     durationMs = exo.duration.coerceAtLeast(0L)
@@ -168,15 +199,36 @@ fun VideoPlayerBox(
                 isPlaying = playing
             }
 
+            override fun onEvents(player: Player, events: Player.Events) {
+                val finished = player.playbackState == Player.STATE_ENDED
+                handle.ended = finished
+                handle.paused = finished || !player.playWhenReady
+            }
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 errorText = error.errorCodeName + "：" + (error.message ?: tr("播放失败"))
                 buffering = false
                 // 直链失效、或本机解不了这一档（如 4K）时，交给上层换链接并降一档清晰度
-                if (error.errorCode in RetryableErrors) onFatalError()
+                if (error.errorCode in RetryableErrors) currentOnFatalError()
             }
         }
         exo.addListener(listener)
-        onDispose { exo.removeListener(listener) }
+        // 切到另一个视频会换一个播放器，别把上一个的暂停状态带过来
+        handle.paused = false
+        handle.ended = false
+        handle.readPosition = { exo.currentPosition.coerceAtLeast(0L) }
+        handle.onResume = {
+            if (exo.playbackState == Player.STATE_ENDED) {
+                ended = false
+                exo.seekTo(0)
+            }
+            exo.play()
+        }
+        onDispose {
+            exo.removeListener(listener)
+            handle.onResume = {}
+            handle.readPosition = { null }
+        }
     }
 
     // 媒体源切换：只在首次使用导航带入的进度，之后换源/重试都从当前位置继续
@@ -224,7 +276,7 @@ fun VideoPlayerBox(
     LaunchedEffect(exo) {
         while (isActive) {
             delay(2000)
-            if (durationMs > 0) onProgress(positionMs, durationMs)
+            if (durationMs > 0) currentOnProgress(positionMs, durationMs)
         }
     }
 
@@ -243,13 +295,25 @@ fun VideoPlayerBox(
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
-    var seekPreviewMs by remember { mutableLongStateOf(-1L) }
+    var seekPreviewMs by remember { mutableStateOf<Long?>(null) }
     var gestureHint by remember { mutableStateOf<String?>(null) }
     var hintValue by remember { mutableFloatStateOf(0f) }
     var draggingBrightness by remember { mutableStateOf(false) }
+    var speedBeforeBoost by remember { mutableFloatStateOf(1f) }
+    // 双击快进/后退的提示没有「松手」时机，显示一会儿自己消失
+    var seekHint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(seekHint) {
+        if (seekHint != null) {
+            delay(800)
+            seekHint = null
+        }
+    }
 
-    LaunchedEffect(controlsVisible, isPlaying) {
-        if (controlsVisible && isPlaying) {
+    // 拖进度条或开着菜单时不自动隐藏控制条
+    var menuOpen by remember { mutableStateOf(false) }
+    val holdControls = seekPreviewMs != null || menuOpen
+    LaunchedEffect(controlsVisible, isPlaying, holdControls) {
+        if (controlsVisible && isPlaying && !holdControls) {
             delay((playerSettings.autoHideControlsSec.coerceIn(1, 12) * 1000).toLong())
             controlsVisible = false
         }
@@ -261,54 +325,49 @@ fun VideoPlayerBox(
         modifier
             .background(Color.Black)
             .pointerInput(Unit) {
-                detectTapGestures(
+                detectVideoGestures(
+                    longPressMillis = LONG_PRESS_MS,
+                    boostEnabled = { currentSettings.longPressSpeed > 1f },
+                    dragEnabled = { !currentCollapsing },
                     onTap = {
                         if (errorText != null) {
                             // 出错后播放器仍保留当前播放源（DASH 时是合并后的音视频），原地重新准备即可
                             errorText = null
                             exo.prepare()
                             exo.playWhenReady = true
+                        } else if (currentLoadError != null) {
+                            currentOnRetryLoad()
+                        } else if (currentCollapsing) {
+                            // 收起途中没有控制条，点画面就是继续播放（随后自动展开）
+                            handle.resume()
                         } else {
                             controlsVisible = !controlsVisible
                         }
                     },
                     onDoubleTap = { offset ->
                         val half = size.width / 2f
-                        val step = playerSettings.doubleTapSeekSec.coerceIn(3, 60) * 1000L
+                        val step = currentSettings.doubleTapSeekSec.coerceIn(3, 60) * 1000L
                         if (offset.x < half * 0.72f) {
                             exo.seekTo((exo.currentPosition - step).coerceAtLeast(0))
-                            gestureHint = tr("◀◀ 后退 {seconds} 秒", "seconds" to step / 1000)
+                            seekHint = tr("◀◀ 后退 {seconds} 秒", "seconds" to step / 1000)
                         } else if (offset.x > size.width - half * 0.72f) {
                             exo.seekTo((exo.currentPosition + step).coerceAtMost(durationMs.coerceAtLeast(0)))
-                            gestureHint = tr("快进 {seconds} 秒 ▶▶", "seconds" to step / 1000)
+                            seekHint = tr("快进 {seconds} 秒 ▶▶", "seconds" to step / 1000)
                         } else {
-                            if (exo.isPlaying) exo.pause() else exo.play()
+                            if (handle.paused) handle.resume() else exo.pause()
                         }
                     },
-                    onPress = {
-                        coroutineScope {
-                            val base = speed
-                            var boosted = false
-                            val job = if (playerSettings.longPressSpeed > 1f) launch {
-                                delay(420)
-                                boosted = true
-                                speed = playerSettings.longPressSpeed
-                                exo.setPlaybackSpeed(speed)
-                                gestureHint = tr("{speed}× 倍速播放中", "speed" to playerSettings.longPressSpeed)
-                            } else null
-                            tryAwaitRelease()
-                            job?.cancel()
-                            if (boosted) {
-                                speed = base
-                                exo.setPlaybackSpeed(base)
-                                gestureHint = null
-                            }
-                        }
-                    }
-                )
-            }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
+                    onBoostStart = {
+                        speedBeforeBoost = speed
+                        speed = currentSettings.longPressSpeed
+                        exo.setPlaybackSpeed(speed)
+                        gestureHint = tr("{speed}× 倍速播放中", "speed" to speed)
+                    },
+                    onBoostEnd = {
+                        speed = speedBeforeBoost
+                        exo.setPlaybackSpeed(speed)
+                        gestureHint = null
+                    },
                     onDragStart = { offset ->
                         draggingBrightness = offset.x < size.width / 2f
                         hintValue = if (draggingBrightness) {
@@ -319,22 +378,20 @@ fun VideoPlayerBox(
                         }
                     },
                     onDragEnd = { gestureHint = null },
-                    onDragCancel = { gestureHint = null },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        val delta = -dragAmount / size.height * playerSettings.gestureSensitivity
-                        if (draggingBrightness) {
-                            val w = activity?.window ?: return@detectVerticalDragGestures
-                            val next = (hintValue + delta * 1.4f).coerceIn(0.02f, 1f)
-                            w.attributes = w.attributes.apply { screenBrightness = next }
-                            hintValue = next
-                            gestureHint = tr("亮度 {percent}%", "percent" to (next * 100).toInt())
-                        } else {
+                    onDrag = { dragAmount ->
+                        val delta = -dragAmount / size.height * currentSettings.gestureSensitivity
+                        val window = activity?.window
+                        if (!draggingBrightness) {
                             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             val nextRatio = (hintValue + delta * 1.4f).coerceIn(0f, 1f)
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (nextRatio * max).toInt(), 0)
                             hintValue = nextRatio
                             gestureHint = tr("音量 {percent}%", "percent" to (nextRatio * 100).toInt())
+                        } else if (window != null) {
+                            val next = (hintValue + delta * 1.4f).coerceIn(0.02f, 1f)
+                            window.attributes = window.attributes.apply { screenBrightness = next }
+                            hintValue = next
+                            gestureHint = tr("亮度 {percent}%", "percent" to (next * 100).toInt())
                         }
                     }
                 )
@@ -367,7 +424,7 @@ fun VideoPlayerBox(
         )
 
         // 顶部/底部渐隐遮罩 + 控制条
-        AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = controlsVisible && !collapsing, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
@@ -383,37 +440,40 @@ fun VideoPlayerBox(
                 )
                 PlayerChrome(
                     title = title,
-                    isPlaying = isPlaying,
-                    positionMs = if (seekPreviewMs >= 0) seekPreviewMs else positionMs,
+                    isPlaying = !handle.paused,
+                    positionMs = seekPreviewMs ?: positionMs,
                     durationMs = durationMs,
                     bufferedMs = bufferedMs,
                     speed = speed,
-                    qualityLabel = source?.qualityLabel ?: tr("自动"),
+                    qualityLabel = source?.qualityLabel.orEmpty().ifBlank { tr("自动") },
                     acceptQuality = source?.acceptQuality.orEmpty(),
                     acceptLabels = source?.acceptLabels.orEmpty(),
                     onSelectQuality = onSelectQuality,
                     danmakuOn = danmakuSettings.enabled,
                     fullscreen = fullscreen,
                     onBack = onBack,
-                    onTogglePlay = { if (exo.isPlaying) exo.pause() else exo.play() },
+                    onTogglePlay = { if (handle.paused) handle.resume() else exo.pause() },
+                    onSeekPreview = { seekPreviewMs = it },
                     onSeek = { ms ->
-                        seekPreviewMs = ms
+                        // 先把显示的进度挪过去，不然松手后圆点会闪回原来的位置
+                        positionMs = ms
                         exo.seekTo(ms)
                     },
-                    onSeekFinished = { seekPreviewMs = -1L },
-                    onToggleDanmaku = onOpenDanmakuSettings,
-                    onSpeed = {
-                        val next = nextSpeed(speed)
+                    onToggleDanmaku = onToggleDanmaku,
+                    onOpenDanmakuSettings = onOpenDanmakuSettings,
+                    onSpeed = { next ->
                         speed = next
                         exo.setPlaybackSpeed(next)
                     },
+                    onMenuOpen = { menuOpen = it },
                     onToggleFullscreen = onToggleFullscreen,
                     onOpenPlayerSettings = onOpenPlayerSettings
                 )
             }
         }
 
-        if (buffering && errorText == null) {
+        val problem = errorText ?: loadError
+        if (buffering && problem == null) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
                 strokeWidth = 3.dp,
@@ -421,7 +481,7 @@ fun VideoPlayerBox(
             )
         }
 
-        if (errorText != null) {
+        if (problem != null) {
             Column(
                 Modifier
                     .align(Alignment.Center)
@@ -432,7 +492,7 @@ fun VideoPlayerBox(
             ) {
                 Icon(Icons.Filled.CloudOff, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(30.dp))
                 Spacer(Modifier.height(8.dp))
-                Text(errorText!!, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Text(problem, color = Color.White, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
                 Text(
                     tr("点击重试"),
@@ -446,7 +506,7 @@ fun VideoPlayerBox(
             }
         }
 
-        gestureHint?.let { hint ->
+        (gestureHint ?: seekHint)?.let { hint ->
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -487,17 +547,23 @@ fun VideoPlayerBox(
     }
 }
 
-private fun nextSpeed(current: Float): Float {
-    val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f)
-    val idx = steps.indexOfFirst { it > current + 0.01f }
-    return if (idx < 0) 0.5f else steps[idx]
-}
-
 private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
     this.then(Modifier.pointerInput(Unit) { detectTapGestures { onClick() } })
 
+private val SpeedSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f)
+
+private fun speedText(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}×" else "${speed}×"
+
+/** 控制条上的时间；刚开始播放时是 0:00，而不是「--:--」。 */
+private fun clockText(ms: Long): String = if (ms < 1000) "0:00" else formatPosition(ms)
+
+/**
+ * 控制条。竖屏小窗里上面一行是返回、清晰度、倍速、更多，下面一行是播放、进度、时间、全屏，中间完全留给画面；
+ * 标题和弹幕开关在小窗下方就有，只有全屏时才放进来。
+ */
 @Composable
-private fun PlayerChrome(
+internal fun PlayerChrome(
     title: String,
     isPlaying: Boolean,
     positionMs: Long,
@@ -512,23 +578,30 @@ private fun PlayerChrome(
     fullscreen: Boolean,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
+    onSeekPreview: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
-    onSeekFinished: () -> Unit,
-    onToggleDanmaku: () -> Unit,
-    onSpeed: () -> Unit,
+    onToggleDanmaku: (Boolean) -> Unit,
+    onOpenDanmakuSettings: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onMenuOpen: (Boolean) -> Unit,
     onToggleFullscreen: () -> Unit,
     onOpenPlayerSettings: () -> Unit
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxWidth < 560.dp
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Filled.ArrowBackIosNew, tr("返回"), tint = Color.White, modifier = Modifier.size(18.dp))
-                }
+    val qualities = remember(acceptQuality, acceptLabels) {
+        acceptQuality.mapIndexed { i, qn ->
+            qn to (acceptLabels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "${qn}P")
+        }
+    }
+    val speeds = SpeedSteps.map { it to speedText(it) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.ArrowBackIosNew, tr("返回"), tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+            if (fullscreen) {
                 Text(
                     title,
                     color = Color.White,
@@ -537,181 +610,104 @@ private fun PlayerChrome(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onOpenPlayerSettings) {
-                    Icon(Icons.Outlined.MoreVert, tr("更多"), tint = Color.White)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (compact) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PlayPauseButton(isPlaying, onTogglePlay, 36.dp)
-                        Text(
-                            "${formatPosition(positionMs)} / ${formatPosition(durationMs)}",
-                            color = Color.White.copy(alpha = 0.92f),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        SeekBar(
-                            positionMs = positionMs,
-                            bufferedMs = bufferedMs,
-                            durationMs = durationMs,
-                            onSeek = onSeek,
-                            onSeekFinished = onSeekFinished,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DanmakuButton(danmakuOn, onToggleDanmaku, 34.dp)
-                        Spacer(Modifier.weight(1f))
-                        QualityChip(qualityLabel, acceptQuality, acceptLabels, onSelectQuality)
-                        Spacer(Modifier.width(6.dp))
-                        SpeedChip(speed, onSpeed)
-                        Spacer(Modifier.width(2.dp))
-                        IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                                tr("全屏"),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
             } else {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PlayPauseButton(isPlaying, onTogglePlay, 40.dp)
-                    Text(
-                        "${formatPosition(positionMs)} / ${formatPosition(durationMs)}",
-                        color = Color.White.copy(alpha = 0.92f),
-                        style = MaterialTheme.typography.labelMedium
+                Spacer(Modifier.weight(1f))
+                ChromeMenu(qualityLabel, tr("选择清晰度"), qualities, onSelectQuality, onMenuOpen)
+                ChromeMenu(speedText(speed), tr("倍速"), speeds, onSpeed, onMenuOpen)
+            }
+            IconButton(onClick = onOpenPlayerSettings) {
+                Icon(Icons.Outlined.MoreVert, tr("更多"), tint = Color.White)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = if (fullscreen) 12.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (isPlaying) tr("暂停") else tr("播放"),
+                    tint = Color.White
+                )
+            }
+            VideoSeekBar(
+                positionMs = positionMs,
+                bufferedMs = bufferedMs,
+                durationMs = durationMs,
+                onPreview = onSeekPreview,
+                onSeek = onSeek,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "${clockText(positionMs)} / ${formatPosition(durationMs)}",
+                color = Color.White.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+            if (fullscreen) {
+                Spacer(Modifier.width(8.dp))
+                IconButton(onClick = { onToggleDanmaku(!danmakuOn) }) {
+                    Icon(
+                        if (danmakuOn) Icons.Filled.Subtitles else Icons.Outlined.SubtitlesOff,
+                        tr("显示弹幕"),
+                        tint = if (danmakuOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)
                     )
-                    Spacer(Modifier.width(12.dp))
-                    SeekBar(
-                        positionMs = positionMs,
-                        bufferedMs = bufferedMs,
-                        durationMs = durationMs,
-                        onSeek = onSeek,
-                        onSeekFinished = onSeekFinished,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    DanmakuButton(danmakuOn, onToggleDanmaku, 36.dp)
-                    QualityChip(qualityLabel, acceptQuality, acceptLabels, onSelectQuality)
-                    Spacer(Modifier.width(8.dp))
-                    SpeedChip(speed, onSpeed)
-                    IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                            tr("全屏"),
-                            tint = Color.White
-                        )
-                    }
                 }
+                IconButton(onClick = onOpenDanmakuSettings) {
+                    Icon(Icons.Outlined.Tune, tr("弹幕设置"), tint = Color.White)
+                }
+                ChromeMenu(qualityLabel, tr("选择清晰度"), qualities, onSelectQuality, onMenuOpen)
+                ChromeMenu(speedText(speed), tr("倍速"), speeds, onSpeed, onMenuOpen)
+            }
+            IconButton(onClick = onToggleFullscreen) {
+                Icon(
+                    if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                    if (fullscreen) tr("退出全屏") else tr("全屏"),
+                    tint = Color.White
+                )
             }
         }
     }
 }
 
+/** 控制条上的文字按钮，点开是一个单选菜单（清晰度、倍速）。 */
 @Composable
-private fun PlayPauseButton(isPlaying: Boolean, onTogglePlay: () -> Unit, size: Dp) {
-    IconButton(onClick = onTogglePlay, modifier = Modifier.size(size)) {
-        Icon(
-            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            if (isPlaying) tr("暂停") else tr("播放"),
-            tint = Color.White
-        )
-    }
-}
-
-@Composable
-private fun DanmakuButton(danmakuOn: Boolean, onToggleDanmaku: () -> Unit, size: Dp) {
-    IconButton(onClick = onToggleDanmaku, modifier = Modifier.size(size)) {
-        Icon(
-            if (danmakuOn) Icons.Filled.Subtitles else Icons.Outlined.SubtitlesOff,
-            tr("弹幕"),
-            tint = if (danmakuOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)
-        )
-    }
-}
-
-@Composable
-private fun QualityChip(
+private fun <T> ChromeMenu(
     label: String,
-    acceptQuality: List<Int>,
-    acceptLabels: List<String>,
-    onSelect: (Int) -> Unit
+    description: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    onOpen: (Boolean) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val options = remember(acceptQuality, acceptLabels) {
-        acceptQuality.mapIndexed { idx, qn ->
-            qn to (acceptLabels.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: "${qn}P")
-        }
+    fun show(open: Boolean) {
+        expanded = open
+        onOpen(open)
     }
     Box {
-        Text(
-            label.ifBlank { tr("自动") },
-            color = Color.White.copy(alpha = 0.85f),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier
+        Box(
+            Modifier
+                .height(40.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.14f))
-                .clickableNoRipple { if (options.size > 1) expanded = true }
-                .padding(horizontal = 8.dp, vertical = 3.dp)
-        )
-        NekoDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (qn, text) ->
-                DropdownMenuItem(text = { Text(text) }, onClick = { expanded = false; onSelect(qn) })
+                .clickable(enabled = options.size > 1, role = Role.Button, onClickLabel = description) { show(true) }
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+        NekoDropdownMenu(expanded = expanded, onDismissRequest = { show(false) }) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(text, color = if (text == label) MaterialTheme.colorScheme.primary else Color.Unspecified)
+                    },
+                    onClick = { show(false); onSelect(value) }
+                )
             }
         }
     }
-}
-
-@Composable
-private fun SpeedChip(speed: Float, onSpeed: () -> Unit) {
-    Text(
-        if (speed == speed.toInt().toFloat()) "${speed.toInt()}×" else "${speed}×",
-        color = Color.White.copy(alpha = 0.85f),
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.14f))
-            .clickableNoRipple { onSpeed() }
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-    )
-}
-
-@Composable
-private fun SeekBar(
-    positionMs: Long,
-    bufferedMs: Long,
-    durationMs: Long,
-    onSeek: (Long) -> Unit,
-    onSeekFinished: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (durationMs <= 0L) {
-        Box(modifier.height(24.dp))
-        return
-    }
-    Slider(
-        value = positionMs.coerceIn(0L, durationMs).toFloat(),
-        valueRange = 0f..durationMs.toFloat(),
-        onValueChange = { onSeek(it.toLong()) },
-        onValueChangeFinished = onSeekFinished,
-        colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = MaterialTheme.colorScheme.primary,
-            inactiveTrackColor = Color.White.copy(alpha = 0.24f)
-        ),
-        modifier = modifier.height(24.dp)
-    )
 }
 
 private fun Context.findActivity(): ComponentActivity? {

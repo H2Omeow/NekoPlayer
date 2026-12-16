@@ -226,4 +226,22 @@ class BiliClientActionTest {
         assertTrue(BiliSession.isLogin())
         assertEquals("neko", BiliSession.account.value.name)
     }
+
+    @Test
+    fun upCardReadsFollowersAndVideoCount() = runBlocking {
+        replies["/x/web-interface/card"] =
+            """{"code":0,"data":{"card":{"mid":"1","fans":268000},"following":false,"archive_count":143,"follower":268000}}"""
+        assertEquals(UpCard(followers = 268_000, videos = 143), client.upCard(1))
+    }
+
+    @Test
+    fun upCardReportsServerError() = runBlocking {
+        replies["/x/web-interface/card"] = """{"code":-404,"message":"啥都木有"}"""
+        try {
+            client.upCard(1)
+            fail("应该抛出异常")
+        } catch (e: BiliHttpException) {
+            assertEquals(-404, e.code)
+        }
+    }
 }

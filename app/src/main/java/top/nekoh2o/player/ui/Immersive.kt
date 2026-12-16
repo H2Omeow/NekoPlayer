@@ -9,4 +9,7 @@ import androidx.compose.runtime.setValue
  */
 object Immersive {
     var active by mutableStateOf(false)
+
+    /** 视频播放页：收起底部导航和迷你播放器，侧边导航保留。 */
+    var videoPage by mutableStateOf(false)
 }
