@@ -191,6 +191,7 @@ bool FlutterWindow::OnCreate() {
 
   desktop_integration_ = std::make_unique<DesktopIntegration>(flutter_controller_->engine()->messenger(), GetHandle());
   lyrics_view_ = std::make_unique<LyricsView>(flutter_controller_->engine()->messenger(), GetHandle(), view);
+  web_login_ = std::make_unique<WebLogin>(flutter_controller_->engine()->messenger(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -212,6 +213,7 @@ void FlutterWindow::OnDestroy() {
   g_filtered_view = nullptr;
   g_original_view_proc = nullptr;
   g_block_accessibility = false;
+  web_login_.reset();
   lyrics_view_.reset();
   desktop_integration_.reset();
   if (flutter_controller_) {

@@ -8,12 +8,14 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "desktop_integration.h"
 #include "lyrics_view.h"
+#include "web_login.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   DesktopIntegration* integration;
   LyricsView* lyrics_view;
+  WebLogin* web_login;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -265,6 +267,7 @@ static void my_application_activate(GApplication* application) {
   g_signal_connect_swapped(window, "destroy", G_CALLBACK(window_destroy_cb),
                            self);
   self->lyrics_view = lyrics_view_new(view, GTK_OVERLAY(overlay));
+  self->web_login = web_login_new(view, window);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -311,6 +314,8 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  web_login_free(self->web_login);
+  self->web_login = nullptr;
   lyrics_view_free(self->lyrics_view);
   self->lyrics_view = nullptr;
   desktop_integration_free(self->integration);

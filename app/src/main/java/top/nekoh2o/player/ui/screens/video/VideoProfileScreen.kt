@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
@@ -69,6 +70,7 @@ fun VideoProfileScreen(
     onLogin: () -> Unit,
     onOpenVideo: (String) -> Unit,
     onOpenLibrary: (LibraryKind) -> Unit,
+    onOpenUploads: () -> Unit,
     onOpenCloudFiles: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     onOpenDanmakuSettings: () -> Unit,
@@ -103,6 +105,7 @@ fun VideoProfileScreen(
                         if (account.isLogin) {
                             ProfileRow(Icons.Outlined.History, LibraryKind.HISTORY.label, tr("账号在各个设备上看过的视频")) { onOpenLibrary(LibraryKind.HISTORY) }
                             ProfileRow(Icons.Outlined.StarOutline, LibraryKind.FAVORITES.label, tr("B 站收藏夹，可以全部当音乐播放")) { onOpenLibrary(LibraryKind.FAVORITES) }
+                            ProfileRow(Icons.Outlined.VideoLibrary, tr("我的投稿"), tr("自己发布的视频和动态")) { onOpenUploads() }
                             ProfileRow(Icons.Outlined.WatchLater, LibraryKind.LATER.label, tr("在 B 站加入稍后再看的视频")) { onOpenLibrary(LibraryKind.LATER) }
                         }
                         ProfileRow(Icons.Outlined.CloudUpload, tr("云存储"), tr("上传文件、分享链接、查看额度")) { onOpenCloudFiles() }

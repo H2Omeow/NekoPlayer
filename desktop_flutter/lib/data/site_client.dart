@@ -72,6 +72,25 @@ class SiteClient {
     }
   }
 
+  /// 领取一次性注册码，账户中心注册时要填。
+  Future<({String code, int expiresIn})> registerCode() async {
+    final Map<String, dynamic> response;
+    try {
+      response = await _transport(
+        SiteRequest(Uri.https('account.nekoh2o.top', '/api/register-code'), 'POST', '', body: const {}),
+      );
+    } on MusicSearchException {
+      rethrow;
+    } catch (_) {
+      throw MusicSearchException(tr('没能获取注册码，请检查网络后重试。'));
+    }
+    final data = response['data'];
+    if (response['code'] != 0 || data is! Map || data['code'] is! String) {
+      throw MusicSearchException(tr('没能获取注册码，请稍后再试。'));
+    }
+    return (code: data['code'] as String, expiresIn: (data['expiresIn'] as num?)?.toInt() ?? 600);
+  }
+
   Future<Map<String, dynamic>> me(String token) async {
     final body = await _request('auth/sso/me', token);
     if (body['user'] is! Map<String, dynamic>) {
@@ -213,8 +232,13 @@ class SiteClient {
   }
 
   static Future<Map<String, dynamic>> _send(SiteRequest request) async {
+    // 账户中心只用来领注册码，不带登录凭据
+    final registering =
+        request.uri.host == 'account.nekoh2o.top' &&
+        request.uri.path == '/api/register-code' &&
+        request.token.isEmpty;
     if (request.uri.scheme != 'https' ||
-        request.uri.host != 'player.nekoh2o.top' ||
+        (request.uri.host != 'player.nekoh2o.top' && !registering) ||
         request.uri.port != 443 ||
         request.uri.userInfo.isNotEmpty) {
       throw       MusicSearchException(tr('拒绝向非本站地址发送登录凭据。'));
@@ -246,6 +270,13 @@ class SiteClient {
         }
         if (response.statusCode == 401) {
           throw       MusicSearchException(tr('本站登录已过期，请重新登录。'));
+        }
+        if (registering && response.statusCode != 200) {
+          throw MusicSearchException(
+            response.statusCode == 429
+                ? tr('获取太频繁，请稍后再试。')
+                : tr('没能获取注册码，请稍后再试。'),
+          );
         }
         if (response.statusCode != 200 && response.statusCode != 409) {
           throw MusicSearchException(

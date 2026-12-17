@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.social
 
+import top.nekoh2o.player.ui.components.RegisterAccountButton
 import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.theme.NekoDefaults
 
@@ -131,6 +132,7 @@ private fun LoginPrompt(onLogin: () -> Unit) {
         )
         Spacer(Modifier.height(NekoSpace.xl))
         Button(onClick = onLogin) { Text(tr("登录 NekoPlayer 账号")) }
+        RegisterAccountButton()
     }
 }
 

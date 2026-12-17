@@ -304,7 +304,7 @@ def files_for(platform: str, web: Path) -> list[Path]:
     result: list[Path] = []
     if not web.is_dir():
         return result
-    for name in ("index.html", "share.html", "server.js", "social.mjs", "site-comments.mjs"):
+    for name in ("index.html", "share.html", "server.js", "social.mjs", "site-comments.mjs", "shared-lyrics.mjs"):
         path = web / name
         if path.exists():
             result.append(path)

@@ -1,0 +1,137 @@
+// B 站视频的歌词修正：谁修正过，别人播放同一个视频时就直接用。
+//
+// 一个视频（分 P 分开算）留最近 20 个版本，最新的生效；撤回自己的修正会退回上一个版本。
+// 挂在 /social/ 下面，沿用 nginx 里「不缓存、转到本站服务」的那条规则。
+import { DatabaseSync } from 'node:sqlite';
+import { chmodSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { t as translateMessage, resolveLocale } from './server-i18n.mjs';
+
+const MAX_BYTES = 80 * 1024;
+const MAX_LINES = 1000;
+const KEEP_VERSIONS = 20;
+const WRITES_PER_HOUR = 60;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const TIMED = /^\[(?:\d{1,3}:\d{2}(?:[.:]\d{1,3})?|\d{1,9},\d{1,9})\]/;
+
+const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+
+const videoKey = (value) => {
+  const match = /^(BV[0-9A-Za-z]{10})(?:_p(\d{1,4}))?$/.exec(typeof value === 'string' ? value : '');
+  if (!match) fail(400, '无效的视频编号');
+  const page = Number(match[2] || 1);
+  return page > 1 ? `${match[1]}_p${page}` : match[1];
+};
+
+const timedText = (value, optional) => {
+  if (optional && (value == null || value === '')) return '';
+  if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_BYTES) fail(400, '歌词太长');
+  const clean = value.replace(/\r\n?/g, '\n').trim();
+  if (CONTROL.test(clean)) fail(400, '歌词里有无效字符');
+  const lines = clean.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines.length > MAX_LINES) fail(400, '歌词太长');
+  if (lines.some((line) => !TIMED.test(line))) fail(400, '每行歌词都要有时间');
+  if (!optional && !lines.length) fail(400, '歌词不能为空');
+  return lines.join('\n');
+};
+
+const identity = (user) => {
+  if (!user?.id || typeof user.id === 'object') fail(401, '请先登录本站账号');
+  return { id: String(user.id), name: String(user.username || '用户').slice(0, 80) };
+};
+
+export function createLyricStore(filename, { now = () => Date.now() } = {}) {
+  if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(filename);
+  if (filename !== ':memory:') chmodSync(filename, 0o600);
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS lyrics (
+      version INTEGER PRIMARY KEY AUTOINCREMENT,
+      video TEXT NOT NULL,
+      author TEXT NOT NULL,
+      name TEXT NOT NULL,
+      lyric TEXT NOT NULL,
+      translation TEXT NOT NULL,
+      created INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS lyric_video ON lyrics(video, version DESC);
+    CREATE TABLE IF NOT EXISTS lyric_writes (user TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS lyric_write_user ON lyric_writes(user, created);
+  `);
+  const latest = (video) => db.prepare('SELECT * FROM lyrics WHERE video=? ORDER BY version DESC LIMIT 1').get(video);
+  const dto = (row, uid) => row ? {
+    video: row.video, version: row.version, lyric: row.lyric, translation: row.translation,
+    userName: row.name, updatedAt: row.created, owned: !!uid && row.author === uid,
+  } : null;
+  const transaction = (action) => {
+    db.exec('BEGIN IMMEDIATE');
+    try { const result = action(); db.exec('COMMIT'); return result; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  };
+  const throttle = (uid) => {
+    const cutoff = now() - 3600 * 1000;
+    db.prepare('DELETE FROM lyric_writes WHERE created<?').run(cutoff);
+    const used = db.prepare('SELECT COUNT(*) AS n FROM lyric_writes WHERE user=?').get(uid).n;
+    if (used >= WRITES_PER_HOUR) fail(429, '操作过于频繁，请稍后再试');
+    db.prepare('INSERT INTO lyric_writes VALUES(?,?)').run(uid, now());
+  };
+  return {
+    get(video, user) { return dto(latest(videoKey(video)), user?.id ? String(user.id) : ''); },
+    save({ video, lyric, translation } = {}, user) {
+      const auth = identity(user);
+      const key = videoKey(video);
+      const main = timedText(lyric, false);
+      const extra = timedText(translation, true);
+      return transaction(() => {
+        throttle(auth.id);
+        const current = latest(key);
+        // 内容一样就不占一个版本
+        if (current && current.lyric === main && current.translation === extra) return dto(current, auth.id);
+        db.prepare('INSERT INTO lyrics(video,author,name,lyric,translation,created) VALUES(?,?,?,?,?,?)')
+          .run(key, auth.id, auth.name, main, extra, now());
+        db.prepare(`DELETE FROM lyrics WHERE video=? AND version NOT IN
+          (SELECT version FROM lyrics WHERE video=? ORDER BY version DESC LIMIT ?)`).run(key, key, KEEP_VERSIONS);
+        return dto(latest(key), auth.id);
+      });
+    },
+    /** 撤回自己最新的修正，返回退回到的版本。 */
+    withdraw(video, user) {
+      const auth = identity(user);
+      const key = videoKey(video);
+      return transaction(() => {
+        throttle(auth.id);
+        const current = latest(key);
+        if (!current) fail(404, '这个视频没有修正过的歌词');
+        if (current.author !== auth.id) fail(403, '只能撤回自己的修正');
+        db.prepare('DELETE FROM lyrics WHERE version=?').run(current.version);
+        return dto(latest(key), auth.id);
+      });
+    },
+    close() { db.close(); },
+  };
+}
+
+/** [jsonParser] 要放得下最大的歌词，例如 `express.json({ limit: '256kb' })`。 */
+export function installSharedLyrics(app, { dataRoot, resolveUser, jsonParser }) {
+  const store = createLyricStore(join(dataRoot, 'lyrics', 'lyrics.sqlite'));
+  const bearer = (req) => /^Bearer\s+\S+$/i.test(req.get('Authorization') || '');
+  // 只认客户端带的令牌：网页会话不能用来写，防止跨站请求
+  const user = (req) => (bearer(req) ? resolveUser({ headers: req.headers })?.user : null);
+  const handle = (action) => (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.set('X-Accel-Expires', '0');
+    try {
+      res.json({ code: 0, lyric: action(req) });
+    } catch (error) {
+      const status = error.status || 500;
+      if (status >= 500) console.error('[歌词]', error);
+      const message = status >= 500 ? '歌词服务暂时不可用' : error.message;
+      res.status(status).json({ code: status, msg: translateMessage(resolveLocale(req), message) });
+    }
+  };
+  app.get('/social/lyrics', handle((req) => store.get(req.query.video, user(req))));
+  app.put('/social/lyrics', jsonParser, handle((req) => store.save(req.body || {}, user(req))));
+  app.delete('/social/lyrics', handle((req) => store.withdraw(req.query.video, user(req))));
+  return store;
+}

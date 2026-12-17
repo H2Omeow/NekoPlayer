@@ -40,7 +40,7 @@ target_compile_definitions(nekoplayer_desktop_integration PRIVATE NOMINMAX _HAS_
 target_compile_options(nekoplayer_desktop_integration PRIVATE /EHsc /utf-8)
 target_link_libraries(nekoplayer_desktop_integration PRIVATE flutter flutter_wrapper_app windowsapp gdi32 user32 shell32 dxgi)
 target_link_libraries(${BINARY_NAME} PRIVATE nekoplayer_desktop_integration)
-add_library(nekoplayer_lyrics_view STATIC "lyrics_view.cpp")
+add_library(nekoplayer_lyrics_view STATIC "lyrics_view.cpp" "web_login.cpp")
 target_compile_features(nekoplayer_lyrics_view PRIVATE cxx_std_20)
 target_compile_definitions(nekoplayer_lyrics_view PRIVATE NOMINMAX _HAS_EXCEPTIONS=1)
 target_compile_options(nekoplayer_lyrics_view PRIVATE /EHsc /utf-8)

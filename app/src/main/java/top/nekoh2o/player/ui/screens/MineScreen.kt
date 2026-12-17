@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens
 
+import top.nekoh2o.player.ui.components.RegisterAccountButton
 import androidx.activity.compose.BackHandler
 
 import top.nekoh2o.player.ui.components.NekoAlertDialog
@@ -82,11 +83,15 @@ fun MineScreen(
     vm: PlayerViewModel,
     libraryTab: LibraryTab,
     onLibraryTab: (LibraryTab) -> Unit,
-    onStartSsoLogin: () -> Unit
+    onStartSsoLogin: () -> Unit,
+    /** 从链接打开的文件分享口令，转到云存储里处理。 */
+    cloudShare: String? = null,
+    onCloudShareOpened: () -> Unit = {}
 ) {
     val state by vm.ui.collectAsState()
     val sync by vm.cloudSync.state.collectAsState()
     var page by remember { mutableStateOf(MinePage.HOME) }
+    LaunchedEffect(cloudShare) { if (cloudShare != null) page = MinePage.CLOUD_FILES }
     var openedPlaylist by remember { mutableIntStateOf(-1) }
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -106,7 +111,11 @@ fun MineScreen(
             onLogin = { page = MinePage.KUGOU_LOGIN }
         )
         page == MinePage.CLOUD_SYNC -> CloudSyncScreen(vm) { page = MinePage.HOME }
-        page == MinePage.CLOUD_FILES -> CloudFilesScreen(onLogin = onStartSsoLogin) { page = MinePage.HOME }
+        page == MinePage.CLOUD_FILES -> CloudFilesScreen(
+            onLogin = onStartSsoLogin,
+            sharedToken = cloudShare,
+            onSharedOpened = onCloudShareOpened
+        ) { page = MinePage.HOME }
         openedPlaylist in state.playlists.indices -> PlaylistDetail(
             playlist = state.playlists[openedPlaylist],
             actions = actions,
@@ -266,7 +275,10 @@ private fun ProfileCard(
             if (state.loggedIn) {
                 OutlinedButton(onClick = onLogout, colors = NekoDefaults.outlinedButtonColors()) { Text(tr("退出")) }
             } else {
-                Button(onClick = onLogin) { Text(tr("登录")) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Button(onClick = onLogin) { Text(tr("登录")) }
+                    RegisterAccountButton()
+                }
             }
         }
     }

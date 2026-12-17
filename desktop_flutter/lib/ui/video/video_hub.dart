@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../player_controller.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_download.dart';
 import '../../video/bili_playback.dart';
 import '../../video/video_settings.dart';
 import 'video_player_page.dart';
@@ -30,6 +31,9 @@ class VideoHub extends ChangeNotifier {
   }
 
   final BiliClient client;
+
+  /// 视频下载；离开播放页也接着下。
+  late final downloads = BiliDownloads(client);
 
   /// 音乐播放器；单独测试视频页面时可以没有，这时不显示「当音乐播放」那些入口。
   final PlayerController? music;
@@ -193,6 +197,7 @@ class VideoHub extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    downloads.dispose();
     music?.engine.removeListener(_onMusic);
     _session?.removeListener(_onSession);
     _session?.dispose();

@@ -8,17 +8,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.nekoh2o.player.data.model.DownloadStatus
 import top.nekoh2o.player.data.model.DownloadTask
 import top.nekoh2o.player.data.model.DownloadedSong
+import top.nekoh2o.player.data.repo.VideoDownloadPhase
+import top.nekoh2o.player.data.repo.VideoDownloadTask
+import top.nekoh2o.player.data.repo.VideoDownloader
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.a11y.clickableRow
 import top.nekoh2o.player.ui.components.Artwork
@@ -35,6 +41,9 @@ fun DownloadManagerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     // 正在进行的任务（未完成）
     val active = state.downloadTasks.filter { it.status != DownloadStatus.DONE }
     val done = state.downloadedSongs
+    val context = LocalContext.current
+    val videos = remember(context) { VideoDownloader.get(context) }
+    val videoTasks by videos.tasks.collectAsState()
 
     var showDeleteConfirm by remember { mutableStateOf<top.nekoh2o.player.data.model.Song?>(null) }
 
@@ -66,12 +75,21 @@ fun DownloadManagerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(tr("下载管理"), onBack)
 
-        if (active.isEmpty() && done.isEmpty()) {
-            EmptyState(Icons.Outlined.Download, tr("还没有下载"), description = tr("在全屏播放器中点「下载」，选择音质后开始下载。"))
+        if (active.isEmpty() && done.isEmpty() && videoTasks.isEmpty()) {
+            EmptyState(Icons.Outlined.Download, tr("还没有下载"), description = tr("在全屏播放器或视频的「更多」里点「下载」。"))
             return@Column
         }
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
+            if (videoTasks.isNotEmpty()) {
+                item {
+                    SectionHeader(tr("视频 · {count}", "count" to videoTasks.size), Modifier.padding(start = NekoSpace.lg, top = NekoSpace.sm, bottom = NekoSpace.xs))
+                }
+                items(videoTasks.asReversed(), key = { "video:" + it.id }) { task ->
+                    VideoTaskRow(task, onRetry = { videos.retry(task) }, onRemove = { videos.remove(task) }, modifier = Modifier.animateItem())
+                }
+            }
+
             if (active.isNotEmpty()) {
                 item {
                     SectionHeader(tr("正在下载 · {count}", "count" to active.size), Modifier.padding(start = NekoSpace.lg, top = NekoSpace.sm, bottom = NekoSpace.xs))
@@ -127,6 +145,54 @@ fun DownloadManagerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
         }
     }
 }
+
+@Composable
+internal fun VideoTaskRow(task: VideoDownloadTask, onRetry: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(start = NekoSpace.lg, end = NekoSpace.xs, top = NekoSpace.sm, bottom = NekoSpace.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Movie, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(NekoSpace.md))
+        Column(Modifier.weight(1f)) {
+            Text(task.request.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            val detail = when (task.phase) {
+                VideoDownloadPhase.QUEUED -> tr("等待下载")
+                VideoDownloadPhase.DOWNLOADING ->
+                    if (task.total <= 0) tr("正在准备…")
+                    else listOf(task.qualityLabel, "${megabytes(task.received)} / ${megabytes(task.total)} MB").filter { it.isNotBlank() }.joinToString(" · ")
+                VideoDownloadPhase.MERGING -> tr("正在合并…")
+                VideoDownloadPhase.DONE -> task.files.joinToString("\n")
+                VideoDownloadPhase.FAILED -> task.error.orEmpty()
+            }
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (task.phase == VideoDownloadPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (task.phase == VideoDownloadPhase.DOWNLOADING && task.total > 0) {
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { (task.received.toFloat() / task.total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        if (task.phase == VideoDownloadPhase.FAILED) {
+            TextButton(onClick = onRetry, colors = NekoDefaults.textButtonColors()) { Text(tr("重试")) }
+        }
+        val finished = task.phase == VideoDownloadPhase.DONE || task.phase == VideoDownloadPhase.FAILED
+        IconButton(onClick = onRemove) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = if (finished) tr("移除记录，文件会留着") else tr("取消下载"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun megabytes(bytes: Long): String = String.format(java.util.Locale.ROOT, "%.1f", bytes / 1048576f)
 
 @Composable
 private fun ActiveTaskRow(task: DownloadTask, onRetry: () -> Unit, modifier: Modifier = Modifier) {

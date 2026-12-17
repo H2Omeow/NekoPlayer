@@ -331,7 +331,7 @@ class FakeBiliClient extends BiliClient {
       posts.where((post) => post.path == path).map((post) => post.data);
 
   @override
-  Future<Map<String, dynamic>> getJson(String url, {bool signed = false}) async {
+  Future<Map<String, dynamic>> getJson(String url, {bool signed = false, bool withLogin = true}) async {
     final uri = Uri.parse(url);
     requests.add(uri);
     final route = routes[uri.path];

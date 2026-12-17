@@ -200,11 +200,13 @@ class SettingsPage extends StatelessWidget {
               SettingsTile(
                 icon: Icons.cloud_outlined,
                 title: tr('云存储'),
-                subtitle: tr('上传文件、分享链接、查看额度与赞赏'),
+                subtitle: tr('上传下载文件、分享链接、每日任务与额度'),
                 onTap: () => push(
                   context,
                   CloudFilesPage(
                     accounts: catalog.accounts,
+                    social: social,
+                    player: player,
                     onLogin: () => push(
                       context,
                       CloudSyncPage(controller: cloudSync, site: site),

@@ -2,6 +2,7 @@ import '../i18n/tr.dart';
 import 'package:flutter/material.dart';
 
 import '../download_controller.dart';
+import '../video/bili_download.dart';
 import 'neko_theme.dart';
 import 'widgets/artwork.dart';
 import 'widgets/empty_state.dart';
@@ -12,10 +13,14 @@ class DownloadsPage extends StatelessWidget {
   const DownloadsPage({
     super.key,
     required this.controller,
+    this.videos,
     required this.onImport,
     required this.onPlay,
   });
   final DownloadController controller;
+
+  /// B 站视频的下载。
+  final BiliDownloads? videos;
   final Future<void> Function(DownloadTask task) onImport;
   final Future<void> Function(DownloadTask task) onPlay;
 
@@ -53,7 +58,7 @@ class DownloadsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
+    listenable: Listenable.merge([controller, videos]),
     builder: (context, _) => DetailPage(
       title: tr('下载管理'),
       children: [
@@ -61,7 +66,14 @@ class DownloadsPage extends StatelessWidget {
           InlineNotice(error, error: true),
           const SizedBox(height: NekoSpace.lg),
         ],
-        if (controller.tasks.isEmpty)
+        if (videos case final videos? when videos.tasks.isNotEmpty) ...[
+          SettingsSection(
+            title: tr('视频'),
+            children: [for (final task in videos.tasks.reversed) _VideoTile(task: task, downloads: videos)],
+          ),
+          const SizedBox(height: NekoSpace.lg),
+        ],
+        if (controller.tasks.isEmpty && (videos?.tasks.isEmpty ?? true))
                 Padding(
             padding: EdgeInsets.symmetric(vertical: NekoSpace.xxl),
             child: EmptyState(
@@ -70,8 +82,9 @@ class DownloadsPage extends StatelessWidget {
               description: tr('在歌曲的“⋯”菜单中选择“下载”。'),
             ),
           )
-        else
+        else if (controller.tasks.isNotEmpty)
           SettingsSection(
+            title: tr('歌曲'),
             description:
                 tr('一次只下载一首以降低占用，支持暂停和断点续传。') + tr('下载权限单独验证，不会用试听或播放链接代替。'),
             children: [
@@ -226,6 +239,79 @@ class _DownloadTile extends StatelessWidget {
                 child: Text(running ? tr('取消下载') : tr('移除记录')),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VideoTile extends StatelessWidget {
+  const _VideoTile({required this.task, required this.downloads});
+  final BiliDownloadTask task;
+  final BiliDownloads downloads;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final failed = task.phase == BiliDownloadPhase.failed;
+    final status = switch (task.phase) {
+      BiliDownloadPhase.queued => tr('排队中'),
+      BiliDownloadPhase.downloading => tr('下载中'),
+      BiliDownloadPhase.merging => tr('正在合并'),
+      BiliDownloadPhase.completed => tr('已完成'),
+      BiliDownloadPhase.failed => tr('失败'),
+    };
+    final total = task.total;
+    final details = [
+      if (task.qualityLabel.isNotEmpty) task.qualityLabel,
+      status,
+      if (task.phase == BiliDownloadPhase.downloading && total != null)
+        '${_DownloadTile.megabytes(task.received)} / ${_DownloadTile.megabytes(total)}',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: NekoSpace.lg, vertical: NekoSpace.md),
+      child: Row(
+        children: [
+          Icon(Icons.movie_outlined, color: colors.onSurfaceVariant),
+          const SizedBox(width: NekoSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodyLarge),
+                Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+                if (task.active) ...[
+                  const SizedBox(height: NekoSpace.xs),
+                  LinearProgressIndicator(
+                    value: task.phase == BiliDownloadPhase.merging || total == null || total == 0
+                        ? null
+                        : (task.received / total).clamp(0, 1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ],
+                if (task.error case final error?)
+                  Text(error, style: text.bodySmall?.copyWith(color: colors.error)),
+                for (final file in task.files)
+                  Tooltip(
+                    message: file,
+                    child: Text(file, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelSmall),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: NekoSpace.sm),
+          if (failed)
+            IconButton(
+              tooltip: tr('重试'),
+              onPressed: () => downloads.retry(task),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          IconButton(
+            tooltip: task.active ? tr('取消下载') : tr('移除记录'),
+            onPressed: () => downloads.remove(task),
+            icon: const Icon(Icons.close_rounded),
           ),
         ],
       ),

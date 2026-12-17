@@ -272,12 +272,12 @@ class BiliFeatureTest {
     @Test
     fun `lyrics need a close enough title`() = runBlocking {
         val line = listOf(top.nekoh2o.player.data.model.LyricLine(0.0, "故事的小黄花"))
-        fun audio(vararg names: String) = BiliAudio(
+        fun finder(vararg names: String) = BiliLyrics(
             client, searchSongs = { names.mapIndexed { i, name -> Song(i + 1L, name, "") } },
             lyricOf = { if (it == 2L) line else emptyList() }
         )
-        assertEquals("取最像的那首", line, audio("完全无关", "晴天").lyric(song()))
-        assertTrue(audio("完全无关", "大海").lyric(song()).isEmpty())
+        assertEquals("取最像的那首", line, finder("完全无关", "晴天").find(song()).lines)
+        assertTrue(finder("完全无关", "大海").find(song()).lines.isEmpty())
     }
 
     @Test

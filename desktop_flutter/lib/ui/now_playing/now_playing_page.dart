@@ -19,6 +19,7 @@ import '../shell/player_bar.dart';
 import '../timed_lyric_text.dart';
 import '../widgets/artwork.dart';
 import '../widgets/empty_state.dart';
+import 'lyric_tuning.dart';
 
 /// Full-window "now playing" view: artwork and transport on one side,
 /// synchronised lyrics (plain or the dynamic engine) on the other.
@@ -418,6 +419,8 @@ class _LyricsViewState extends State<LyricsView> {
   int activeLine = -1;
   List<LyricLine>? _lines;
   bool userScrolling = false;
+  bool tuning = false;
+  String? _track;
   Timer? resume;
 
   PlayerController get controller => widget.controller;
@@ -433,6 +436,10 @@ class _LyricsViewState extends State<LyricsView> {
   void update({bool jump = false}) {
     if (!mounted) return;
     final index = controller.lyricIndex;
+    if (_track != controller.current?.path) {
+      _track = controller.current?.path;
+      tuning = false;
+    }
     if (!identical(_lines, controller.lyrics)) {
       _lines = controller.lyrics;
       activeLine = -1;
@@ -471,12 +478,33 @@ class _LyricsViewState extends State<LyricsView> {
   Widget build(BuildContext context) {
     final lyrics = controller.lyrics;
     if (lyrics.isEmpty) {
+      if (controller.lyricLoading) return Center(child: Text(tr('正在找歌词…')));
+      final editable = controller.canEditLyrics;
       return EmptyState(
         icon: Icons.lyrics_outlined,
         title: tr('暂无歌词'),
-        description: tr('在线歌曲会自动获取歌词；本地歌曲可把同名 .lrc 文件放在音频旁边。'),
+        description: editable
+            ? tr('没有找到这个视频的歌词，可以自己粘贴一份。')
+            : tr('在线歌曲会自动获取歌词；本地歌曲可把同名 .lrc 文件放在音频旁边。'),
+        action: editable
+            ? FilledButton.tonal(onPressed: () => editLyrics(context, controller), child: Text(tr('添加歌词')))
+            : null,
       );
     }
+    return Column(
+      children: [
+        Expanded(child: _lyricLines(context, lyrics)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.sm, NekoSpace.lg, NekoSpace.md),
+          child: tuning
+              ? LyricTuningPanel(controller: controller, onDone: () => setState(() => tuning = false))
+              : LyricFooter(controller: controller, onTune: () => setState(() => tuning = true)),
+        ),
+      ],
+    );
+  }
+
+  Widget _lyricLines(BuildContext context, List<LyricLine> lyrics) {
     while (keys.length < lyrics.length) {
       keys.add(GlobalKey());
     }
@@ -528,7 +556,9 @@ class _LyricsViewState extends State<LyricsView> {
                   padding: const EdgeInsets.symmetric(vertical: NekoSpace.xs),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(NekoRadius.control),
-                    onTap: () => unawaited(controller.seek(lyrics[index].time)),
+                    onTap: () => tuning
+                        ? controller.alignLyricToNow(lyrics[index])
+                        : unawaited(controller.seek(lyrics[index].time)),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: NekoSpace.sm,

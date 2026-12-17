@@ -6,10 +6,13 @@ import 'package:flutter/foundation.dart';
 
 /// 分享 / 私信 / 用户主页深链。
 class AppDeepLink {
-  const AppDeepLink({this.shareToken, this.chatPeer, this.userId});
+  const AppDeepLink({this.shareToken, this.chatPeer, this.userId, this.cloudToken});
   final String? shareToken;
   final String? chatPeer;
   final String? userId;
+
+  /// 云存储文件分享。
+  final String? cloudToken;
 
   static AppDeepLink? parse(Uri uri) {
     if (uri.scheme == 'https' || uri.scheme == 'http') {
@@ -25,6 +28,11 @@ class AppDeepLink {
     }
     if (uri.scheme != 'nekoplayer') return null;
     switch (uri.host) {
+      case 'cloud':
+        final token = uri.pathSegments.firstOrNull ?? '';
+        return RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(token)
+            ? AppDeepLink(cloudToken: token)
+            : null;
       case 'share':
         final token = uri.queryParameters['token'] ?? '';
         if (RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(token)) {

@@ -1,14 +1,9 @@
 package top.nekoh2o.player.data.cloud
 
-import android.content.Context
-import android.net.Uri
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
@@ -18,7 +13,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.nekoh2o.player.data.net.CookieStore
-import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,7 +46,14 @@ object CloudApi {
             .build()
     }
 
-    class CloudException(val code: Int, override val message: String, val needSkland: Boolean = false) : Exception(message)
+    class CloudException(
+        val code: Int,
+        override val message: String,
+        val needSkland: Boolean = false,
+        /** 额度不够时是 five（5 小时）、week（每周）或 site（本站本月），其余为空。 */
+        val quotaReason: String = "",
+        val resetAt: Long = 0
+    ) : Exception(message)
 
     private suspend fun execute(request: Request): JsonObject = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         client.newCall(request).execute().use { res ->
@@ -66,11 +67,25 @@ object CloudApi {
             val code = root["code"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
             if (!res.isSuccessful || code != 0) {
                 val need = root["needSkland"]?.jsonPrimitive?.content?.toBoolean() ?: false
-                throw CloudException(if (code != 0) code else res.code, root["msg"]?.jsonPrimitive?.content ?: "请求失败", need)
+                throw CloudException(if (code != 0) code else res.code, root["msg"]?.jsonPrimitive?.content ?: "请求失败", need, if (res.code == 429) root.text("reason") else "", root.long("resetAt"))
             }
             root["data"]?.let { if (it is JsonObject) return@use it }
             root
         }
+    }
+
+    data class RegisterCode(val code: String, val expiresIn: Int)
+
+    /** 领取一次性注册码，账户中心注册时要填。 */
+    suspend fun registerCode(): RegisterCode {
+        val data = execute(
+            Request.Builder().url("$ACCOUNT/api/register-code")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+        )
+        val code = data["code"]?.jsonPrimitive?.content.orEmpty()
+        if (code.length < 8) throw CloudException(502, "bad register code")
+        return RegisterCode(code, data["expiresIn"]?.jsonPrimitive?.content?.toIntOrNull() ?: 600)
     }
 
     private fun get(path: String): Request =
@@ -81,41 +96,103 @@ object CloudApi {
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
-    suspend fun files(): JsonObject = execute(get("/files"))
-    suspend fun pricing(): JsonObject = execute(get("/pricing"))
-    suspend fun myOrders(): JsonObject = execute(get("/orders/mine"))
-    suspend fun notifications(): JsonObject = execute(get("/notifications"))
+    private fun postEmpty(path: String): Request = postJson(path, JsonObject(emptyMap()))
 
-    suspend fun markNotificationsRead(): JsonObject = execute(postJson("/notifications/read", JsonObject(emptyMap())))
+    /** 服务器还没升级到新额度规则时 [state] 为空。 */
+    class FileList(val files: List<CloudFile>, val state: CloudState?)
 
-    suspend fun uploadUrl(name: String, size: Long, category: String): JsonObject = execute(
-        postJson("/files/upload-url", buildJsonObject {
-            put("name", name); put("size", size); put("category", category)
-        })
-    )
+    suspend fun files(): FileList {
+        val root = execute(get("/files"))
+        return FileList(root["data"].objects().map(::CloudFile), (root["state"] as? JsonObject)?.let(::CloudState))
+    }
 
-    suspend fun complete(fileId: String): JsonObject = execute(
-        postJson("/files/complete", buildJsonObject { put("fileId", fileId) })
-    )
+    suspend fun state(): CloudState = CloudState(execute(get("/cloud/state")))
 
-    suspend fun createMultipart(name: String, size: Long, category: String): JsonObject = execute(
-        postJson("/files/multipart", buildJsonObject {
-            put("name", name); put("size", size); put("category", category)
-        })
-    )
+    /** 预支 [count] 份 5 小时额度。 */
+    suspend fun borrow(count: Int): CloudState =
+        CloudState(execute(postJson("/cloud/borrow", buildJsonObject { put("count", count) })))
 
-    suspend fun partUrl(fileId: String, index: Int): String =
-        execute(get("/files/multipart/$fileId/part/$index"))["url"]!!.jsonPrimitive.content
+    /** [kind] 是 five 或 week。 */
+    suspend fun useCard(kind: String): CloudState = CloudState(execute(postEmpty("/cloud/cards/$kind/use")))
 
-    suspend fun completeMultipart(fileId: String, parts: List<Pair<Int, String>>): JsonObject = execute(
-        postJson("/files/multipart/$fileId/complete", buildJsonObject {
+    suspend fun checkIn(): CloudState = CloudState(execute(postEmpty("/cloud/checkin")))
+
+    suspend fun rename(fileId: String, name: String) {
+        val body = buildJsonObject { put("name", name) }.toString().toRequestBody("application/json".toMediaType())
+        execute(Request.Builder().url("$BASE/files/$fileId").patch(body).build())
+    }
+
+    suspend fun shares(): List<CloudShare> = execute(get("/shares"))["data"].objects().map {
+        CloudShare(
+            it.text("token"), it.text("name"), it.text("mode") == "direct", BASE + it.text("path"),
+            it.int("downloads"), it.int("maxDownloads"), it.long("expiresAt")
+        )
+    }
+
+    suspend fun revokeShare(token: String) {
+        execute(Request.Builder().url("$BASE/shares/$token").delete().build())
+    }
+
+    suspend fun shared(token: String): SharedCloudFile =
+        execute(get("/cloud/shared/$token")).let { SharedCloudFile(token, it.text("name"), it.long("size")) }
+
+    /** 要一段下载许可。自己的文件传 [fileId]，别人的分享传 [shareToken]。 */
+    suspend fun chunk(fileId: String?, shareToken: String?, offset: Long): CloudChunk {
+        val path = if (shareToken == null) "/files/$fileId/chunk" else "/cloud/shared/$shareToken/chunk"
+        val data = execute(postJson(path, buildJsonObject { put("offset", offset) }))
+        return CloudChunk(data.text("url"), data.text("range"), data.long("start"), data.long("end"))
+    }
+
+    /** 除免费以外的档位。 */
+    suspend fun pricing(): List<CloudTier> = execute(get("/pricing")).child("tiers").entries
+        .filter { it.key != "free" }.mapNotNull { (id, value) -> (value as? JsonObject)?.let { CloudTier(id, it) } }
+
+    suspend fun myOrders(): List<CloudOrder> = execute(get("/orders/mine"))["data"].objects().map {
+        CloudOrder(
+            it.text("id"), it.text("tier"), it.int("months"), it.text("amount"), it.text("status"),
+            it.long("created_at"), it.text("receipt_key").isNotEmpty(), it.text("reject_reason")
+        )
+    }
+
+    suspend fun notifications(): Pair<List<CloudNotice>, Int> {
+        val root = execute(get("/notifications"))
+        return root["data"].objects().map {
+            CloudNotice(it.text("title"), it.text("body"), it.long("created_at"), it.long("read_at") > 0)
+        } to root.int("unread")
+    }
+
+    suspend fun markNotificationsRead() {
+        execute(postEmpty("/notifications/read"))
+    }
+
+    /** 小文件：返回会话编号和直传链接。 */
+    suspend fun uploadUrl(name: String, size: Long, category: String): Pair<String, String> =
+        execute(postJson("/files/upload-url", fileBody(name, size, category))).let { it.text("fileId") to it.text("uploadUrl") }
+
+    suspend fun complete(fileId: String) {
+        execute(postJson("/files/complete", buildJsonObject { put("fileId", fileId) }))
+    }
+
+    class Multipart(val fileId: String, val partSize: Int, val partCount: Int)
+
+    /** 大文件：建一个分片上传会话，服务器保留 24 小时。 */
+    suspend fun createMultipart(name: String, size: Long, category: String): Multipart =
+        execute(postJson("/files/multipart", fileBody(name, size, category)))
+            .let { Multipart(it.text("fileId"), it.int("partSize"), it.int("partCount")) }
+
+    private fun fileBody(name: String, size: Long, category: String) = buildJsonObject {
+        put("name", name); put("size", size); put("category", category)
+    }
+
+    suspend fun partUrl(fileId: String, index: Int): String = execute(get("/files/multipart/$fileId/part/$index")).text("url")
+
+    suspend fun completeMultipart(fileId: String, etags: List<String>) {
+        execute(postJson("/files/multipart/$fileId/complete", buildJsonObject {
             put("parts", buildJsonArray {
-                parts.forEach { (n, etag) ->
-                    add(buildJsonObject { put("partNumber", n); put("etag", etag) })
-                }
+                etags.forEachIndexed { index, etag -> add(buildJsonObject { put("partNumber", index + 1); put("etag", etag) }) }
             })
-        })
-    )
+        }))
+    }
 
     suspend fun abortMultipart(fileId: String) {
         runCatching { execute(postJson("/files/multipart/$fileId/abort", buildJsonObject {})) }
@@ -125,15 +202,17 @@ object CloudApi {
         Request.Builder().url(BASE + "/files/" + fileId).delete().build()
     )
 
-    suspend fun share(fileId: String, mode: String, days: Int): JsonObject = execute(
-        postJson("/files/$fileId/share", buildJsonObject {
-            put("mode", mode); put("expiresDays", days)
-        })
-    )
+    /** 生成分享链接。[direct] 为真时是免登录的直接文件链接，流量算分享者的。 */
+    suspend fun share(fileId: String, direct: Boolean, days: Int, maxDownloads: Int): String {
+        val data = execute(postJson("/files/$fileId/share", buildJsonObject {
+            put("mode", if (direct) "direct" else "page"); put("expiresDays", days); put("maxDownloads", maxDownloads)
+        }))
+        return BASE + data.text("path").ifEmpty { "/s/" + data.text("token") }
+    }
 
-    suspend fun createOrder(tier: String, months: Int): JsonObject = execute(
-        postJson("/orders", buildJsonObject { put("tier", tier); put("months", months) })
-    )
+    /** 下单，返回订单号。 */
+    suspend fun createOrder(tier: String, months: Int): String =
+        execute(postJson("/orders", buildJsonObject { put("tier", tier); put("months", months) })).text("id")
 
     suspend fun uploadReceipt(orderId: String, bytes: ByteArray, mime: String): JsonObject = execute(
         Request.Builder().url(BASE + "/orders/$orderId/receipt")
@@ -185,108 +264,33 @@ object CloudApi {
             .build()
     )
 
-    // ---------- 上传实现 ----------
-    private const val PART_SIZE = 5 * 1024 * 1024
+    // ---------- 对象存储直传直下 ----------
 
-    /**
-     * 直传文件到对象存储。
-     * @param onProgress 已上传字节 / 总字节
-     */
-    suspend fun upload(
-        context: Context,
-        uri: Uri,
-        name: String,
-        size: Long,
-        category: String,
-        onProgress: (Float) -> Unit = {}
-    ): JsonObject = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val resolver = context.contentResolver
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
-
-        // 部分 provider 不返回 SIZE：先落到缓存文件拿到真实大小，避免整文件读进内存
-        var realSize = size
-        var tempFile: java.io.File? = null
-        if (realSize <= 0L) {
-            val temp = java.io.File.createTempFile("upload_", ".bin", context.cacheDir)
-            resolver.openInputStream(uri)?.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
-                ?: throw CloudException(0, "无法读取文件")
-            realSize = temp.length()
-            tempFile = temp
-        }
-        try {
-            if (realSize <= PART_SIZE) {
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw CloudException(0, "无法读取文件")
-                if (bytes.isEmpty()) throw CloudException(0, "文件是空的")
-                val meta = uploadUrl(name, bytes.size.toLong(), category)
-                putBytes(field(meta, "uploadUrl"), bytes, mime)
-                onProgress(1f)
-                return@withContext complete(field(meta, "fileId"))
-            }
-            return@withContext uploadMultipart(resolver, uri, name, realSize, category, mime, onProgress)
-        } finally {
-            tempFile?.delete()
-        }
-    }
-
-    private fun field(json: JsonObject, key: String): String =
-        json[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-            ?: throw CloudException(0, "服务端响应缺少 $key")
-
-    private suspend fun uploadMultipart(
-        resolver: android.content.ContentResolver,
-        uri: Uri,
-        name: String,
-        size: Long,
-        category: String,
-        mime: String,
-        onProgress: (Float) -> Unit
-    ): JsonObject {
-
-        val meta = createMultipart(name, size, category)
-        val fileId = field(meta, "fileId")
-        val partSize = meta["partSize"]?.jsonPrimitive?.content?.toLongOrNull() ?: PART_SIZE.toLong()
-        val parts = mutableListOf<Pair<Int, String>>()
-        var uploaded = 0L
-        try {
-            val input = resolver.openInputStream(uri) ?: throw CloudException(0, "无法读取文件")
-            input.use { stream ->
-                var index = 1
-                val buffer = ByteArray(partSize.toInt())
-                while (true) {
-                    var read = 0
-                    while (read < buffer.size) {
-                        val n = stream.read(buffer, read, buffer.size - read)
-                        if (n <= 0) break
-                        read += n
-                    }
-                    if (read <= 0) break
-                    val chunk = if (read == buffer.size) buffer else buffer.copyOf(read)
-                    val url = partUrl(fileId, index)
-                    val etag = putBytes(url, chunk, "application/octet-stream")
-                    parts.add(index to etag)
-                    uploaded += read
-                    onProgress((uploaded.toFloat() / size).coerceIn(0f, 1f))
-                    index++
-                }
-            }
-            if (uploaded != size) throw CloudException(0, "文件读取不完整")
-            return completeMultipart(fileId, parts)
-        } catch (error: Throwable) {
-            runCatching { abortMultipart(fileId) }
-            throw error
-        }
-    }
-
-    private fun putBytes(url: String, bytes: ByteArray, mime: String): String {
-        val request = Request.Builder().url(url)
-            .put(bytes.toRequestBody(mime.toMediaType()))
-            .build()
+    fun putBytes(url: String, bytes: ByteArray): String {
+        val request = Request.Builder().url(url).put(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
         client.newCall(request).execute().use { res ->
             if (!res.isSuccessful) throw CloudException(res.code, "上传失败 HTTP ${res.code}")
-            return res.header("ETag")?.trim() ?: throw CloudException(0, "分片缺少 ETag")
+            return res.header("ETag").orEmpty().trim()
         }
     }
 
-    fun filesOf(root: JsonObject): JsonArray = root["data"] as? JsonArray ?: root["data"]?.jsonArray ?: JsonArray(emptyList())
+    /** 取一段文件，边收边交给 [onBytes]；收到的不完整时抛 IOException。 */
+    fun fetch(chunk: CloudChunk, onBytes: (ByteArray, Int) -> Unit) {
+        val request = Request.Builder().url(chunk.url)
+            .header("Range", chunk.range).header("Accept-Encoding", "identity").build()
+        client.newCall(request).execute().use { res ->
+            if (res.code != 206) throw CloudException(res.code, "下载失败 HTTP ${res.code}")
+            val input = res.body?.byteStream() ?: throw java.io.IOException("empty body")
+            val buffer = ByteArray(1 shl 16)
+            var left = chunk.end - chunk.start + 1
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                left -= n
+                if (left < 0) throw CloudException(500, "响应格式异常")
+                onBytes(buffer, n)
+            }
+            if (left != 0L) throw java.io.IOException("incomplete chunk")
+        }
+    }
 }

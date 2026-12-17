@@ -129,7 +129,8 @@ class PlayerControls(
     val onFloating: () -> Unit,
     val onDynamicLyrics: () -> Unit,
     val onShare: () -> Unit,
-    val onWatchVideo: () -> Unit
+    val onWatchVideo: () -> Unit,
+    val lyric: LyricControls = LyricControls()
 )
 
 @Composable
@@ -145,6 +146,8 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     var showComments by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showDynamicLyrics by remember { mutableStateOf(false) }
+    // 正在修正哪首歌：切歌后还是改原来那首
+    var editing by remember { mutableStateOf<Pair<Song, List<LyricLine>>?>(null) }
     val context = LocalContext.current
     // 设置中强制横屏时始终用横屏布局，否则跟随设备方向
     val landscape = state.settings.landscapeMode ||
@@ -170,7 +173,15 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             },
             onDynamicLyrics = { showDynamicLyrics = true },
             onShare = { vm.socialVm.openShareComposer(vm.ui.value.current) },
-            onWatchVideo = { vm.watchCurrentVideo(); onClose() }
+            onWatchVideo = { vm.watchCurrentVideo(); onClose() },
+            lyric = LyricControls(
+                onNudge = vm::nudgeLyric,
+                onReset = vm::resetLyricOffset,
+                onAlign = vm::alignLyricToNow,
+                onEdit = { vm.ui.value.run { current?.let { editing = it to lyrics } } },
+                onShare = { vm.ui.value.run { current?.let { vm.saveLyric(it, lyrics) } } },
+                onWithdraw = vm::withdrawLyric
+            )
         )
     }
 
@@ -193,6 +204,19 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
         onNext = vm::next,
         onSeek = vm::seekTo
     )
+    editing?.let { (song, lines) ->
+        LyricEditorDialog(
+            title = song.nm,
+            lines = lines,
+            positionMs = progress.positionMs,
+            isPlaying = state.isPlaying,
+            saving = state.lyricInfo.saving,
+            onToggle = vm::togglePlay,
+            onSeek = vm::seekTo,
+            onSave = { fixed -> vm.saveLyric(song, fixed) { editing = null } },
+            onClose = { editing = null }
+        )
+    }
     if (showComments && cur != null) SongCommentsSheet(cur) { showComments = false }
     if (showQueue) QueueSheet(vm, onDismiss = { showQueue = false })
     if (showFloatingPermDialog) {
@@ -314,7 +338,7 @@ private fun PortraitLayout(
             ) {
                 Crossfade(targetState = showLyrics, animationSpec = tween(300), label = "lyrics_cover_toggle") { show ->
                     if (show) {
-                        LyricView(state, progress, controls.onSeek, Modifier.fillMaxSize())
+                        LyricView(state, progress, controls, Modifier.fillMaxSize())
                     } else {
                         Column(
                             Modifier.fillMaxSize(),
@@ -382,7 +406,7 @@ private fun LandscapeLayout(state: UiState, progress: PlaybackProgress, isFav: B
         }
         Spacer(Modifier.width(NekoSpace.xxl))
         Column(Modifier.weight(0.58f).fillMaxHeight()) {
-            LyricView(state, progress, controls.onSeek, Modifier.weight(1f).fillMaxWidth())
+            LyricView(state, progress, controls, Modifier.weight(1f).fillMaxWidth())
             ProgressBar(progress.positionMs, progress.durationMs, controls.onSeek)
             Transport(state, controls)
             ActionRow(state, controls, Modifier.padding(bottom = NekoSpace.md))
@@ -672,12 +696,41 @@ private fun fmtTime(ms: Long): String {
 }
 
 @Composable
-private fun LyricView(state: UiState, progress: PlaybackProgress, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
-    val lyrics = state.lyrics
-    if (lyrics.isEmpty()) {
-        Box(modifier, Alignment.Center) { Text(tr("暂无歌词"), color = LyricIdle) }
+private fun LyricView(state: UiState, progress: PlaybackProgress, controls: PlayerControls, modifier: Modifier = Modifier) {
+    val song = state.current
+    val info = state.lyricInfo
+    val canEdit = song != null && BiliMusic.isBili(song)
+    if (state.lyrics.isEmpty()) {
+        Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
+            Text(if (info.loading) tr("正在找歌词…") else tr("暂无歌词"), color = LyricIdle)
+            if (canEdit && !info.loading) TextButton(controls.lyric.onEdit, colors = ButtonDefaults.textButtonColors(contentColor = TextMain)) {
+                Text(tr("添加歌词"))
+            }
+        }
         return
     }
+    var tuning by remember(song?.source, song?.id) { mutableStateOf(false) }
+    Column(modifier) {
+        LyricLines(
+            state, progress, Modifier.weight(1f).fillMaxWidth(),
+            clickLabel = if (tuning) tr("把这句对到现在") else tr("跳转到此句")
+        ) { index, line ->
+            if (tuning) controls.lyric.onAlign(index) else controls.onSeek((line.time * 1000.0).toLong().coerceAtLeast(0L))
+        }
+        if (tuning) LyricTuningPanel(info, canEdit, controls.lyric, onDone = { tuning = false }, modifier = Modifier.padding(top = NekoSpace.sm))
+        else LyricFooter(info, onTune = { tuning = true })
+    }
+}
+
+@Composable
+private fun LyricLines(
+    state: UiState,
+    progress: PlaybackProgress,
+    modifier: Modifier,
+    clickLabel: String,
+    onLine: (Int, LyricLine) -> Unit
+) {
+    val lyrics = state.lyrics
     val activeIndex = progress.lyricIndex
     val activeColor = TextMain
     val listState = rememberLazyListState()
@@ -703,9 +756,7 @@ private fun LyricView(state: UiState, progress: PlaybackProgress, onSeek: (Long)
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(NekoRadius.control))
-                    .clickable(onClickLabel = tr("跳转到此句"), role = Role.Button) {
-                        onSeek((line.time * 1000.0).toLong().coerceAtLeast(0L))
-                    }
+                    .clickable(onClickLabel = clickLabel, role = Role.Button) { onLine(i, line) }
                     .padding(horizontal = NekoSpace.sm, vertical = NekoSpace.xs),
                 contentAlignment = Alignment.Center
             ) {

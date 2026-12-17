@@ -322,7 +322,8 @@ class DownloadController extends ChangeNotifier {
     try {
       final lyrics = await (lyricSource as OnlineAudioSource)
           .lyrics(task.song)
-          .timeout(const Duration(seconds: 15));
+          // B 站视频要多查几次才能对上时间
+          .timeout(const Duration(seconds: 40));
       if (_disposed) return;
       cancellation.check();
       if (lyrics.trim().isEmpty) return;

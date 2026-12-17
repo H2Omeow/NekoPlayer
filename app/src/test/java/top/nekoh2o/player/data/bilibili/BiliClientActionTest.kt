@@ -98,6 +98,18 @@ class BiliClientActionTest {
     }
 
     @Test
+    fun `triple reports what actually went through`() = runBlocking {
+        login()
+        replies["/x/web-interface/archive/like/triple"] =
+            """{"code":0,"message":"0","ttl":1,"data":{"like":true,"coin":true,"fav":true,"multiply":2}}"""
+        assertEquals(TripleResult(liked = true, coins = 2, favorited = true), client.triple(aid = 170001))
+        assertEquals("170001", form(lastPost("/x/web-interface/archive/like/triple"))["aid"])
+        replies["/x/web-interface/archive/like/triple"] =
+            """{"code":0,"message":"0","ttl":1,"data":{"like":true,"coin":false,"fav":true,"multiply":0}}"""
+        assertEquals(TripleResult(liked = true, coins = 0, favorited = true), client.triple(aid = 170001))
+    }
+
+    @Test
     fun `unlike sends like=2 and repeating either direction is not an error`() = runBlocking {
         login()
         replies["/x/web-interface/archive/like"] = """{"code":65004,"message":"取消赞失败 未点赞过","ttl":1}"""

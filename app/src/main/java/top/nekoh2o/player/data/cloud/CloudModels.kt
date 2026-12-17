@@ -1,0 +1,169 @@
+package top.nekoh2o.player.data.cloud
+
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+internal fun JsonObject.text(key: String): String =
+    (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty()
+
+internal fun JsonObject.long(key: String): Long = text(key).let { it.toLongOrNull() ?: it.toDoubleOrNull()?.toLong() ?: 0L }
+internal fun JsonObject.int(key: String): Int = long(key).toInt()
+internal fun JsonObject.flag(key: String): Boolean = text(key) == "true"
+internal fun JsonObject.child(key: String): JsonObject = this[key] as? JsonObject ?: JsonObject(emptyMap())
+internal fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+
+data class CloudFile(val id: String, val name: String, val size: Long, val category: String, val createdAt: Long) {
+    constructor(json: JsonObject) :
+        this(json.text("id"), json.text("name"), json.long("size"), json.text("category"), json.long("created_at"))
+}
+
+data class CloudTier(
+    val id: String,
+    val label: String,
+    /** 原样的价格数字，例如 7.99。 */
+    val price: String,
+    val storageBytes: Long,
+    val fiveBytes: Long,
+    val weekBytes: Long,
+    /** 每隔多少天送一张每周重置卡，0 表示不送。 */
+    val weekCardDays: Int = 0,
+    /** 数字的来历，例如「= 免费 × 3.25」。 */
+    val storageNote: String = "",
+    val trafficNote: String = "",
+    val expiresAt: Long = 0
+) {
+    val free: Boolean get() = id == "free"
+
+    constructor(id: String, json: JsonObject) : this(
+        id, json.text("label").ifEmpty { id }, json.text("price"), json.long("storageBytes"), json.long("fiveBytes"),
+        if ("weekBytes" in json) json.long("weekBytes") else json.long("trafficBytes"), json.int("weekCardDays"),
+        json.child("notes").text("storage"), json.child("notes").text("traffic"), json.long("expiresAt")
+    )
+}
+
+data class CloudMeter(val used: Long, val limit: Long, val resetAt: Long = 0) {
+    constructor(json: JsonObject) : this(json.long("used"), json.long("limit"), json.long("resetAt"))
+
+    val fraction: Float get() = if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 0f
+    val full: Boolean get() = limit in 1..used
+}
+
+/** 账号当前的额度、重置卡和每日任务。 */
+data class CloudState(
+    val tier: CloudTier,
+    val storage: CloudMeter,
+    val files: Int,
+    val fileLimit: Int,
+    val five: CloudMeter,
+    val extra: CloudMeter,
+    val week: CloudMeter,
+    val available: Long,
+    val sitePaused: Boolean,
+    val borrowMax: Int,
+    val borrowBytes: Long,
+    val borrowHours: Int,
+    val borrowDays: Int,
+    val fiveCards: Int,
+    val weekCards: Int,
+    val checkedIn: Boolean,
+    val transferred: Boolean,
+    val taskDays: Int,
+    val taskNeed: Int
+) {
+    constructor(json: JsonObject) : this(
+        tier = json.child("tier").let { CloudTier(it.text("id").ifEmpty { "free" }, it) },
+        storage = CloudMeter(json.child("storage")),
+        files = json.child("storage").int("files"),
+        fileLimit = json.child("storage").int("fileLimit"),
+        five = CloudMeter(json.child("five")),
+        extra = CloudMeter(json.child("extra")),
+        week = CloudMeter(json.child("week")),
+        available = json.long("available"),
+        sitePaused = json.flag("sitePaused"),
+        borrowMax = json.child("borrow").int("max"),
+        borrowBytes = json.child("borrow").long("bytes"),
+        borrowHours = json.child("borrow").int("hours"),
+        borrowDays = json.child("borrow").int("days"),
+        fiveCards = json.child("cards").int("five"),
+        weekCards = json.child("cards").int("week"),
+        checkedIn = json.child("tasks").flag("checkin"),
+        transferred = json.child("tasks").flag("transfer"),
+        taskDays = json.child("tasks").int("days"),
+        taskNeed = json.child("tasks").int("need")
+    )
+}
+
+data class CloudShare(
+    val token: String,
+    val name: String,
+    val direct: Boolean,
+    val url: String,
+    val downloads: Int,
+    val maxDownloads: Int,
+    val expiresAt: Long
+)
+
+/** 别人分享给我的文件。 */
+data class SharedCloudFile(val token: String, val name: String, val size: Long)
+
+/** 一段下载许可：链接只能取 [start]..[end] 这一段。 */
+data class CloudChunk(val url: String, val range: String, val start: Long, val end: Long)
+
+data class CloudNotice(val title: String, val body: String, val createdAt: Long, val read: Boolean)
+
+data class CloudOrder(
+    val id: String,
+    val tier: String,
+    val months: Int,
+    val amount: String,
+    val status: String,
+    val createdAt: Long,
+    val hasReceipt: Boolean,
+    val rejectReason: String
+)
+
+private val SHARE_LINK = Regex("(?:https?://player\\.nekoh2o\\.top/[cds]/|nekoplayer://cloud/)([A-Za-z0-9_-]{8,64})")
+
+/** 从粘贴的文字里找出文件分享链接的口令；不是本站的分享链接时返回 null。 */
+fun cloudShareToken(text: String): String? = SHARE_LINK.find(text)?.groupValues?.get(1)
+
+fun cloudCategoryOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "mp4", "mkv", "webm", "mov", "avi" -> "video"
+    "jpg", "jpeg", "png", "gif", "webp", "heic" -> "image"
+    "mp3", "flac", "m4a", "wav", "ogg", "opus", "aac" -> "audio"
+    else -> "custom"
+}
+
+fun formatBytes(bytes: Long, digits: Int = 2): String {
+    if (bytes <= 0) return "0B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var index = 0
+    while (value >= 1024 && index < units.lastIndex) {
+        value /= 1024
+        index++
+    }
+    if (index == 0 || value >= 100) return String.format(Locale.US, "%.0f%s", value, units[index])
+    return String.format(Locale.US, "%.${digits}f", value).trimEnd('0').trimEnd('.') + units[index]
+}
+
+/** 额度上限用三位小数，Pro 的 1.625GB 才不会显示成 1.63GB。 */
+fun formatLimit(bytes: Long): String = formatBytes(bytes, 3)
+
+fun cloudDate(ms: Long): String = if (ms <= 0) "" else SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+
+/** 恢复时间：今天只写钟点，别的日子带上日期。 */
+fun cloudTime(ms: Long): String {
+    if (ms <= 0) return ""
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = ms }
+    val today = now[Calendar.YEAR] == then[Calendar.YEAR] && now[Calendar.DAY_OF_YEAR] == then[Calendar.DAY_OF_YEAR]
+    return SimpleDateFormat(if (today) "HH:mm" else "M-dd HH:mm", Locale.US).format(Date(ms))
+}

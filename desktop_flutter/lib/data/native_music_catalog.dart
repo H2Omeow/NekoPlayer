@@ -8,7 +8,9 @@ import 'package:encrypt/encrypt.dart';
 
 import '../domain/online_music.dart';
 import '../domain/music_plugin.dart';
-import '../domain/library.dart' show encodeLyrics;
+import '../domain/library.dart' show LyricLine, encodeLyrics;
+import '../domain/lyric_aligner.dart';
+import '../domain/lyric_source.dart';
 import 'account_store.dart';
 import 'native_crypto.dart';
 import 'netease_artwork.dart';
@@ -17,7 +19,10 @@ import 'builtin_music_plugin.dart';
 import 'plugin_subscriptions.dart';
 import 'plugins/script_music_catalog.dart';
 import 'audio_cache.dart';
+import 'lyric_fix_store.dart';
+import 'shared_lyrics.dart';
 import '../video/bili_client.dart' show normalizeUrl;
+import '../video/bili_lyrics.dart';
 import '../video/bili_music.dart';
 export 'catalog_transport.dart' show CatalogRequest, CatalogTransport;
 
@@ -27,7 +32,8 @@ class NativeMusicCatalog
         PluginMusicCatalog,
         SearchRecommendations,
         OnlineAudioSource,
-        OnlineDownloadSource {
+        OnlineDownloadSource,
+        LyricCorrections {
   NativeMusicCatalog({
     CatalogTransport? transport,
     int Function()? clock,
@@ -37,7 +43,10 @@ class NativeMusicCatalog
     this.subscriptions,
     this.cache,
     BiliMusicSource? bili,
-  }) : bili = bili ?? BiliMusicSource(),
+    LyricFixStore? lyricFixes,
+    this.sharedLyrics,
+  }) : lyricFixes = lyricFixes ?? LyricFixStore(),
+       bili = bili ?? BiliMusicSource(),
        _transport = transport ?? sendCatalogRequest,
        accounts = accounts ?? AccountStore(),
        _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch) {
@@ -52,6 +61,12 @@ class NativeMusicCatalog
 
   /// B 站视频当音乐播放时的音频来源：直接走 B 站，不经过聚合音源。
   final BiliMusicSource bili;
+
+  /// 本机的歌词调整和修正。
+  final LyricFixStore lyricFixes;
+
+  /// 本站的共享歌词；测试里不给就不联网。
+  final SharedLyrics? sharedLyrics;
   static const _neteaseMagic = r'3go8&$8*3*3h0k(2)2';
   ScriptMusicCatalog get scripts => ScriptMusicCatalog(subscriptions!.runtime);
 
@@ -1184,6 +1199,7 @@ class NativeMusicCatalog
 
   @override
   Future<String> lyrics(OnlineSong song) async {
+    if (isBiliSong(song)) return (await _biliSongLyrics(song)).encode();
     final cached = await cache?.lyrics(song);
     if (cached != null) return cached;
     final content = await _fetchLyrics(song);
@@ -1191,37 +1207,116 @@ class NativeMusicCatalog
     return content;
   }
 
-  /// B 站视频没有歌词：按标题到网易云找同一首歌，不够像就当没有。
-  Future<String> _biliLyrics(OnlineSong song) async {
-    final titles = biliSongTitles(song.title);
-    OnlineSong? best;
-    var bestScore = 0.0;
-    for (final keyword in titles.take(4)) {
-      final SearchPage found;
+  /// B 站视频的歌词：本机没传上去的修正 → 本站共享的修正 → 自动找、自动对时间。
+  Future<SongLyric> _biliSongLyrics(OnlineSong song) async {
+    final mine = lyricFixes.correction(song.key);
+    if (mine != null) return mine;
+    try {
+      final shared = await sharedLyrics?.get(song.id);
+      if (shared != null) return shared;
+    } catch (_) {
+      // 本站连不上时照常自动找
+    }
+    // 旧版本缓存的歌词没对过时间，不能直接用
+    final cached = SongLyric.decode(await cache?.lyrics(song) ?? '');
+    if (cached.origin == LyricOrigin.aligned) return cached;
+    final found = await _findBiliLyrics(song);
+    if (found.origin == LyricOrigin.aligned) cache?.rememberLyrics(song, found.encode());
+    return found.isEmpty && !cached.isEmpty
+        ? SongLyric(lyric: cached.lyric, translation: cached.translation, origin: LyricOrigin.unaligned)
+        : found;
+  }
+
+  @override
+  Future<SongLyric> saveLyrics(OnlineSong song, List<LyricLine> lines) async {
+    final text = SongLyric.fromLines(lines, origin: LyricOrigin.mine, owned: true);
+    lyricFixes.setCorrection(song.key, text);
+    final shared = sharedLyrics;
+    if (shared == null) return text;
+    final saved = await shared.save(song.id, text);
+    if (saved == null) throw MusicSearchException(tr('本站没有保存成功'));
+    lyricFixes.setCorrection(song.key, null);
+    return saved;
+  }
+
+  @override
+  Future<SongLyric> withdrawLyrics(OnlineSong song, LyricOrigin origin) async {
+    if (origin == LyricOrigin.shared) await sharedLyrics?.withdraw(song.id);
+    lyricFixes.setCorrection(song.key, null);
+    return _biliSongLyrics(song);
+  }
+
+  /// 歌名用 B 站识别出的背景音乐，认不出时看标题，到网易云取歌词；
+  /// 再用 B 站自动生成的字幕把时间对到这个视频上。
+  Future<SongLyric> _findBiliLyrics(OnlineSong song) async {
+    final watch = Stopwatch()..start();
+    BiliLyricHints hints;
+    try {
+      await bili.client.session.ensureLoaded();
+      hints = await biliLyricHints(bili.client, song.id, song.title).timeout(const Duration(seconds: 12));
+    } catch (_) {
+      hints = const BiliLyricHints();
+    }
+    final candidates = await _lyricCandidates(song, hints);
+    var plain = const SongLyric(origin: LyricOrigin.unaligned);
+    LyricFit? best;
+    for (final candidate in candidates) {
+      final SongLyric text;
       try {
-        found = await search(
-          MusicProvider.netease,
-          keyword.length > 80 ? keyword.substring(0, 80) : keyword,
-          1,
-        );
+        text = SongLyric.decode(await _fetchLyrics(candidate));
       } on MusicSearchException {
         continue;
       }
-      for (final candidate in found.songs) {
-        final score = biliTitleScore(
-          titles,
-          song: candidate.title,
-          artist: candidate.artist,
-        );
-        if (score > bestScore) {
-          best = candidate;
-          bestScore = score;
-        }
+      if (text.isEmpty) continue;
+      if (plain.isEmpty) {
+        plain = SongLyric(lyric: text.lyric, translation: text.translation, origin: LyricOrigin.unaligned);
       }
-      if (bestScore >= .95) break;
+      if (hints.tracks.isEmpty) break;
+      final lines = text.lines;
+      for (final track in hints.tracks) {
+        final fit = alignLyrics(lines, track);
+        if (fit != null && fit.score > (best?.score ?? 0)) best = fit;
+      }
+      if (best?.excellent == true || watch.elapsed > const Duration(seconds: 12)) break;
     }
-    if (best == null || bestScore < .5) return '';
-    return _fetchLyrics(best);
+    return best == null ? plain : SongLyric.fromLines(best.lines, origin: LyricOrigin.aligned);
+  }
+
+  /// 最像的几首歌，好的在前；不够像就不要。
+  Future<List<OnlineSong>> _lyricCandidates(OnlineSong song, BiliLyricHints hints) async {
+    final ranked = <String, (OnlineSong, double)>{};
+    Future<double> look(String keyword, List<String> titles, String artist) async {
+      final SearchPage found;
+      try {
+        found = await search(MusicProvider.netease, keyword.length > 80 ? keyword.substring(0, 80) : keyword, 1);
+      } on MusicSearchException {
+        return 0;
+      }
+      var top = 0.0;
+      for (final candidate in found.songs) {
+        var score = biliTitleScore(titles, song: candidate.title, artist: candidate.artist);
+        if (score < .5) continue;
+        if (score > top) top = score;
+        if (artist.isNotEmpty && biliTitleScore([artist], song: candidate.artist, artist: '') >= .8) score += .5;
+        if (score > (ranked[candidate.key]?.$2 ?? 0)) ranked[candidate.key] = (candidate, score);
+      }
+      return top;
+    }
+
+    if (hints.title.isNotEmpty) await look('${hints.title} ${hints.artist}'.trim(), [hints.title], hints.artist);
+    if (ranked.isEmpty) {
+      final titles = biliSongTitles(song.title);
+      for (final keyword in titles.take(4)) {
+        if (await look(keyword, titles, '') >= .95) break;
+      }
+    }
+    // 一样像的保持搜索结果的先后
+    final order = ranked.values.indexed.toList()
+      ..sort((left, right) {
+        final score = right.$2.$2.compareTo(left.$2.$2);
+        return score != 0 ? score : left.$1.compareTo(right.$1);
+      });
+    return [for (final (_, (candidate, _)) in order.take(4)) candidate];
   }
 
   Future<String> _fetchLyrics(OnlineSong song) async {
@@ -1232,7 +1327,6 @@ class NativeMusicCatalog
       }
       return scripts.lyrics(source, song);
     }
-    if (isBiliSong(song)) return _biliLyrics(song);
     final lx = _lxOverride(song);
     if (lx != null) {
       final content = await scripts.lxLyrics(lx, _lxPlatform(lx, song), song);

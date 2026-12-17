@@ -197,63 +197,81 @@ class _VideoMinePageState extends State<VideoMinePage> {
     final colors = theme.colorScheme;
     final small = theme.textTheme.bodyMedium?.copyWith(fontSize: 13, color: colors.onSurfaceVariant);
     final info = profile;
+    final buttons = Wrap(
+      spacing: NekoSpace.sm,
+      runSpacing: NekoSpace.sm,
+      children: [
+        if (account.isLogin) ...[
+          FilledButton.tonal(
+            onPressed: () => hub.openSpace(context, account.mid, name: account.name, face: account.face),
+            child: Text(tr('我的投稿')),
+          ),
+          OutlinedButton(onPressed: () => unawaited(_logout()), child: Text(tr('退出登录'))),
+        ] else
+          FilledButton(onPressed: () => showBiliLogin(context, client), child: Text(tr('登录'))),
+      ],
+    );
+    // 窄窗口里按钮放到下面一行，名字才看得全
+    final narrow = account.isLogin && MediaQuery.sizeOf(context).width < 720;
     return Container(
       padding: const EdgeInsets.all(NekoSpace.lg),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(NekoRadius.card),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            customBorder: const CircleBorder(),
-            onTap: account.isLogin
-                ? () => hub.openSpace(context, account.mid, name: account.name, face: account.face)
-                : null,
-            child: VideoAvatar(url: account.face, radius: 28),
-          ),
-          const SizedBox(width: NekoSpace.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: account.isLogin
+                    ? () => hub.openSpace(context, account.mid, name: account.name, face: account.face)
+                    : null,
+                child: VideoAvatar(url: account.face, radius: 28),
+              ),
+              const SizedBox(width: NekoSpace.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        account.isLogin ? account.name : tr('未登录'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            account.isLogin ? account.name : tr('未登录'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (info != null) ...[const SizedBox(width: NekoSpace.sm), LevelBadge(info.level)],
+                      ],
                     ),
-                    if (info != null) ...[const SizedBox(width: NekoSpace.sm), LevelBadge(info.level)],
+                    const SizedBox(height: 4),
+                    if (info != null)
+                      Wrap(
+                        spacing: NekoSpace.lg,
+                        runSpacing: 2,
+                        children: [
+                          Text(tr('{count} 关注', {'count': formatCount(info.following)}), style: small),
+                          Text(tr('{count} 粉丝', {'count': formatCount(info.follower)}), style: small),
+                          Text(
+                            tr('{count} 硬币', {'count': '${info.coins}'.replaceFirst(RegExp(r'\.0$'), '')}),
+                            style: small,
+                          ),
+                        ],
+                      )
+                    else
+                      Text(account.isLogin ? 'UID ${account.mid}' : tr('登录后可以看历史记录、收藏夹、稍后再看和关注'), style: small),
                   ],
                 ),
-                const SizedBox(height: 4),
-                if (info != null)
-                  Wrap(
-                    spacing: NekoSpace.lg,
-                    runSpacing: 2,
-                    children: [
-                      Text(tr('{count} 关注', {'count': formatCount(info.following)}), style: small),
-                      Text(tr('{count} 粉丝', {'count': formatCount(info.follower)}), style: small),
-                      Text(
-                        tr('{count} 硬币', {'count': '${info.coins}'.replaceFirst(RegExp(r'\.0$'), '')}),
-                        style: small,
-                      ),
-                    ],
-                  )
-                else
-                  Text(account.isLogin ? 'UID ${account.mid}' : tr('登录后可以看历史记录、收藏夹、稍后再看和关注'), style: small),
-              ],
-            ),
+              ),
+              if (!narrow) ...[const SizedBox(width: NekoSpace.md), buttons],
+            ],
           ),
-          const SizedBox(width: NekoSpace.md),
-          if (account.isLogin)
-            OutlinedButton(onPressed: () => unawaited(_logout()), child: Text(tr('退出登录')))
-          else
-            FilledButton(onPressed: () => showBiliLogin(context, client), child: Text(tr('登录'))),
+          if (narrow) ...[const SizedBox(height: NekoSpace.md), buttons],
         ],
       ),
     );

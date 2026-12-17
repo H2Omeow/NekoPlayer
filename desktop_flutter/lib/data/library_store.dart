@@ -67,3 +67,13 @@ class PreferencesPluginStorage implements LibraryStore {
   @override
   Future<void> write(String value) => preferences.setString(key, value);
 }
+
+class PreferencesLyricFixStore implements LibraryStore {
+  PreferencesLyricFixStore(this.preferences);
+  final SharedPreferencesAsync preferences;
+  static const key = 'nekoplayer.flutter.lyric-fixes.v1';
+  @override
+  Future<String?> read() => preferences.getString(key);
+  @override
+  Future<void> write(String value) => preferences.setString(key, value);
+}

@@ -45,6 +45,7 @@ import '../video/bili_music.dart';
 import 'video/video_hub.dart';
 import 'video/video_music_actions.dart';
 import 'video/video_page.dart';
+import 'cloud_files_page.dart';
 import 'neko_theme.dart';
 import 'now_playing/now_playing_page.dart';
 import 'online_search_page.dart';
@@ -331,6 +332,20 @@ class _PlayerShellState extends State<PlayerShell> {
     if (link.shareToken != null) {
       unawaited(social.openShareToken(link.shareToken!));
       widget.deepLinks?.consume();
+      return;
+    }
+    if (link.cloudToken != null) {
+      widget.deepLinks?.consume();
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CloudFilesPage(
+            accounts: catalog.accounts,
+            social: social,
+            player: controller,
+            sharedToken: link.cloudToken,
+          ),
+        ),
+      );
       return;
     }
     void openSocial() {
@@ -764,6 +779,7 @@ class _PlayerShellState extends State<PlayerShell> {
     ),
     Section.downloads when controller.downloads != null => DownloadsPage(
       controller: controller.downloads!,
+      videos: videoHub.downloads,
       onImport: (task) => controller.importDownload(task),
       onPlay: (task) => controller.importDownload(task, play: true),
     ),

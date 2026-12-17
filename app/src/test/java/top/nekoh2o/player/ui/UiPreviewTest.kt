@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +97,18 @@ import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.model.User
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.plugins.PluginStore
+import top.nekoh2o.player.data.repo.LyricOrigin
+import top.nekoh2o.player.data.repo.VideoDownloadChoice
+import top.nekoh2o.player.data.repo.VideoDownloadPhase
+import top.nekoh2o.player.data.repo.VideoDownloadRequest
+import top.nekoh2o.player.data.repo.VideoDownloadTask
+import top.nekoh2o.player.lyric.LyricDraft
+import top.nekoh2o.player.ui.screens.LyricControls
+import top.nekoh2o.player.ui.screens.LyricEditorContent
+import top.nekoh2o.player.ui.screens.LyricFooter
+import top.nekoh2o.player.ui.screens.LyricTuningPanel
+import top.nekoh2o.player.ui.screens.VideoTaskRow
+import top.nekoh2o.player.ui.screens.video.VideoDownloadDialog
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.data.social.SocialConversation
 import top.nekoh2o.player.data.social.SocialMessage
@@ -152,6 +165,8 @@ import top.nekoh2o.player.ui.screens.video.VideoHomeContent
 import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.ui.screens.video.VideoStart
 import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
+import top.nekoh2o.player.ui.screens.cloud.CloudSample
+import top.nekoh2o.player.ui.screens.cloud.CloudTab
 import top.nekoh2o.player.ui.screens.greeting
 import top.nekoh2o.player.ui.social.SocialUiState
 import top.nekoh2o.player.ui.theme.NekoTheme
@@ -311,7 +326,7 @@ class UiPreviewTest {
             }
             shoot("$size-video-profile-$v", rounds = 40) {
                 AppFrame(variant, NavTab.VIDEO, s) {
-                    VideoProfileScreen(account, video, history, 0, {}, {}, {}, {}, {}, {}, {}, {})
+                    VideoProfileScreen(account, video, history, 0, {}, {}, {}, {}, {}, {}, {}, {}, {})
                 }
             }
             shoot("$size-video-mini-$v") {
@@ -355,6 +370,9 @@ class UiPreviewTest {
             }
             shoot("$size-cloud-files-$v") {
                 AppFrame(variant, NavTab.MINE, s) { CloudFilesScreen(onLogin = {}, onBack = {}) }
+            }
+            for (tab in CloudTab.entries) shoot("$size-cloud-${tab.name.lowercase()}-$v") {
+                AppFrame(variant, NavTab.MINE, s) { CloudSample(tab) }
             }
         }
 
@@ -408,6 +426,49 @@ class UiPreviewTest {
         }
         shoot("$size-player-lyrics") {
             NekoTheme(controlAlpha = AppSettings().controlAlpha) { Player(state, showLyrics = true) }
+        }
+
+        val bili = Song(id = 1, nm = "把家里的旧电脑改造成音乐服务器：从选硬件到无损播放", ar = "猫耳机研究所",
+            pc = Fake.img("cover-0"), source = BiliMusic.SOURCE, hash = "BV1sample001", providerMediaId = "BV1sample001")
+        shoot("$size-lyric-tuning") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF2A2433)), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LyricFooter(LyricInfo(LyricOrigin.ALIGNED), {})
+                        LyricTuningPanel(LyricInfo(LyricOrigin.SHARED, author = "猫耳", owned = true, offsetMs = -1300), true, LyricControls(), {})
+                    }
+                }
+            }
+        }
+        shoot("$size-lyric-editor") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    LyricEditorContent(bili.nm, LyricDraft.of(state.lyrics), {}, 42_000, true, false, {}, {}, {}, {})
+                }
+            }
+        }
+        shoot("$size-video-download") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                VideoDownloadDialog(bili.nm, VideoDownloadChoice(danmaku = true), listOf(80 to "1080P 高清", 64 to "720P 高清"), 80, {}, { _, _, _ -> })
+            }
+        }
+        shoot("$size-register") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                top.nekoh2o.player.ui.components.RegisterAccountDialog(
+                    onDismiss = {},
+                    loadCode = { top.nekoh2o.player.data.cloud.CloudApi.RegisterCode("ABCD-2345", 600) }
+                )
+            }
+        }
+        shoot("$size-video-tasks") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    val task = VideoDownloadTask(1, VideoDownloadRequest("BV1", 1, 1, bili.nm, 10, 80, VideoDownloadChoice()), qualityLabel = "1080P 高清", received = 31_000_000, total = 80_000_000)
+                    VideoTaskRow(task.copy(phase = VideoDownloadPhase.DOWNLOADING), {}, {})
+                    VideoTaskRow(task.copy(phase = VideoDownloadPhase.DONE, files = listOf("示例 [BV1].mp4", "示例 [BV1].ass")), {}, {})
+                    VideoTaskRow(task.copy(phase = VideoDownloadPhase.FAILED, error = "画面和声音没能合并，可以关掉「合并成一个文件」再下载。"), {}, {})
+                }
+            }
         }
 
         File(outDir, "_log-$size.txt").writeText(

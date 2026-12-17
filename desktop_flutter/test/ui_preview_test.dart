@@ -16,9 +16,12 @@ import 'package:nekoplayer_desktop/domain/music_plugin.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
+import 'package:nekoplayer_desktop/ui/cloud_files_page.dart';
 import 'package:nekoplayer_desktop/ui/neko_app.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
 import 'package:nekoplayer_desktop/ui/video/video_hub.dart';
+import 'package:nekoplayer_desktop/ui/video/video_login_dialog.dart';
+import 'package:nekoplayer_desktop/domain/lyric_source.dart';
 import 'package:nekoplayer_desktop/ui/video/video_mine_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_search_page.dart';
@@ -30,6 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+import 'cloud_fakes.dart';
 import 'fakes.dart';
 import 'video_fakes.dart';
 
@@ -451,6 +455,32 @@ void main() {
           ),
         );
         await _capture(tester, 'player-bili-$suffix');
+        controller
+          ..lyrics = parseLrc('[00:00.00]故事的小黄花\n[00:04.00]从出生那年就飘着\n[00:08.00]童年的荡秋千\n[00:12.00]随记忆一直晃到现在')
+          ..lyricSource = const SongLyric(origin: LyricOrigin.shared, author: '猫耳', owned: true)
+          ..setLyricOffset(const Duration(milliseconds: -1300));
+        await _settle(tester);
+        // 上面直接改了字段，重新装一遍才会画出来
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('preview-root'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: nekoTheme(brightness: brightness),
+              home: FullPlayer(controller: controller, onWatchVideo: (_) {}),
+            ),
+          ),
+        );
+        await _settle(tester);
+        if (find.text('歌词').evaluate().isNotEmpty) await tester.tap(find.text('歌词').first);
+        await _settle(tester);
+        if (find.text('调歌词').evaluate().isNotEmpty) {
+          await tester.tap(find.text('调歌词').last);
+          await _capture(tester, 'player-tuning-$suffix');
+          await tester.tap(find.text('修改歌词').last);
+          await _capture(tester, 'player-lyric-editor-$suffix');
+        }
         await tester.pumpWidget(const SizedBox());
         controller.dispose();
         debugDisableShadows = true;
@@ -661,6 +691,12 @@ void main() {
         buffer: const Duration(seconds: 210),
       );
       await shot('watch-episodes');
+      if (find.byTooltip('下载视频、音频或弹幕').evaluate().isNotEmpty) {
+        await tester.tap(find.byTooltip('下载视频、音频或弹幕').last);
+        await shot('download');
+        await tester.tap(find.text('取消').last);
+        await _settle(tester);
+      }
       final page = find.byType(VideoWatchLayout);
       await tester.drag(page, const Offset(0, -620), warnIfMissed: false);
       await shot('watch-comments');
@@ -684,6 +720,30 @@ void main() {
       debugNetworkImageHttpClientProvider = null;
     });
   }
+
+  testWidgets('video login and downloads', (tester) async {
+    tester.view.physicalSize = const Size(1000, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Widget host(Widget child) => RepaintBoundary(
+      key: const ValueKey('preview-root'),
+      child: MaterialApp(debugShowCheckedModeBanner: false, theme: nekoTheme(brightness: Brightness.dark), home: Scaffold(body: child)),
+    );
+    await tester.pumpWidget(host(BiliLoginDialog(client: FakeBiliClient())));
+    await _capture(tester, 'bili-login');
+    await tester.pumpWidget(
+      host(
+        const BrowserPicker(
+          browsers: {'Chrome': [], 'Firefox': []},
+          usual: 'Firefox',
+          web: true,
+        ),
+      ),
+    );
+    await _capture(tester, 'bili-login-browsers');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('video search cards', (tester) async {
     tester.view.physicalSize = const Size(1280, 760);
@@ -713,4 +773,58 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     debugNetworkImageHttpClientProvider = null;
   });
+
+  for (final (brightness, size) in const [
+    (Brightness.dark, Size(1100, 900)),
+    (Brightness.light, Size(420, 900)),
+  ]) {
+    final suffix = '${brightness.name}-${size.width.toInt()}';
+    testWidgets('云存储 $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      debugDisableShadows = false;
+      addTearDown(tester.view.reset);
+      final client = FakeCloudClient();
+      final transfers = fakeTransfers(client);
+      final dir = Directory.systemTemp.createTempSync('neko-cloud-shot');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final source = File('${dir.path}/demo.mp4')..writeAsBytesSync([1, 2, 3]);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('preview-root'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: nekoTheme(brightness: brightness),
+            home: CloudFilesPage(accounts: SignedInAccounts(), transfers: transfers),
+          ),
+        ),
+      );
+      await _capture(tester, 'cloud-files-$suffix');
+      await tester.runAsync(() async {
+        transfers.download(name: '夜航星 (Live).flac', size: 25165824, directory: dir.path, fileId: 'f0');
+        final task = await transfers.upload(source.path, '毕业旅行混剪.mp4');
+        transfers.pause(task);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      for (final (index, name) in const ['transfers', 'shares', 'quota', 'sponsor'].indexed) {
+        final tab = find.byType(Tab).at(index + 1);
+        await tester.ensureVisible(tab);
+        await tester.tap(tab);
+        await _capture(tester, 'cloud-$name-$suffix');
+        if (name == 'quota') {
+          await tester.tap(find.text('预支'));
+          await _capture(tester, 'cloud-borrow-$suffix');
+          await tester.tap(find.text('取消'));
+          await _settle(tester);
+        }
+      }
+      await tester.tap(find.byType(Tab).first, warnIfMissed: false);
+      await _settle(tester);
+      if (size.width > 500) {
+        await tester.tap(find.byTooltip('分享').first);
+        await _capture(tester, 'cloud-share-$suffix');
+      }
+      debugDisableShadows = true;
+    });
+  }
 }

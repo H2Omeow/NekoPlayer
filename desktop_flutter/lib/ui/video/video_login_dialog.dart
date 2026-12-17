@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
+import '../../video/browser_login.dart';
 import '../neko_theme.dart';
 
 /// B 站扫码登录：二维码 + 2 秒轮询 + Cookie 手动导入。
@@ -22,6 +25,7 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
   BiliQrTicket? ticket;
   String status = '正在生成二维码…';
   bool expired = false;
+  bool busy = false;
   Timer? poller;
   final cookieController = TextEditingController();
 
@@ -84,6 +88,73 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
     }
   }
 
+  Future<void> _import(String cookie, {bool quiet = false}) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final session = widget.client.session;
+    await session.importCookie(cookie);
+    await widget.client.refreshAccount();
+    if (!session.account.isLogin) {
+      // 服务端不认这份 Cookie（过期或抄错），不能当成登录成功
+      await session.logout();
+      if (quiet) return;
+      messenger.showSnackBar(SnackBar(content: Text(tr('Cookie 无效或已过期，请重新获取'))));
+      return;
+    }
+    if (session.csrf.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(tr('已登录，但 Cookie 里没有 bili_jct：可以观看，无法点赞、投币、收藏和发弹幕'))),
+      );
+    }
+    if (mounted) navigator.pop();
+  }
+
+  /// 用浏览器里已经登录的 B 站账号，读哪个由用户选。
+  Future<void> _fromBrowser() async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
+    setState(() => busy = true);
+    try {
+      final browsers = <String, List<BrowserProfile>>{};
+      for (final profile in installedBrowsers()) {
+        (browsers[profile.browser] ??= []).add(profile);
+      }
+      final (usual, web) = await (defaultBrowser(), WebLoginWindow.available()).wait;
+      if (!mounted) return;
+      final source = await showDialog<LoginSource>(
+        context: context,
+        builder: (_) => BrowserPicker(browsers: browsers, usual: usual, web: web),
+      );
+      if (source == null || !mounted) return;
+      if (source.web) {
+        final cookie = await WebLoginWindow.open(tr('登录 B 站账号'));
+        if (cookie != null && mounted) await _import(cookie);
+        return;
+      }
+      var profiles = source.profiles;
+      if (profiles == null) {
+        final folder = await getDirectoryPath(confirmButtonText: tr('选择这个文件夹'));
+        if (folder == null || !mounted) return;
+        profiles = browserProfilesIn(folder);
+      }
+      final found = await readBrowserLogins(profiles);
+      if (!mounted) return;
+      if (found.isEmpty) {
+        say(tr('这个浏览器里没有找到 B 站登录信息，请先在里面登录，或改用扫码。'));
+        return;
+      }
+      // 同一个浏览器里登录过几个账号：先试第一个能用的
+      for (final login in found) {
+        await _import(login.cookie, quiet: login != found.last);
+        if (!mounted || widget.client.session.account.isLogin) return;
+      }
+    } catch (_) {
+      say(tr('读取浏览器失败，请改用扫码。'));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -134,7 +205,13 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
               tr('登录后可播放 1080P / 4K、发送弹幕，并同步收藏与历史。'),
               style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: NekoSpace.sm),
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => unawaited(_fromBrowser()),
+              icon: const Icon(Icons.public_rounded, size: 18),
+              label: Text(busy ? tr('正在读取…') : tr('用浏览器里的登录')),
+            ),
+            const SizedBox(height: NekoSpace.sm),
             TextField(
               controller: cookieController,
               maxLines: 2,
@@ -160,29 +237,14 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
                 ),
                 const Spacer(),
                 TextButton(
-                  onPressed: () async {
-                    var raw = cookieController.text.trim();
-                    if (raw.isEmpty) return;
-                    // 只贴了 SESSDATA 的值时补上键名
-                    if (!raw.contains('=')) raw = 'SESSDATA=$raw';
-                    final navigator = Navigator.of(context);
-                    final messenger = ScaffoldMessenger.of(context);
-                    final session = widget.client.session;
-                    await session.importCookie(raw);
-                    await widget.client.refreshAccount();
-                    if (!session.account.isLogin) {
-                      // 服务端不认这份 Cookie（过期或抄错），不能当成登录成功
-                      await session.logout();
-                      messenger.showSnackBar(SnackBar(content: Text(tr('Cookie 无效或已过期，请重新获取'))));
-                      return;
-                    }
-                    if (session.csrf.isEmpty) {
-                      messenger.showSnackBar(
-                        SnackBar(content: Text(tr('已登录，但 Cookie 里没有 bili_jct：可以观看，无法点赞、投币、收藏和发弹幕'))),
-                      );
-                    }
-                    navigator.pop();
-                  },
+                  onPressed: busy
+                      ? null
+                      : () {
+                          final raw = cookieController.text.trim();
+                          if (raw.isEmpty) return;
+                          // 只贴了 SESSDATA 的值时补上键名
+                          unawaited(_import(raw.contains('=') ? raw : 'SESSDATA=$raw'));
+                        },
                   child: Text(tr('导入 Cookie')),
                 ),
               ],
@@ -190,6 +252,64 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 选中的来源：网页窗口、某个浏览器，或者（[profiles] 为 null）自己指定文件夹。
+typedef LoginSource = ({bool web, List<BrowserProfile>? profiles});
+
+/// 选从哪里拿登录信息。
+class BrowserPicker extends StatelessWidget {
+  const BrowserPicker({super.key, required this.browsers, required this.usual, required this.web});
+
+  final Map<String, List<BrowserProfile>> browsers;
+
+  /// 默认浏览器的名字。
+  final String usual;
+
+  /// 能不能在软件里打开网页登录。
+  final bool web;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = [
+      if (browsers.containsKey(usual)) usual,
+      for (final name in browsers.keys)
+        if (name != usual) name,
+    ];
+    Widget row(IconData icon, String title, String? hint, LoginSource source) => ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: hint == null ? null : Text(hint),
+      onTap: () => Navigator.pop(context, source),
+    );
+    return AlertDialog(
+      title: Text(tr('用哪里的登录？')),
+      contentPadding: const EdgeInsets.symmetric(vertical: NekoSpace.md),
+      scrollable: true,
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final name in names)
+              row(Icons.public_rounded, name, name == usual ? tr('默认浏览器') : null, (web: false, profiles: browsers[name])),
+            if (web) row(Icons.open_in_new_rounded, tr('在软件里打开网页登录'), tr('打开 B 站官网，登录后自动完成'), (web: true, profiles: null)),
+            row(Icons.folder_open_rounded, tr('选择其他浏览器…'), tr('自己指定浏览器的资料文件夹'), (web: false, profiles: null)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(NekoSpace.xl, NekoSpace.sm, NekoSpace.xl, 0),
+              child: Text(
+                Platform.isWindows
+                    ? tr('只读取你选中的那一个，而且只读 B 站的登录信息。Windows 上的 Chrome 和 Edge 不让别的软件读取。')
+                    : tr('只读取你选中的那一个，而且只读 B 站的登录信息。'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('取消')))],
     );
   }
 }

@@ -8,6 +8,8 @@ import 'dart:io';
 import 'data/audio_cache.dart';
 
 import 'data/library_store.dart';
+import 'data/lyric_fix_store.dart';
+import 'data/shared_lyrics.dart';
 import 'diagnostics/crash_guard.dart';
 import 'diagnostics/crash_log.dart';
 import 'i18n/app_language.dart';
@@ -65,7 +67,13 @@ Future<void> _start(List<String> arguments) async {
       ),
     );
     await subscriptions.initialize();
+    final lyricFixes = LyricFixStore(
+      PreferencesLyricFixStore(SharedPreferencesAsync()),
+    );
+    await lyricFixes.initialize();
     final onlineSource = NativeMusicCatalog(
+      lyricFixes: lyricFixes,
+      sharedLyrics: SharedLyrics(token: () => accounts.siteToken),
       accounts: accounts,
       cache: cache,
       subscriptions: subscriptions,
@@ -81,6 +89,7 @@ Future<void> _start(List<String> arguments) async {
       engine: engine,
       onlineSource: onlineSource,
       downloads: downloads,
+      lyricFixes: lyricFixes,
       store: PreferencesLibraryStore(SharedPreferencesAsync()),
     );
     await controller.initialize();

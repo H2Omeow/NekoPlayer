@@ -2,7 +2,6 @@ package top.nekoh2o.player.ui.screens.cloud
 
 import top.nekoh2o.player.ui.components.NekoBottomSheet
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +13,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import top.nekoh2o.player.ui.theme.NekoSolid
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -34,20 +37,33 @@ object MemeTaps {
     }
 }
 
+private val MEME_NUMBERS = Regex("(?<![\\d.])(3\\.25|32\\.5|7\\.99)(?!\\d)")
+
+/** 3.25、32.5 和 7.99 连点 7 次会弹出它们的来历；其余文字照常显示。 */
 @Composable
 fun MemeText(
     text: String,
-    kind: String,
+    onTrigger: (String) -> Unit,
+    modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
-    color: Color = Color.Unspecified,
-    onTrigger: (String) -> Unit
+    color: Color = Color.Unspecified
 ) {
-    Text(
-        text,
-        style = style,
-        color = color,
-        modifier = Modifier.clickable { if (MemeTaps.tap(kind)) onTrigger(kind) }
-    )
+    val found = remember(text) { MEME_NUMBERS.findAll(text).toList() }
+    if (found.isEmpty()) {
+        Text(text, modifier, style = style, color = color)
+        return
+    }
+    val annotated = buildAnnotatedString {
+        var index = 0
+        for (match in found) {
+            append(text.substring(index, match.range.first))
+            val kind = if (match.value == "7.99") "799" else "325"
+            withLink(LinkAnnotation.Clickable(kind) { if (MemeTaps.tap(kind)) onTrigger(kind) }) { append(match.value) }
+            index = match.range.last + 1
+        }
+        append(text.substring(index))
+    }
+    Text(annotated, modifier, style = style, color = color)
 }
 
 data class MemeCopy(val title: String, val body: String)

@@ -13,7 +13,7 @@ from scan import scan, DEFAULT_WEB  # noqa: E402
 
 LOGIC = re.compile(r"(===|!==|==|!=|\.includes\s*\(|\.indexOf\s*\(|\.startsWith\s*\(|\.endsWith\s*\()")
 SKIP_LINE = re.compile(r"(console\.|localStorage|sessionStorage|data-i18n|import\s|export\s|\.env|URL\()")
-SKIP_FILES = {"src/js/i18n.js", "server.js", "social.mjs", "site-comments.mjs", "server-i18n.mjs"}
+SKIP_FILES = {"src/js/i18n.js", "server.js", "social.mjs", "site-comments.mjs", "shared-lyrics.mjs", "server-i18n.mjs"}
 
 
 def should_wrap(entry) -> bool:

@@ -5,12 +5,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.plugins.GatewayPlaybackHeaders
-import top.nekoh2o.player.data.repo.AnimemusicRepository
 import top.nekoh2o.player.data.repo.AudioQuality
-import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.ResolvedAudio
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
@@ -22,12 +19,7 @@ internal data class BiliTrack(val quality: AudioQuality, val urls: List<String>)
  *
  * 【不要】改成走聚合音源：那个接口不稳定，也不能当失败后的备用。
  */
-class BiliAudio(
-    private val api: BiliClient = BiliClient(),
-    /** 只有找歌词时才用得到。 */
-    private val searchSongs: suspend (String) -> List<Song> = { MusicRepository().search(it, 0, 10) },
-    private val lyricOf: suspend (Long) -> List<LyricLine> = { MusicRepository().lyric(it) }
-) {
+class BiliAudio(private val api: BiliClient = BiliClient()) {
     suspend fun qualities(song: Song): List<AudioQuality> = tracks(song).map { it.quality }
 
     /** [qualities] 里最接近用户偏好的那档：不超过偏好的最高一档，都超过就取最低的。 */
@@ -84,19 +76,6 @@ class BiliAudio(
         -101, -403, 10403 -> tr("需要登录 B 站账号才能播放")
         -352, -412, 412, -799 -> tr("B 站暂时限制了访问，登录后再试")
         else -> e.message.ifBlank { tr("B 站返回错误 {code}", "code" to e.code) }
-    }
-
-    // ==================== 歌词 ====================
-
-    /** 用网易云按标题找歌词；找不到像的就当没有。 */
-    suspend fun lyric(song: Song): List<LyricLine> {
-        val title = songTitle(song.nm)
-        if (title.isBlank()) return emptyList()
-        val match = searchSongs(title)
-            .map { it to AnimemusicRepository.titleScore(title, it.nm) }
-            .maxByOrNull { it.second }
-            ?.takeIf { it.second >= 0.5 } ?: return emptyList()
-        return lyricOf(match.first.id)
     }
 
     companion object {

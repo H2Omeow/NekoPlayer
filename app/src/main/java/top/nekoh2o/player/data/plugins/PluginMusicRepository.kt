@@ -10,6 +10,7 @@ import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.AudioQuality
+import top.nekoh2o.player.data.repo.BiliSongLyrics
 import top.nekoh2o.player.data.repo.ResolvedAudio
 import java.io.IOException
 
@@ -49,8 +50,8 @@ class PluginMusicRepository {
         adapter(source).resolve(source, song, quality)
     }
 
-    suspend fun lyric(song: Song): List<LyricLine> = withTimeout(20_000) {
-        if (BiliMusic.isBili(song)) return@withTimeout bili.lyric(song)
+    suspend fun lyric(song: Song): List<LyricLine> = withTimeout(30_000) {
+        if (BiliMusic.isBili(song)) return@withTimeout BiliSongLyrics().load(song).lines
         val source = source(song.source)
         adapter(source).lyric(source, song)
     }

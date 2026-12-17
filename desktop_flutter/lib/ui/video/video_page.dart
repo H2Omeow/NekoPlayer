@@ -185,7 +185,7 @@ class _VideoPageState extends State<VideoPage> {
           onOpenCloud: accounts == null
               ? null
               : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => CloudFilesPage(accounts: accounts)),
+                    MaterialPageRoute<void>(builder: (_) => CloudFilesPage(accounts: accounts, player: hub.music)),
                   ),
         ),
       ),

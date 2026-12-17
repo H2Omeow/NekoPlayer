@@ -9,10 +9,20 @@ import '../i18n/tr.dart';
 /// 请求发到 player.nekoh2o.top，带本站账号的 Bearer token；对象直传地址是
 /// 雨云 ROS 域名，不带 token。
 class CloudException implements Exception {
-  const CloudException(this.code, this.message, {this.needSkland = false});
+  const CloudException(
+    this.code,
+    this.message, {
+    this.needSkland = false,
+    this.quotaReason,
+    this.resetAt = 0,
+  });
   final int code;
   final String message;
   final bool needSkland;
+
+  /// 额度不够时是 five（5 小时）、week（每周）或 site（本站本月），其余为空。
+  final String? quotaReason;
+  final int resetAt;
   @override
   String toString() => message;
 }
@@ -40,18 +50,190 @@ class CloudFile {
   );
 }
 
-class CloudQuota {
-  const CloudQuota(this.storageBytes, this.trafficBytes, this.fileCount);
+int _int(Object? value) => (value as num?)?.toInt() ?? 0;
+
+Map<String, dynamic> _map(Object? value) =>
+    value is Map<String, dynamic> ? value : const {};
+
+class CloudTier {
+  const CloudTier({
+    required this.id,
+    required this.label,
+    required this.price,
+    required this.storageBytes,
+    required this.fiveBytes,
+    required this.weekBytes,
+    this.weekCardDays = 0,
+    this.storageNote = '',
+    this.trafficNote = '',
+    this.expiresAt = 0,
+  });
+  final String id;
+  final String label;
+  final num price;
   final int storageBytes;
-  final int trafficBytes;
-  final int fileCount;
+  final int fiveBytes;
+  final int weekBytes;
+
+  /// 每隔多少天送一张每周重置卡，0 表示不送。
+  final int weekCardDays;
+
+  /// 数字的来历，例如“= 免费 × 3.25”。
+  final String storageNote;
+  final String trafficNote;
+  final int expiresAt;
+
+  bool get free => id == 'free';
+
+  factory CloudTier.fromJson(String id, Map<String, dynamic> json) {
+    final notes = _map(json['notes']);
+    return CloudTier(
+      id: id,
+      label: '${json['label'] ?? id}',
+      price: (json['price'] as num?) ?? 0,
+      storageBytes: _int(json['storageBytes']),
+      fiveBytes: _int(json['fiveBytes']),
+      weekBytes: _int(json['weekBytes'] ?? json['trafficBytes']),
+      weekCardDays: _int(json['weekCardDays']),
+      storageNote: '${notes['storage'] ?? ''}',
+      trafficNote: '${notes['traffic'] ?? ''}',
+      expiresAt: _int(json['expiresAt']),
+    );
+  }
 }
 
-class CloudUsage {
-  const CloudUsage(this.storageBytes, this.trafficBytes, this.filesCount);
-  final int storageBytes;
-  final int trafficBytes;
-  final int filesCount;
+class CloudMeter {
+  const CloudMeter(this.used, this.limit, [this.resetAt = 0]);
+  final int used;
+  final int limit;
+  final int resetAt;
+
+  factory CloudMeter.fromJson(Object? json) {
+    final map = _map(json);
+    return CloudMeter(_int(map['used']), _int(map['limit']), _int(map['resetAt']));
+  }
+}
+
+/// 账号当前的额度、重置卡和每日任务。
+class CloudState {
+  const CloudState({
+    required this.tier,
+    required this.storage,
+    required this.files,
+    required this.fileLimit,
+    required this.five,
+    required this.extra,
+    required this.week,
+    required this.available,
+    required this.sitePaused,
+    required this.borrowMax,
+    required this.borrowBytes,
+    required this.borrowHours,
+    required this.borrowDays,
+    required this.fiveCards,
+    required this.weekCards,
+    required this.checkedIn,
+    required this.transferred,
+    required this.taskDays,
+    required this.taskNeed,
+  });
+
+  final CloudTier tier;
+  final CloudMeter storage;
+  final int files;
+  final int fileLimit;
+  final CloudMeter five;
+  final CloudMeter extra;
+  final CloudMeter week;
+  final int available;
+  final bool sitePaused;
+  final int borrowMax;
+  final int borrowBytes;
+  final int borrowHours;
+  final int borrowDays;
+  final int fiveCards;
+  final int weekCards;
+  final bool checkedIn;
+  final bool transferred;
+  final int taskDays;
+  final int taskNeed;
+
+  factory CloudState.fromJson(Map<String, dynamic> json) {
+    final tier = _map(json['tier']);
+    final storage = _map(json['storage']);
+    final borrow = _map(json['borrow']);
+    final cards = _map(json['cards']);
+    final tasks = _map(json['tasks']);
+    return CloudState(
+      tier: CloudTier.fromJson('${tier['id'] ?? 'free'}', tier),
+      storage: CloudMeter.fromJson(storage),
+      files: _int(storage['files']),
+      fileLimit: _int(storage['fileLimit']),
+      five: CloudMeter.fromJson(json['five']),
+      extra: CloudMeter.fromJson(json['extra']),
+      week: CloudMeter.fromJson(json['week']),
+      available: _int(json['available']),
+      sitePaused: json['sitePaused'] == true,
+      borrowMax: _int(borrow['max']),
+      borrowBytes: _int(borrow['bytes']),
+      borrowHours: _int(borrow['hours']),
+      borrowDays: _int(borrow['days']),
+      fiveCards: _int(cards['five']),
+      weekCards: _int(cards['week']),
+      checkedIn: tasks['checkin'] == true,
+      transferred: tasks['transfer'] == true,
+      taskDays: _int(tasks['days']),
+      taskNeed: _int(tasks['need']),
+    );
+  }
+}
+
+class CloudShare {
+  const CloudShare({
+    required this.token,
+    required this.name,
+    required this.size,
+    required this.direct,
+    required this.url,
+    required this.downloads,
+    required this.maxDownloads,
+    required this.expiresAt,
+  });
+  final String token;
+  final String name;
+  final int size;
+  final bool direct;
+  final String url;
+  final int downloads;
+  final int maxDownloads;
+  final int expiresAt;
+}
+
+/// 别人分享给我的文件。
+class SharedCloudFile {
+  const SharedCloudFile(this.token, this.name, this.size, this.category);
+  final String token;
+  final String name;
+  final int size;
+  final String category;
+}
+
+/// 一段下载许可：链接只能取 [start]..[end] 这一段。
+class CloudChunk {
+  const CloudChunk(this.url, this.range, this.start, this.end, this.size);
+  final String url;
+  final String range;
+  final int start;
+  final int end;
+  final int size;
+}
+
+class CloudNotice {
+  const CloudNotice(this.title, this.body, this.createdAt, {required this.read});
+  final String title;
+  final String body;
+  final int createdAt;
+  final bool read;
 }
 
 class CloudOrder {
@@ -62,6 +244,8 @@ class CloudOrder {
     required this.status,
     required this.amount,
     required this.createdAt,
+    this.hasReceipt = false,
+    this.rejectReason = '',
   });
   final String id;
   final String tier;
@@ -69,21 +253,8 @@ class CloudOrder {
   final String status;
   final num amount;
   final int createdAt;
-}
-
-class CloudTier {
-  const CloudTier({
-    required this.id,
-    required this.label,
-    required this.price,
-    required this.storageBytes,
-    required this.trafficBytes,
-  });
-  final String id;
-  final String label;
-  final num price;
-  final int storageBytes;
-  final int trafficBytes;
+  final bool hasReceipt;
+  final String rejectReason;
 }
 
 class SklandTicket {
@@ -93,9 +264,12 @@ class SklandTicket {
 }
 
 class CloudFilesClient {
-  CloudFilesClient({required String Function() token}) : _token = token;
+  CloudFilesClient({
+    required String Function() token,
+    this.baseUrl = 'https://player.nekoh2o.top',
+  }) : _token = token;
 
-  static const _base = 'https://player.nekoh2o.top';
+  final String baseUrl;
   static const _account = 'https://account.nekoh2o.top';
   static const partSize = 5 * 1024 * 1024;
 
@@ -106,11 +280,11 @@ class CloudFilesClient {
     String path, {
     Map<String, dynamic>? body,
     bool auth = true,
-    String base = _base,
+    String? base,
   }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
-      final uri = Uri.parse('$base$path');
+      final uri = Uri.parse('${base ?? baseUrl}$path');
       final request = await client.openUrl(method, uri);
       request.followRedirects = false;
       if (auth) {
@@ -144,52 +318,145 @@ class CloudFilesClient {
           code != 0 ? code : response.statusCode,
           '${decoded['msg'] ?? decoded['message'] ?? '请求失败'}',
           needSkland: decoded['needSkland'] == true,
+          quotaReason: code == 429 ? decoded['reason'] as String? : null,
+          resetAt: _int(decoded['resetAt']),
         );
       }
       final data = decoded['data'];
       return data is Map<String, dynamic> ? data : decoded;
     } on SocketException {
       throw const CloudException(0, '无法连接服务器，请检查网络');
+    } on HttpException {
+      throw const CloudException(0, '连接中断，请重试');
+    } on FormatException {
+      throw const CloudException(500, '响应格式异常');
     } finally {
       client.close(force: true);
     }
   }
 
-  Future<({List<CloudFile> files, CloudQuota? quota, CloudUsage? usage})> files() async {
+  /// 服务器还没升级到新额度规则时 [state] 为空。
+  Future<({List<CloudFile> files, CloudState? state})> files() async {
     final body = await _json('GET', '/files');
     final data = body['data'];
-    final files = <CloudFile>[
-      if (data is List)
-        for (final item in data)
-          if (item is Map<String, dynamic>) CloudFile.fromJson(item),
-    ];
-    final quota = body['quota'];
-    final usage = body['usage'];
+    final state = body['state'];
     return (
-      files: files,
-      quota: quota is Map<String, dynamic>
-          ? CloudQuota(
-              (quota['storageBytes'] as num?)?.toInt() ?? 0,
-              (quota['trafficBytes'] as num?)?.toInt() ?? 0,
-              (quota['fileCount'] as num?)?.toInt() ?? 0,
-            )
-          : null,
-      usage: usage is Map<String, dynamic>
-          ? CloudUsage(
-              (usage['storage_bytes'] as num?)?.toInt() ?? 0,
-              (usage['traffic_bytes'] as num?)?.toInt() ?? 0,
-              (usage['files_count'] as num?)?.toInt() ?? 0,
-            )
-          : null,
+      files: [
+        if (data is List)
+          for (final item in data)
+            if (item is Map<String, dynamic>) CloudFile.fromJson(item),
+      ],
+      state: state is Map<String, dynamic> ? CloudState.fromJson(state) : null,
     );
+  }
+
+  Future<CloudState> state() async =>
+      CloudState.fromJson(await _json('GET', '/cloud/state'));
+
+  /// 预支 [count] 份 5 小时额度。
+  Future<CloudState> borrow(int count) async => CloudState.fromJson(
+    await _json('POST', '/cloud/borrow', body: {'count': count}),
+  );
+
+  /// [kind] 是 five 或 week。
+  Future<CloudState> useCard(String kind) async =>
+      CloudState.fromJson(await _json('POST', '/cloud/cards/$kind/use'));
+
+  Future<CloudState> checkIn() async =>
+      CloudState.fromJson(await _json('POST', '/cloud/checkin'));
+
+  Future<void> rename(String id, String name) async {
+    await _json('PATCH', '/files/$id', body: {'name': name});
+  }
+
+  Future<List<CloudShare>> shares() async {
+    final data = (await _json('GET', '/shares'))['data'];
+    return [
+      if (data is List)
+        for (final item in data.whereType<Map<String, dynamic>>())
+          CloudShare(
+            token: '${item['token']}',
+            name: '${item['name']}',
+            size: _int(item['size']),
+            direct: item['mode'] == 'direct',
+            url: '$baseUrl${item['path']}',
+            downloads: _int(item['downloads']),
+            maxDownloads: _int(item['maxDownloads']),
+            expiresAt: _int(item['expiresAt']),
+          ),
+    ];
+  }
+
+  Future<void> revokeShare(String token) async {
+    await _json('DELETE', '/shares/$token');
+  }
+
+  Future<SharedCloudFile> shared(String token) async {
+    final body = await _json('GET', '/cloud/shared/$token');
+    return SharedCloudFile(
+      token,
+      '${body['name']}',
+      _int(body['size']),
+      '${body['category']}',
+    );
+  }
+
+  /// 要一段下载许可。自己的文件传 [fileId]，别人的分享传 [shareToken]。
+  Future<CloudChunk> chunk({String? fileId, String? shareToken, required int offset}) async {
+    final body = await _json(
+      'POST',
+      shareToken == null ? '/files/$fileId/chunk' : '/cloud/shared/$shareToken/chunk',
+      body: {'offset': offset},
+    );
+    return CloudChunk(
+      '${body['url']}',
+      '${body['range']}',
+      _int(body['start']),
+      _int(body['end']),
+      _int(body['size']),
+    );
+  }
+
+  Future<({List<CloudNotice> items, int unread})> notices() async {
+    final body = await _json('GET', '/notifications');
+    final data = body['data'];
+    return (
+      items: [
+        if (data is List)
+          for (final item in data.whereType<Map<String, dynamic>>())
+            CloudNotice(
+              '${item['title'] ?? ''}',
+              '${item['body'] ?? ''}',
+              _int(item['created_at']),
+              read: _int(item['read_at']) > 0,
+            ),
+      ],
+      unread: _int(body['unread']),
+    );
+  }
+
+  Future<void> markNoticesRead() async {
+    await _json('POST', '/notifications/read');
   }
 
   Future<void> delete(String id) async {
     await _json('DELETE', '/files/$id');
   }
 
-  Future<Map<String, dynamic>> share(String id, String mode, int days) =>
-      _json('POST', '/files/$id/share', body: {'mode': mode, 'expiresDays': days});
+  /// 生成分享链接。[direct] 为真时是免登录的直接文件链接，流量算分享者的。
+  Future<String> share(
+    String id, {
+    required bool direct,
+    required int days,
+    int maxDownloads = 0,
+  }) async {
+    final body = await _json('POST', '/files/$id/share', body: {
+      'mode': direct ? 'direct' : 'page',
+      'expiresDays': days,
+      'maxDownloads': maxDownloads,
+    });
+    return '$baseUrl${body['path'] ?? '/s/${body['token']}'}';
+  }
 
   Future<List<CloudTier>> pricing() async {
     final body = await _json('GET', '/pricing', auth: false);
@@ -198,13 +465,7 @@ class CloudFilesClient {
     return [
       for (final entry in tiers.entries)
         if (entry.key != 'free' && entry.value is Map<String, dynamic>)
-          CloudTier(
-            id: entry.key,
-            label: '${(entry.value as Map<String, dynamic>)['label'] ?? entry.key}',
-            price: ((entry.value as Map<String, dynamic>)['price'] as num?) ?? 0,
-            storageBytes: ((entry.value as Map<String, dynamic>)['storageBytes'] as num?)?.toInt() ?? 0,
-            trafficBytes: ((entry.value as Map<String, dynamic>)['trafficBytes'] as num?)?.toInt() ?? 0,
-          ),
+          CloudTier.fromJson(entry.key, entry.value as Map<String, dynamic>),
     ];
   }
 
@@ -221,7 +482,9 @@ class CloudFilesClient {
               months: (item['months'] as num?)?.toInt() ?? 1,
               status: '${item['status']}',
               amount: (item['amount'] as num?) ?? 0,
-              createdAt: (item['created_at'] as num?)?.toInt() ?? 0,
+              createdAt: _int(item['created_at']),
+              hasReceipt: '${item['receipt_key'] ?? ''}'.isNotEmpty,
+              rejectReason: '${item['reject_reason'] ?? ''}',
             ),
     ];
   }
@@ -234,7 +497,7 @@ class CloudFilesClient {
   Future<void> uploadReceipt(String orderId, List<int> bytes, String mime) async {
     final client = HttpClient();
     try {
-      final request = await client.postUrl(Uri.parse('$_base/orders/$orderId/receipt'));
+      final request = await client.postUrl(Uri.parse('$baseUrl/orders/$orderId/receipt'));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${_token()}');
       request.headers.contentType = ContentType('image', mime.split('/').last);
       request.contentLength = bytes.length;
@@ -283,66 +546,64 @@ class CloudFilesClient {
     return '${body['state']}';
   }
 
-  /// 上传本地文件，小文件直传，大文件走 5MB 分片。
-  Future<void> upload(
-    String path,
-    String name,
-    String category, {
-    void Function(double progress)? onProgress,
-  }) async {
-    final file = File(path);
-    final size = await file.length();
-    if (size <= partSize) {
-      final body = await _json('POST', '/files/upload-url', body: {
-        'name': name,
-        'size': size,
-        'category': category,
-      });
-      final fileId = '${body['fileId']}';
-      await _putBytes('${body['uploadUrl']}', await file.readAsBytes(), 'application/octet-stream');
-      onProgress?.call(0.95);
-      await _json('POST', '/files/complete', body: {'fileId': fileId});
-      onProgress?.call(1);
-      return;
-    }
+  // ---------- 上传 ----------
 
-    final init = await _json('POST', '/files/multipart', body: {
+  /// 小文件：拿一个直传链接。
+  Future<({String fileId, String url})> uploadUrl(String name, int size, String category) async {
+    final body = await _json('POST', '/files/upload-url', body: {
       'name': name,
       'size': size,
       'category': category,
     });
-    final fileId = '${init['fileId']}';
-    final partCount = (init['partCount'] as num).toInt();
-    final chunkSize = (init['partSize'] as num?)?.toInt() ?? partSize;
-    final parts = <Map<String, dynamic>>[];
-    RandomAccessFile? raf;
+    return (fileId: '${body['fileId']}', url: '${body['uploadUrl']}');
+  }
+
+  Future<void> completeUpload(String fileId) async {
+    await _json('POST', '/files/complete', body: {'fileId': fileId});
+  }
+
+  /// 大文件：建一个分片上传会话，服务器保留 24 小时。
+  Future<({String fileId, int partSize, int partCount})> createMultipart(
+    String name,
+    int size,
+    String category,
+  ) async {
+    final body = await _json('POST', '/files/multipart', body: {
+      'name': name,
+      'size': size,
+      'category': category,
+    });
+    return (
+      fileId: '${body['fileId']}',
+      partSize: (body['partSize'] as num?)?.toInt() ?? partSize,
+      partCount: _int(body['partCount']),
+    );
+  }
+
+  Future<String> partUrl(String fileId, int number) async =>
+      '${(await _json('GET', '/files/multipart/$fileId/part/$number'))['url']}';
+
+  Future<void> completeMultipart(String fileId, List<String> etags) async {
+    await _json('POST', '/files/multipart/$fileId/complete', body: {
+      'parts': [
+        for (final (index, etag) in etags.indexed) {'partNumber': index + 1, 'etag': etag},
+      ],
+    });
+  }
+
+  Future<void> abortMultipart(String fileId) async {
     try {
-      raf = await file.open();
-      for (var index = 0; index < partCount; index++) {
-        final start = index * chunkSize;
-        final end = start + chunkSize > size ? size : start + chunkSize;
-        await raf.setPosition(start);
-        final chunk = await raf.read(end - start);
-        final part = await _json('GET', '/files/multipart/$fileId/part/${index + 1}');
-        final etag = await _putBytes('${part['url']}', chunk, 'application/octet-stream');
-        parts.add({'partNumber': index + 1, 'etag': etag});
-        onProgress?.call((index + 1) / partCount * 0.95);
-      }
-      await _json('POST', '/files/multipart/$fileId/complete', body: {'parts': parts});
-      onProgress?.call(1);
-    } catch (error) {
-      unawaited(_json('POST', '/files/multipart/$fileId/abort').catchError((_) => <String, dynamic>{}));
-      rethrow;
-    } finally {
-      await raf?.close();
+      await _json('POST', '/files/multipart/$fileId/abort');
+    } on CloudException {
+      // 服务器会自己清理过期的会话
     }
   }
 
-  Future<String> _putBytes(String url, List<int> bytes, String mime) async {
-    final client = HttpClient();
+  Future<String> putBytes(String url, List<int> bytes) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final request = await client.putUrl(Uri.parse(url));
-      request.headers.contentType = ContentType.parse(mime);
+      request.headers.contentType = ContentType.binary;
       request.contentLength = bytes.length;
       request.add(bytes);
       final response = await request.close();
@@ -351,13 +612,38 @@ class CloudFilesClient {
         throw CloudException(response.statusCode, '上传失败（HTTP ${response.statusCode}）');
       }
       return response.headers.value('etag') ?? '';
+    } on IOException {
+      throw const CloudException(0, '连接中断，请重试');
     } finally {
       client.close(force: true);
     }
   }
 }
 
-String formatCloudBytes(int bytes) {
+const cloudHost = 'player.nekoh2o.top';
+
+/// 从粘贴的文字里找出文件分享链接的口令；不是本站的分享链接时返回 null。
+String? cloudShareToken(String text) {
+  final match = RegExp(
+    r'(?:https?://player\.nekoh2o\.top/[cds]/|nekoplayer://cloud/)([A-Za-z0-9_-]{8,64})',
+  ).firstMatch(text);
+  return match?.group(1);
+}
+
+String cloudCategoryOf(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  return switch (ext) {
+    'mp4' || 'mkv' || 'webm' || 'mov' || 'avi' => 'video',
+    'jpg' || 'jpeg' || 'png' || 'gif' || 'webp' || 'heic' => 'image',
+    'mp3' || 'flac' || 'm4a' || 'wav' || 'ogg' || 'opus' || 'aac' => 'audio',
+    _ => 'custom',
+  };
+}
+
+/// 额度上限用三位小数，Pro 的 1.625GB 才不会显示成 1.63GB。
+String formatCloudLimit(int bytes) => formatCloudBytes(bytes, digits: 3);
+
+String formatCloudBytes(int bytes, {int digits = 2}) {
   if (bytes <= 0) return '0B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   var value = bytes.toDouble();
@@ -370,7 +656,7 @@ String formatCloudBytes(int bytes) {
     return '${value.toStringAsFixed(0)}${units[index]}';
   }
   final text = value
-      .toStringAsFixed(2)
+      .toStringAsFixed(digits)
       .replaceFirst(RegExp(r'\.?0+$'), '');
   return '$text${units[index]}';
 }
@@ -380,6 +666,17 @@ String cloudDateLabel(int ms) {
   final date = DateTime.fromMillisecondsSinceEpoch(ms);
   String two(int v) => v.toString().padLeft(2, '0');
   return '${date.year}-${two(date.month)}-${two(date.day)}';
+}
+
+/// 恢复时间：今天只写钟点，别的日子带上日期。
+String cloudTimeLabel(int ms) {
+  if (ms <= 0) return '';
+  final date = DateTime.fromMillisecondsSinceEpoch(ms);
+  final now = DateTime.now();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final clock = '${two(date.hour)}:${two(date.minute)}';
+  if (date.year == now.year && date.month == now.month && date.day == now.day) return clock;
+  return '${date.month}-${two(date.day)} $clock';
 }
 
 String cloudOrderStatus(String status) => switch (status) {

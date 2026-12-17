@@ -248,6 +248,39 @@ void main() {
       },
     );
 
+    test('registering opens the register page with the code', () async {
+      late Uri opened;
+      await site.login((uri) async {
+        opened = uri;
+        site.cancelLogin();
+        return true;
+      }, registerCode: 'ABCD-2345');
+      expect(opened.path, '/register');
+      expect(opened.queryParameters['code'], 'ABCD-2345');
+      expect(opened.queryParameters['redirect'], startsWith('http://127.0.0.1:'));
+    });
+
+    test('register code request never carries the login token', () async {
+      late SiteRequest sent;
+      final client = SiteClient(
+        transport: (request) async {
+          sent = request;
+          return {
+            'code': 0,
+            'data': {'code': 'ABCD-2345', 'expiresIn': 600},
+          };
+        },
+      );
+      final result = await client.registerCode();
+      expect(result.code, 'ABCD-2345');
+      expect(sent.uri.toString(), 'https://account.nekoh2o.top/api/register-code');
+      expect(sent.token, isEmpty);
+      await expectLater(
+        SiteClient(transport: (_) async => {'code': 1}).registerCode(),
+        throwsA(isA<MusicSearchException>()),
+      );
+    });
+
     test('browser login can be cancelled without storing any token', () async {
       await site.login((_) async {
         site.cancelLogin();

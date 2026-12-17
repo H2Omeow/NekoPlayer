@@ -411,6 +411,9 @@ data class VideoRelation(
     val favorited: Boolean = false
 )
 
+/** 一键三连的结果：哪几样成功了，这次投了几个币。 */
+data class TripleResult(val liked: Boolean, val coins: Int, val favorited: Boolean)
+
 data class DanmakuItem(
     val id: Long,
     val progressMs: Long,

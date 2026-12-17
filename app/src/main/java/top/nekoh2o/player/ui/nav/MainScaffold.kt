@@ -114,9 +114,15 @@ fun MainScaffold(
         if (state.loggedIn) vm.socialVm.start() else vm.socialVm.stop()
     }
 
+    var cloudShare by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(pendingDeepLink, state.loggedIn) {
         val link = pendingDeepLink ?: return@LaunchedEffect
         when (link) {
+            is SocialDeepLink.Cloud -> {
+                tab = Tab.MINE
+                cloudShare = link.token
+                SocialDeepLinks.consume()
+            }
             is SocialDeepLink.Share -> {
                 tab = Tab.SOCIAL
                 vm.socialVm.openShareToken(link.token)
@@ -224,7 +230,9 @@ fun MainScaffold(
                     vm = vm,
                     libraryTab = libraryTab,
                     onLibraryTab = { libraryTab = it },
-                    onStartSsoLogin = onStartSsoLogin
+                    onStartSsoLogin = onStartSsoLogin,
+                    cloudShare = cloudShare,
+                    onCloudShareOpened = { cloudShare = null }
                 )
             }
         }

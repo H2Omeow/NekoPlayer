@@ -11,6 +11,7 @@ import '../neko_theme.dart';
 import 'danmaku_settings_sheet.dart';
 import 'video_comments.dart';
 import 'video_episodes.dart';
+import 'video_download_dialog.dart';
 import 'video_feedback.dart';
 import 'video_fullscreen.dart';
 import 'video_hub.dart';
@@ -249,6 +250,25 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     });
   }
 
+  Future<void> _triple() async {
+    final d = detail;
+    if (d == null) return;
+    await _interact(tr('三连'), () async {
+      final result = await client.triple(d.video.aid);
+      if (!_still(d)) return;
+      setState(() {
+        if (result.liked && !liked) likeCount++;
+        if (result.favorited && !favored) favCount++;
+        final total = math.min(2, coins + result.coins);
+        coinCount += total - coins;
+        coins = total;
+        liked = liked || result.liked;
+        favored = favored || result.favorited;
+      });
+      _toast(liked && favored && coins > 0 ? tr('三连成功') : tr('硬币没投成，可能是不够了'));
+    });
+  }
+
   Future<void> _addCoin() async {
     final d = detail;
     if (d == null) return;
@@ -315,6 +335,22 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       // 无论成败都要复位，否则一次异常就会让「发送」按钮永久不可用
       if (mounted) setState(() => sendingDanmaku = false);
     }
+  }
+
+  Future<void> _download(BiliDetail d) async {
+    final part = session.part;
+    final source = session.source;
+    await downloadBiliVideo(
+      context,
+      hub,
+      video: d.video,
+      cid: session.cid,
+      title: d.pages.length > 1 && part != null ? '${d.video.title} - P${part.page} ${part.title}' : d.video.title,
+      durationSec: session.duration.inSeconds,
+      qualities: source?.acceptQuality ?? const [],
+      labelOf: source?.labelFor ?? qualityLabel,
+      quality: source?.quality ?? settings.quality,
+    );
   }
 
   Future<void> _share() async {
@@ -485,9 +521,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             coined: coins > 0,
             favorited: favored,
             onLike: () => unawaited(_toggleLike()),
+            onTriple: () => unawaited(_triple()),
             onCoin: () => unawaited(_addCoin()),
             onFavorite: () => unawaited(_toggleFavorite()),
             onShare: () => unawaited(_share()),
+            onDownload: d == null ? null : () => unawaited(_download(d)),
             onListen: hub.music == null || d == null ? null : () => unawaited(hub.listen(context)),
             menuBuilder: hub.music == null || d == null ? null : _musicMenu,
           ),

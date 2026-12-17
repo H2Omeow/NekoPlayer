@@ -47,7 +47,7 @@ fun dynamicLyricsPayload(
             )
         }
         lines.put(
-            JSONObject().put("startTime", line.time).put("endTime", end)
+            JSONObject().put("startTime", line.time.coerceAtLeast(0.0)).put("endTime", end)
                 .put("fullText", line.text).put("translation", line.translation.orEmpty())
                 .put("words", words)
         )

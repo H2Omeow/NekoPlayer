@@ -6,6 +6,7 @@ import '../site_controller.dart';
 import '../sync/cloud_sync_controller.dart';
 import '../sync/sync_section.dart';
 import 'neko_theme.dart';
+import 'register_code_dialog.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
 
@@ -164,6 +165,18 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
   void login() =>
       site.login((uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
 
+  Future<void> register() async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (context) => RegisterCodeDialog(client: site.client),
+    );
+    if (code == null || !mounted) return;
+    await site.login(
+      (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
+      registerCode: code,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([controller, site, site.accounts]),
@@ -178,6 +191,7 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
             site: site,
             sync: controller,
             onLogin: login,
+            onRegister: register,
             onImportToken: importToken,
             onLogout: logout,
           ),
@@ -281,6 +295,7 @@ class _AccountCard extends StatelessWidget {
     required this.site,
     required this.sync,
     required this.onLogin,
+    required this.onRegister,
     required this.onImportToken,
     required this.onLogout,
   });
@@ -288,6 +303,7 @@ class _AccountCard extends StatelessWidget {
   final SiteController site;
   final CloudSyncController sync;
   final VoidCallback onLogin;
+  final VoidCallback onRegister;
   final VoidCallback onImportToken;
   final VoidCallback onLogout;
 
@@ -385,6 +401,10 @@ class _AccountCard extends StatelessWidget {
                           size: 18,
                         ),
                         label:       Text(tr('在浏览器中登录')),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: busy || !readable ? null : onRegister,
+                        child: Text(tr('注册账号')),
                       ),
                       TextButton(
                         onPressed: busy || !readable ? null : onImportToken,

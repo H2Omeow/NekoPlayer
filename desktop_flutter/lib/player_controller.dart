@@ -7,11 +7,15 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as paths;
 
 import 'data/library_store.dart';
+import 'data/lyric_fix_store.dart';
 import 'domain/library.dart';
+import 'domain/lyric_aligner.dart';
+import 'domain/lyric_source.dart';
 import 'domain/online_music.dart';
 import 'playback/playback_engine.dart';
 import 'download_controller.dart';
 import 'data/cloud_library.dart';
+import 'video/bili_music.dart' show isBiliSong;
 
 class PlayerController extends ChangeNotifier {
   PlayerController({
@@ -19,8 +23,10 @@ class PlayerController extends ChangeNotifier {
     required this.store,
     this.onlineSource,
     this.downloads,
+    LyricFixStore? lyricFixes,
     Random? random,
-  }) : _random = random ?? Random() {
+  }) : lyricFixes = lyricFixes ?? LyricFixStore(),
+       _random = random ?? Random() {
     engine.addListener(_playbackChanged);
   }
 
@@ -28,13 +34,21 @@ class PlayerController extends ChangeNotifier {
   final LibraryStore store;
   final OnlineAudioSource? onlineSource;
   final DownloadController? downloads;
+  final LyricFixStore lyricFixes;
   final Random _random;
   List<Track> tracks = [];
   Set<String> favorites = {};
   List<String> history = [];
   List<LocalPlaylist> playlists = [];
   List<Track> queue = [];
+  /// 已经算上提前或延后，界面、动态歌词和跳转都直接用它。
   List<LyricLine> lyrics = [];
+  SongLyric lyricSource = const SongLyric();
+  Duration lyricOffset = Duration.zero;
+  bool lyricLoading = false;
+  bool lyricSaving = false;
+  List<LyricLine> _plainLyrics = [];
+  static const maxLyricOffset = Duration(minutes: 10);
   RepeatMode repeat = RepeatMode.sequential;
   double volume = 75;
   double rate = 1;
@@ -222,7 +236,7 @@ class PlayerController extends ChangeNotifier {
       error = null;
       _historyPath = null;
       _lyricPath = null;
-      lyrics = [];
+      _clearLyrics();
       final write = _persist();
       _notify();
       await write;
@@ -720,7 +734,7 @@ class PlayerController extends ChangeNotifier {
     await engine.clearQueue();
     queue = [];
     _pendingSession = null;
-    lyrics = [];
+    _clearLyrics();
     _lyricPath = null;
     _persist();
     _notify();
@@ -896,7 +910,7 @@ class PlayerController extends ChangeNotifier {
     if (track?.path != _lyricPath) {
       changed = true;
       _lyricPath = track?.path;
-      lyrics = [];
+      _clearLyrics();
       if (track != null) unawaited(_readLyrics(track));
     }
     if (track != null && engine.playing && _historyPath != track.path) {
@@ -918,6 +932,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _readLyrics(Track track) async {
     final path = track.path;
+    lyricLoading = true;
+    var source = const SongLyric();
     try {
       String content;
       if (track.online != null) {
@@ -928,15 +944,85 @@ class PlayerController extends ChangeNotifier {
             ? await file.readAsString()
             : '';
       }
-      if (_lyricPath == path && !_disposed) {
-        lyrics = parseLrc(content);
-        _notify();
-      }
+      source = SongLyric.decode(content);
     } catch (_) {
-      if (_lyricPath == path && !_disposed) {
-        lyrics = [];
-        _notify();
+      // 取不到就当没有歌词
+    }
+    // 等的时候用户可能已经保存了自己的修正
+    if (_lyricPath != path || _disposed || !lyricLoading) return;
+    _showLyrics(track, source);
+  }
+
+  void _clearLyrics() {
+    lyrics = [];
+    _plainLyrics = [];
+    lyricSource = const SongLyric();
+    lyricOffset = Duration.zero;
+    lyricLoading = false;
+  }
+
+  void _showLyrics(Track track, SongLyric source) {
+    lyricLoading = false;
+    lyricSource = source;
+    _plainLyrics = source.lines;
+    lyricOffset = lyricFixes.offset(_lyricKey(track), _plainLyrics);
+    lyrics = shiftLyrics(_plainLyrics, lyricOffset);
+    _notify();
+  }
+
+  static String _lyricKey(Track track) => track.online?.key ?? track.path;
+
+  /// B 站视频的歌词可以改字并共享；别的歌只能在本机调时间。
+  bool get canEditLyrics {
+    final song = current?.online;
+    return song != null && isBiliSong(song) && onlineSource is LyricCorrections;
+  }
+
+  /// 整首提前或延后，正数是延后；记在本机，下次放这首还在。
+  void setLyricOffset(Duration offset) {
+    final track = current;
+    if (track == null || _plainLyrics.isEmpty) return;
+    lyricOffset = offset < -maxLyricOffset
+        ? -maxLyricOffset
+        : offset > maxLyricOffset
+        ? maxLyricOffset
+        : offset;
+    lyricFixes.setOffset(_lyricKey(track), _plainLyrics, lyricOffset);
+    lyrics = shiftLyrics(_plainLyrics, lyricOffset);
+    _notify();
+  }
+
+  /// 正在唱这一句：把整首歌词对到现在。
+  void alignLyricToNow(LyricLine line) =>
+      setLyricOffset(lyricOffset + Duration(milliseconds: (position - line.time).inMilliseconds));
+
+  /// 保存修正过的歌词并共享。没共享成功时抛出原因，修正仍留在本机。
+  Future<void> saveLyrics(Track track, List<LyricLine> lines) => _changeLyrics(track, (source) async {
+    try {
+      return await source.saveLyrics(track.online!, lines);
+    } catch (_) {
+      if (_lyricPath == track.path && !_disposed) {
+        _showLyrics(track, SongLyric.fromLines(lines, origin: LyricOrigin.mine, owned: true));
       }
+      rethrow;
+    }
+  });
+
+  /// 撤回自己的修正，换回别人修正的或自动找的歌词。
+  Future<void> withdrawLyrics(Track track) =>
+      _changeLyrics(track, (source) => source.withdrawLyrics(track.online!, lyricSource.origin));
+
+  Future<void> _changeLyrics(Track track, Future<SongLyric> Function(LyricCorrections) change) async {
+    final source = onlineSource;
+    if (lyricSaving || track.online == null || source is! LyricCorrections) return;
+    lyricSaving = true;
+    _notify();
+    try {
+      final lyric = await change(source as LyricCorrections);
+      if (_lyricPath == track.path && !_disposed) _showLyrics(track, lyric);
+    } finally {
+      lyricSaving = false;
+      _notify();
     }
   }
 

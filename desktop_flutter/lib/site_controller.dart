@@ -66,9 +66,11 @@ class SiteController extends ChangeNotifier {
     message = tr('本站登录成功。');
   }
 
+  /// [registerCode] 不为空时打开注册页，注册完同样回到软件里登录。
   Future<void> login(
-    Future<bool> Function(Uri uri) launch,
-  ) => _action(() async {
+    Future<bool> Function(Uri uri) launch, {
+    String? registerCode,
+  }) => _action(() async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server = server;
     final path = '/auth/${AccountStore.randomHex(24)}';
@@ -107,15 +109,18 @@ class SiteController extends ChangeNotifier {
         path: path,
       );
       if (!await launch(
-        Uri.https('account.nekoh2o.top', '/login', {
+        Uri.https('account.nekoh2o.top', registerCode == null ? '/login' : '/register', {
           'redirect': redirect.toString(),
+          'code': ?registerCode,
         }),
       )) {
         throw       MusicSearchException(tr('无法打开浏览器，请使用令牌导入。'));
       }
-      message = tr('浏览器已打开，等待本站登录；可取消。');
+      message = registerCode == null
+          ? tr('浏览器已打开，等待本站登录；可取消。')
+          : tr('浏览器已打开，注册码 {code} 已填好；用 QQ 等第三方账号注册时请手动填写。', {'code': registerCode});
       _notify();
-      final token = await callback.future.timeout(const Duration(minutes: 3));
+      final token = await callback.future.timeout(Duration(minutes: registerCode == null ? 3 : 15));
       if (!_disposed && token.isNotEmpty) {
         await _accept(token);
       } else if (!_disposed) {

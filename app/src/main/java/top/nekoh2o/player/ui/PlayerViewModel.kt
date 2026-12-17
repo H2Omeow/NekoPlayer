@@ -20,7 +20,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import top.nekoh2o.player.PlayerApp
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.cache.MusicCache
@@ -50,14 +54,18 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
+import top.nekoh2o.player.data.repo.BiliSongLyrics
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.Downloader
+import top.nekoh2o.player.data.repo.LyricOrigin
 import top.nekoh2o.player.data.repo.MusicRepository
+import top.nekoh2o.player.data.repo.SongLyric
 import top.nekoh2o.player.data.plugins.PluginStore
 import top.nekoh2o.player.data.repo.UserRepository
 import top.nekoh2o.player.data.sync.LocalSyncData
 import top.nekoh2o.player.data.sync.SyncEngine
 import top.nekoh2o.player.data.sync.SyncSection
+import top.nekoh2o.player.data.store.LyricFixStore
 import top.nekoh2o.player.data.store.SettingsStore
 import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.i18n.NekoI18n
@@ -75,6 +83,19 @@ data class PlaybackProgress(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val lyricIndex: Int = -1
+)
+
+/** 当前歌词的来历和时间调整。 */
+data class LyricInfo(
+    val origin: LyricOrigin = LyricOrigin.NORMAL,
+    /** 共享歌词是谁修正的。 */
+    val author: String = "",
+    /** 是自己的修正，可以撤回。 */
+    val owned: Boolean = false,
+    /** 用户调的时间，正数是延后；[UiState.lyrics] 里已经算进去了。 */
+    val offsetMs: Long = 0,
+    val loading: Boolean = false,
+    val saving: Boolean = false
 )
 
 data class UiState(
@@ -97,6 +118,7 @@ data class UiState(
     val durationMs: Long = 0,
     val lyrics: List<LyricLine> = emptyList(),
     val lyricIndex: Int = -1,
+    val lyricInfo: LyricInfo = LyricInfo(),
     val history: List<Song> = emptyList(),
     val favorites: List<Song> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
@@ -327,7 +349,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val song = queue.getOrNull(idx)
         _ui.value = _ui.value.copy(
             currentIndex = if (queue.isNotEmpty()) idx else -1,
-            lyrics = emptyList()
+            lyrics = emptyList(),
+            lyricInfo = LyricInfo()
         )
         _progress.value = PlaybackProgress(0L, c.duration.coerceAtLeast(0), -1)
         if (song != null) {
@@ -776,22 +799,117 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ==================== 歌词 ====================
+    private val lyricFixes by lazy { LyricFixStore(getApplication()) }
+    private val biliLyrics by lazy { BiliSongLyrics(lyricFixes) }
+    private var lyricJob: Job? = null
+    /** 没算用户调整的歌词。 */
+    private var lyricBase = SongLyric()
+
     private fun loadLyric(song: Song) {
-        viewModelScope.launch {
+        lyricJob?.cancel()
+        lyricBase = SongLyric()
+        val bili = BiliMusic.isBili(song)
+        _ui.value = _ui.value.copy(lyricInfo = LyricInfo(loading = true))
+        lyricJob = viewModelScope.launch {
             // 已下载且带本地 .lrc → 优先读本地，不走网络
-            val localLrc = DownloadIndex.get(song)?.lrcPath?.let {
-                LyricManager.readLrcFile(getApplication(), it)
+            val local = DownloadIndex.get(song)?.lrcPath
+                ?.let { withContext(Dispatchers.IO) { LyricManager.readLrcFile(getApplication(), it) } }
+                ?.takeIf { it.isNotBlank() }?.let { LyricParser.parse(it) }.orEmpty()
+            if (local.isNotEmpty()) showLyric(song, SongLyric(local))
+            if (local.isEmpty() || bili) {
+                val found = try {
+                    if (bili) withTimeout(30_000) { biliLyrics.load(song) } else SongLyric(repo.lyric(song))
+                } catch (e: TimeoutCancellationException) {
+                    SongLyric()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    SongLyric()
+                }
+                // B 站歌下载时的歌词可能没对过时间，有更准的就换上；没有就还用本地的
+                if (local.isEmpty() || found.lines.isNotEmpty() && found.origin != LyricOrigin.UNALIGNED) showLyric(song, found)
             }
-            val lys = if (!localLrc.isNullOrBlank()) {
-                LyricParser.parse(localLrc)
-            } else {
-                runCatching { repo.lyric(song) }.getOrDefault(emptyList())
+            _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(loading = false))
+        }
+    }
+
+    private fun isCurrent(song: Song): Boolean = _ui.value.current?.let { sameSong(it, song) } == true
+
+    private fun showLyric(song: Song, lyric: SongLyric) {
+        if (!isCurrent(song)) return
+        lyricBase = lyric
+        applyLyricOffset(lyricFixes.offset(song, lyric.lines))
+    }
+
+    private fun applyLyricOffset(offsetMs: Long) {
+        val base = lyricBase
+        val shifted = if (offsetMs == 0L) base.lines else base.lines.map { it.delayed(offsetMs / 1000.0) }
+        val info = _ui.value.lyricInfo
+        _ui.value = _ui.value.copy(
+            lyrics = shifted,
+            lyricInfo = info.copy(origin = base.origin, author = base.author, owned = base.owned, offsetMs = offsetMs)
+        )
+        _progress.value = _progress.value.copy(lyricIndex = currentLyricIndex(_progress.value.positionMs))
+    }
+
+    private fun LyricLine.delayed(seconds: Double) =
+        copy(time = time + seconds, words = words?.map { it.copy(start = it.start + seconds) })
+
+    private fun setLyricOffset(offsetMs: Long) {
+        val song = _ui.value.current ?: return
+        if (lyricBase.lines.isEmpty()) return
+        val limited = offsetMs.coerceIn(-MAX_LYRIC_OFFSET_MS, MAX_LYRIC_OFFSET_MS)
+        lyricFixes.setOffset(song, lyricBase.lines, limited)
+        applyLyricOffset(limited)
+    }
+
+    /** 歌词整体挪一点，正数是延后。 */
+    fun nudgeLyric(deltaMs: Long) = setLyricOffset(_ui.value.lyricInfo.offsetMs + deltaMs)
+
+    fun resetLyricOffset() = setLyricOffset(0)
+
+    /** 这一句正在唱：整首歌词挪到让它从现在开始。 */
+    fun alignLyricToNow(index: Int) {
+        val line = _ui.value.lyrics.getOrNull(index) ?: return
+        val now = controller?.currentPosition ?: _progress.value.positionMs
+        nudgeLyric(now - (line.time * 1000).toLong())
+    }
+
+    /** 保存修正过的歌词并共享给播放同一个视频的人；没登录或传不上去时先留在本机。 */
+    fun saveLyric(song: Song, lines: List<LyricLine>, onDone: () -> Unit = {}) {
+        if (lines.isEmpty() || _ui.value.lyricInfo.saving) return
+        _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = true))
+        viewModelScope.launch {
+            val clean = lines.sortedBy { it.time }.map { it.copy(time = it.time.coerceAtLeast(0.0)) }
+            val result = try {
+                val saved = biliLyrics.save(song, clean)
+                toast(tr("已保存，别人播放这个视频时也会用这份歌词"))
+                saved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(
+                    if (CookieStore.appTokenValue().isBlank()) tr("已存在本机。登录本站账号后再保存一次，就能共享给别人")
+                    else tr("已存在本机，没能共享：{reason}", "reason" to (e.message ?: tr("网络异常")))
+                )
+                SongLyric(clean, LyricOrigin.MINE, owned = true)
             }
-            val current = queue.getOrNull(_ui.value.currentIndex)
-            if (current?.id == song.id && current.source == song.source) {
-                _ui.value = _ui.value.copy(lyrics = lys)
-                _progress.value = _progress.value.copy(lyricIndex = currentLyricIndex(_progress.value.positionMs))
-            }
+            _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = false))
+            showLyric(song, result)
+            onDone()
+        }
+    }
+
+    /** 不要自己的修正了：退回别人的修正或自动找的歌词。 */
+    fun withdrawLyric() {
+        val song = _ui.value.current ?: return
+        if (_ui.value.lyricInfo.saving) return
+        _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = true))
+        viewModelScope.launch {
+            val result = runCatching { biliLyrics.withdraw(song, lyricBase.origin) }
+            _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = false))
+            result.onSuccess { showLyric(song, it) }
+                .onFailure { toast(tr("没能撤回：{reason}", "reason" to (it.message ?: tr("网络异常")))) }
         }
     }
 
@@ -1588,6 +1706,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        /** 歌词最多提前或延后十分钟。 */
+        private const val MAX_LYRIC_OFFSET_MS = 600_000L
         private const val TAG = "PlayerViewModel"
         private const val MAX_CONTROLLER_ATTEMPTS = 5
     }

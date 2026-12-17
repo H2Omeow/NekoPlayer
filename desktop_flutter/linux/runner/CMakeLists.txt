@@ -12,6 +12,7 @@ add_executable(${BINARY_NAME}
   "desktop_integration.cc"
   "crash_handler.cc"
   "lyrics_view.cc"
+  "web_login.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

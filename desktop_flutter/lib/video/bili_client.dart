@@ -296,6 +296,9 @@ class BiliRelation {
   static const none = BiliRelation();
 }
 
+/// 一键三连的结果：哪几样成功了，这次投了几个币。
+typedef BiliTriple = ({bool liked, int coins, bool favorited});
+
 enum BiliQrState { waiting, scanned, success, expired }
 
 class BiliQrPoll {
@@ -691,6 +694,16 @@ class BiliClient {
         {'aid': '$aid', 'multiply': '$count', 'select_like': '0'},
       );
 
+  /// 一键三连：点赞、投 2 个币（不够就少投）、收藏到默认收藏夹。
+  Future<BiliTriple> triple(int aid) async {
+    final data = await postAction('https://api.bilibili.com/x/web-interface/archive/like/triple', {'aid': '$aid'});
+    return (
+      liked: data['like'] == true,
+      coins: data['coin'] == true ? (data['multiply'] as num?)?.toInt() ?? 0 : 0,
+      favorited: data['fav'] == true,
+    );
+  }
+
   /// 收藏 / 取消收藏。接口要的是真实的收藏夹 id：收藏时放进默认收藏夹，
   /// 取消时从所有包含该视频的收藏夹里移除。
   Future<void> favorite(int aid, {required bool fav}) async {
@@ -883,10 +896,11 @@ class BiliClient {
   }
 
   /// GET 一个 JSON 接口。业务码非 0 时抛 [BiliException]；-101（未登录）原样返回，由调用方决定怎么说。
-  Future<Map<String, dynamic>> getJson(String url, {bool signed = false}) async {
+  /// [withLogin] 为假时不带登录信息，给文件服务器上的公开内容用。
+  Future<Map<String, dynamic>> getJson(String url, {bool signed = false, bool withLogin = true}) async {
     final uri = Uri.parse(url);
     final finalUri = signed ? await _signed(uri) : uri;
-    final response = await _send(finalUri, signed: false);
+    final response = await _send(finalUri, signed: false, withLogin: withLogin);
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     final code = (body['code'] as num?)?.toInt() ?? 0;
     if (code != 0 && code != -101) {
@@ -907,11 +921,12 @@ class BiliClient {
     Map<String, String>? form,
     bool binary = false,
     bool withDevice = false,
+    bool withLogin = true,
   }) async {
     final request = await _client.openUrl(method, uri);
     request.followRedirects = false;
     _baseHeaders.forEach(request.headers.set);
-    _cookieHeaders.forEach(request.headers.set);
+    if (withLogin) _cookieHeaders.forEach(request.headers.set);
     final device = _session.deviceCookie;
     if (withDevice && device.isNotEmpty && _session.cookieValue('buvid3').isEmpty) {
       final login = _session.cookieHeader;

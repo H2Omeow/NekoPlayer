@@ -9,6 +9,7 @@
 #include "win32_window.h"
 #include "desktop_integration.h"
 #include "lyrics_view.h"
+#include "web_login.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -35,6 +36,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<DesktopIntegration> desktop_integration_;
   std::unique_ptr<LyricsView> lyrics_view_;
+  std::unique_ptr<WebLogin> web_login_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

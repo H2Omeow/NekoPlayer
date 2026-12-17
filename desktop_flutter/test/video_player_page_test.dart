@@ -147,6 +147,30 @@ void main() {
     });
   });
 
+  group('一键三连', () {
+    Finder like() => find.descendant(of: find.byType(VideoActionBar), matching: find.byIcon(Icons.thumb_up));
+
+    testWidgets('按住点赞转满一圈才三连，中途松手不算', (tester) async {
+      final client = FakeBiliClient();
+      await openPage(tester, const Size(1010, 704), client: client);
+      client.posts.clear();
+      final early = await tester.startGesture(tester.getCenter(like()));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 300));
+      await early.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.posts, isEmpty, reason: '松手就取消，也不能当成点赞');
+
+      final full = await tester.startGesture(tester.getCenter(like()));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pump();
+      await full.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.posts.map((post) => post.path), ['/x/web-interface/archive/like/triple']);
+    });
+  });
+
   group('进度条', () {
     testWidgets('拖动时只预览，松手才跳转一次', (tester) async {
       await openPage(tester, const Size(1344, 804));

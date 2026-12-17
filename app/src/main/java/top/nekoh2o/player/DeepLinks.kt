@@ -10,6 +10,9 @@ sealed class SocialDeepLink {
     data class Share(val token: String) : SocialDeepLink()
     data class Chat(val peerId: String) : SocialDeepLink()
     data class User(val userId: String) : SocialDeepLink()
+
+    /** 云存储文件分享。 */
+    data class Cloud(val token: String) : SocialDeepLink()
 }
 
 fun interface DeepLinkStateListener {
@@ -55,6 +58,9 @@ object SocialDeepLinks {
             "user" -> uri.getQueryParameter("id")
                 ?.takeIf { it.isNotBlank() }
                 ?.let { SocialDeepLink.User(it) }
+            "cloud" -> uri.pathSegments.firstOrNull()
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,64}")) }
+                ?.let { SocialDeepLink.Cloud(it) }
             else -> null
         }
     }

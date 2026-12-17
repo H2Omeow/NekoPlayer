@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -336,6 +338,18 @@ class BiliClient(
             "aid" to aid.toString(), "multiply" to count.toString(), "select_like" to "1"
         ))
 
+    /** 一键三连：点赞、投 2 个币（不够就少投）、收藏到默认收藏夹。 */
+    suspend fun triple(aid: Long): TripleResult {
+        val text = submit("https://api.bilibili.com/x/web-interface/archive/like/triple", mapOf("aid" to aid.toString()))
+        val data = json.parseToJsonElement(text).jsonObject["data"] as? JsonObject
+        fun flag(name: String) = data?.get(name)?.jsonPrimitive?.booleanOrNull == true
+        return TripleResult(
+            liked = flag("like"),
+            coins = if (flag("coin")) data?.get("multiply")?.jsonPrimitive?.intOrNull ?: 0 else 0,
+            favorited = flag("fav")
+        )
+    }
+
     /**
      * 收藏 / 取消收藏。接口要的是真实的收藏夹 id：收藏时放进默认收藏夹，
      * 取消时从所有包含该视频的收藏夹里移除。
@@ -487,8 +501,9 @@ class BiliClient(
         }
     }
 
-    internal suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
-        val request = requestBuilder(url).get().build()
+    /** [withLogin] 为假时不带登录信息，给文件服务器上的公开内容用。 */
+    internal suspend fun getJson(url: String, withLogin: Boolean = true): String = withContext(Dispatchers.IO) {
+        val request = requestBuilder(url).apply { if (!withLogin) removeHeader("Cookie") }.get().build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {

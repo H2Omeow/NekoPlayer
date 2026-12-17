@@ -258,7 +258,7 @@ class DanmakuBar extends StatelessWidget {
 }
 
 /// 操作栏：点赞、投币、收藏、分享，下面一条分隔线。
-class VideoActionBar extends StatelessWidget {
+class VideoActionBar extends StatefulWidget {
   const VideoActionBar({
     super.key,
     required this.likes,
@@ -269,9 +269,11 @@ class VideoActionBar extends StatelessWidget {
     required this.coined,
     required this.favorited,
     required this.onLike,
+    required this.onTriple,
     required this.onCoin,
     required this.onFavorite,
     required this.onShare,
+    this.onDownload,
     this.onListen,
     this.menuBuilder,
   });
@@ -284,15 +286,43 @@ class VideoActionBar extends StatelessWidget {
   final bool coined;
   final bool favorited;
   final VoidCallback onLike;
+
+  /// 按住点赞，圈转满后一键三连。
+  final VoidCallback onTriple;
   final VoidCallback onCoin;
   final VoidCallback onFavorite;
   final VoidCallback onShare;
+
+  /// 视频信息还没取到时不显示。
+  final VoidCallback? onDownload;
 
   /// 「听视频」：转成音乐接着放。没有音乐播放器时不显示。
   final VoidCallback? onListen;
 
   /// 「更多」里的菜单；不给就没有这个按钮。
   final PopupMenuItemBuilder<VoidCallback>? menuBuilder;
+
+  @override
+  State<VideoActionBar> createState() => _VideoActionBarState();
+}
+
+class _VideoActionBarState extends State<VideoActionBar> with SingleTickerProviderStateMixin {
+  /// 按住点赞时三个图标外面的圈一起转满，转满才算数，中途松手就取消。
+  late final AnimationController charge = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+    reverseDuration: const Duration(milliseconds: 200),
+  )..addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      charge.value = 0;
+      widget.onTriple();
+    });
+
+  @override
+  void dispose() {
+    charge.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -306,40 +336,51 @@ class VideoActionBar extends StatelessWidget {
         spacing: NekoSpace.md,
         children: [
           _Action(
-            icon: _Action.glyph(liked ? Icons.thumb_up : Icons.thumb_up_outlined),
-            label: label(likes, tr('点赞')),
-            tooltip: tr('点赞'),
-            active: liked,
-            onTap: onLike,
+            icon: _Action.glyph(widget.liked ? Icons.thumb_up : Icons.thumb_up_outlined),
+            label: label(widget.likes, tr('点赞')),
+            tooltip: tr('点赞，长按一键三连'),
+            charge: charge,
+            onHold: (down) => down ? charge.forward() : charge.reverse(),
+            active: widget.liked,
+            onTap: widget.onLike,
           ),
           _Action(
-            icon: (color) => CoinIcon(size: 24, color: color, filled: coined),
-            label: label(coins, tr('投币')),
+            icon: (color) => CoinIcon(size: 24, color: color, filled: widget.coined),
+            label: label(widget.coins, tr('投币')),
             tooltip: tr('投币'),
-            active: coined,
-            onTap: onCoin,
+            charge: charge,
+            active: widget.coined,
+            onTap: widget.onCoin,
           ),
           _Action(
-            icon: _Action.glyph(favorited ? Icons.star : Icons.star_border),
-            label: label(favorites, tr('收藏')),
+            icon: _Action.glyph(widget.favorited ? Icons.star : Icons.star_border),
+            label: label(widget.favorites, tr('收藏')),
             tooltip: tr('收藏'),
-            active: favorited,
-            onTap: onFavorite,
+            charge: charge,
+            active: widget.favorited,
+            onTap: widget.onFavorite,
           ),
           _Action(
             icon: _Action.glyph(Icons.share_outlined),
-            label: label(shares, tr('分享')),
+            label: label(widget.shares, tr('分享')),
             tooltip: tr('分享'),
-            onTap: onShare,
+            onTap: widget.onShare,
           ),
-          if (onListen != null)
+          if (widget.onDownload != null)
+            _Action(
+              icon: _Action.glyph(Icons.download_outlined),
+              label: tr('下载'),
+              tooltip: tr('下载视频、音频或弹幕'),
+              onTap: widget.onDownload!,
+            ),
+          if (widget.onListen != null)
             _Action(
               icon: _Action.glyph(Icons.headphones_outlined),
               label: tr('听视频'),
               tooltip: tr('转成音乐接着放，视频停掉'),
-              onTap: onListen!,
+              onTap: widget.onListen!,
             ),
-          if (menuBuilder != null)
+          if (widget.menuBuilder != null)
             SizedBox(
               height: 42,
               child: PopupMenuButton<VoidCallback>(
@@ -347,7 +388,7 @@ class VideoActionBar extends StatelessWidget {
                 icon: Icon(Icons.more_horiz, color: Theme.of(context).colorScheme.onSurfaceVariant),
                 constraints: const BoxConstraints(minWidth: 220, maxWidth: 360),
                 onSelected: (run) => run(),
-                itemBuilder: menuBuilder!,
+                itemBuilder: widget.menuBuilder!,
               ),
             ),
         ],
@@ -363,6 +404,8 @@ class _Action extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     this.active = false,
+    this.charge,
+    this.onHold,
   });
 
   static Widget Function(Color) glyph(IconData icon) =>
@@ -374,13 +417,23 @@ class _Action extends StatelessWidget {
   final VoidCallback onTap;
   final bool active;
 
+  /// 图标外面那一圈画到多少。
+  final Animation<double>? charge;
+
+  /// 长按开始是 true，松手是 false。
+  final ValueChanged<bool>? onHold;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant;
     return Tooltip(
       message: tooltip,
-      child: InkWell(
+      child: GestureDetector(
+        onLongPressStart: onHold == null ? null : (_) => onHold!(true),
+        onLongPressEnd: onHold == null ? null : (_) => onHold!(false),
+        onLongPressCancel: onHold == null ? null : () => onHold!(false),
+        child: InkWell(
         borderRadius: BorderRadius.circular(NekoRadius.control),
         onTap: onTap,
         child: Padding(
@@ -388,7 +441,31 @@ class _Action extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              icon(color),
+              if (charge == null)
+                icon(color)
+              else
+                AnimatedBuilder(
+                  animation: charge!,
+                  builder: (context, child) => Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      child!,
+                      if (charge!.value > 0)
+                        Positioned(
+                          left: -5,
+                          top: -5,
+                          right: -5,
+                          bottom: -5,
+                          child: CircularProgressIndicator(
+                            value: charge!.value,
+                            strokeWidth: 2,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                  child: icon(color),
+                ),
               const SizedBox(width: NekoSpace.sm),
               // 数字变长变短时旁边的按钮不要跟着挪
               ConstrainedBox(
@@ -401,6 +478,7 @@ class _Action extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

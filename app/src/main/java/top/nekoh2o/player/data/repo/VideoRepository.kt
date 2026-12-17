@@ -76,6 +76,7 @@ class VideoRepository(
 
     suspend fun relation(aid: Long): VideoRelation = api.relation(aid)
     suspend fun like(aid: Long, liked: Boolean = true): Boolean = api.like(aid, liked)
+    suspend fun triple(aid: Long): TripleResult = api.triple(aid)
     suspend fun coin(aid: Long): Boolean = api.coin(aid)
     suspend fun favorite(aid: Long, add: Boolean = true): Boolean = api.favorite(aid, add)
     suspend fun upCard(mid: Long): UpCard = api.upCard(mid)

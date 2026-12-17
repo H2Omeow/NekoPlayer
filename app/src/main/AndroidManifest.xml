@@ -59,6 +59,7 @@
                 <data android:scheme="nekoplayer" android:host="share" />
                 <data android:scheme="nekoplayer" android:host="chat" />
                 <data android:scheme="nekoplayer" android:host="user" />
+                <data android:scheme="nekoplayer" android:host="cloud" />
             </intent-filter>
             <!-- App Links：https://player.nekoh2o.top/s/<token>，需 /.well-known/assetlinks.json -->
             <intent-filter android:autoVerify="true">

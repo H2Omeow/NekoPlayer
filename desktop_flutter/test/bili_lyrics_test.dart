@@ -1,0 +1,147 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/data/lyric_fix_store.dart';
+import 'package:nekoplayer_desktop/data/native_music_catalog.dart';
+import 'package:nekoplayer_desktop/data/shared_lyrics.dart';
+import 'package:nekoplayer_desktop/domain/library.dart';
+import 'package:nekoplayer_desktop/domain/lyric_source.dart';
+import 'package:nekoplayer_desktop/domain/online_music.dart';
+import 'package:nekoplayer_desktop/video/bili_music.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'video_fakes.dart';
+
+String _text(int index) {
+  final random = Random(index);
+  return String.fromCharCodes([for (var i = 0; i < 7; i++) 0x4e00 + random.nextInt(3000)]);
+}
+
+final _original = [
+  for (var i = 0; i < 12; i++) LyricLine(Duration(seconds: 10 + i * 5), _text(i)),
+];
+
+class _Shared extends SharedLyrics {
+  _Shared() : super(token: () => 'token');
+  SongLyric? stored;
+  Object? failure;
+
+  SongLyric? _answer() => failure == null ? stored : throw failure!;
+
+  @override
+  Future<SongLyric?> get(String video) async => _answer();
+  @override
+  Future<SongLyric?> save(String video, SongLyric lyric) async {
+    if (failure != null) throw failure!;
+    return stored = SongLyric(lyric: lyric.lyric, origin: LyricOrigin.shared, author: '我', owned: true);
+  }
+
+  @override
+  Future<SongLyric?> withdraw(String video) async => stored = null;
+}
+
+void main() {
+  const song = OnlineSong(provider: biliMusicProvider, id: 'BV1sample0001', hash: 'BV1sample0001', title: '【4K】随便起的标题', artist: 'UP');
+  late FakeBiliClient client;
+  late _Shared shared;
+  late LyricFixStore fixes;
+  late NativeMusicCatalog catalog;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    client = FakeBiliClient();
+    client.routes.addAll({
+      '/x/player/wbi/v2': (_) => {
+        'data': {
+          'bgm_info': {'music_id': 'MA400'},
+        },
+      },
+      '/x/copyright-music-publicity/bgm/detail': (_) => {
+        'data': {'music_title': '晴天', 'origin_artist': '周杰伦'},
+      },
+      '/x/v2/dm/view': (_) => {
+        'data': {
+          'subtitle': {
+            'subtitles': [
+              {'subtitle_url': '//aisubtitle.hdslb.com/bfs/x?auth_key=1'},
+            ],
+          },
+        },
+      },
+      '/bfs/x': (_) => {
+        'body': [
+          for (final line in _original)
+            {'from': line.time.inSeconds + 14, 'to': line.time.inSeconds + 17, 'content': '♪ ${line.text} ♪'},
+        ],
+      },
+    });
+    shared = _Shared();
+    fixes = LyricFixStore();
+    catalog = NativeMusicCatalog(
+      initializeSessions: false,
+      bili: BiliMusicSource(client: client),
+      lyricFixes: fixes,
+      sharedLyrics: shared,
+      transport: (request) async => request.uri.path.contains('search')
+          ? {
+              'code': 200,
+              'result': {
+                'songCount': 1,
+                'songs': [
+                  {
+                    'id': 8,
+                    'name': '晴天',
+                    'ar': [
+                      {'name': '周杰伦'},
+                    ],
+                    'al': {'name': '叶惠美'},
+                    'dt': 60000,
+                  },
+                ],
+              },
+            }
+          : {
+              'code': 200,
+              'lrc': {'lyric': renderTimedLyrics(_original).lyric},
+            },
+    );
+  });
+
+  Future<SongLyric> load() async => SongLyric.decode(await catalog.lyrics(song));
+
+  test('歌名用 B 站认出来的，时间按字幕对到视频上', () async {
+    final found = await load();
+    expect(found.origin, LyricOrigin.aligned);
+    expect(found.lines.first.time.inMilliseconds, closeTo(24000, 100));
+    expect(found.lines.first.text, _text(0));
+  });
+
+  test('没有字幕时保留原来的时间，并且说明没对上', () async {
+    client.routes['/x/v2/dm/view'] = (_) => const {};
+    final found = await load();
+    expect(found.origin, LyricOrigin.unaligned);
+    expect(found.lines.first.time, const Duration(seconds: 10));
+  });
+
+  test('本站有人修正过就用修正的；本站连不上照样自动对', () async {
+    shared.stored = const SongLyric(lyric: '[00:03.00]修正过', origin: LyricOrigin.shared, author: '小明');
+    final fixed = await load();
+    expect((fixed.lines.single.text, fixed.author, fixed.owned), ('修正过', '小明', false));
+    shared.failure = const MusicSearchException('连不上');
+    expect((await load()).origin, LyricOrigin.aligned);
+  });
+
+  test('传不上去就先留在本机，传上去后以本站为准，撤回后回到自动对齐', () async {
+    final mine = [const LyricLine(Duration(seconds: 5), '我改的')];
+    shared.failure = const MusicSearchException('请先登录本站账号');
+    await expectLater(catalog.saveLyrics(song, mine), throwsA(isA<MusicSearchException>()));
+    final local = await load();
+    expect((local.origin, local.lines.single.text), (LyricOrigin.mine, '我改的'));
+
+    shared.failure = null;
+    expect((await catalog.saveLyrics(song, mine)).origin, LyricOrigin.shared);
+    expect(fixes.correction(song.key), isNull);
+    expect((await load()).lines.single.text, '我改的');
+    expect((await catalog.withdrawLyrics(song, LyricOrigin.shared)).origin, LyricOrigin.aligned);
+  });
+}

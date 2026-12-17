@@ -1,17 +1,27 @@
 package top.nekoh2o.player.ui.screens.video
 
+import top.nekoh2o.player.data.store.SettingsStore
+import top.nekoh2o.player.data.repo.VideoDownloader
+import top.nekoh2o.player.data.repo.VideoDownloadRequest
+import top.nekoh2o.player.data.repo.VideoDownloadChoice
+import androidx.compose.material.icons.outlined.Download
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -36,11 +46,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -165,6 +180,7 @@ private fun VideoDetailContent(
     var sendingComment by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Pair<List<BiliPicture>, Int>?>(null) }
     var relation by remember { mutableStateOf(VideoRelation()) }
+    var downloading by remember { mutableStateOf(false) }
     var actionBusy by remember { mutableStateOf(false) }
 
     // 已点赞/已投币/已收藏：登录后才有意义，切换视频或登录态变化时重新取
@@ -292,6 +308,36 @@ private fun VideoDetailContent(
         }
     }
 
+    if (downloading && detail != null) {
+        val source = session.source
+        val page = detail.pages.firstOrNull { it.cid == session.cid }
+        val name = if (page == null || detail.pages.size < 2) detail.item.title else "${detail.item.title} P${page.page} ${page.part}"
+        VideoDownloadDialog(
+            title = name,
+            initial = remember { VideoDownloadChoice.loadDefault(context) },
+            qualities = source?.run { acceptQuality.mapIndexed { i, qn -> qn to (acceptLabels.getOrNull(i) ?: "$qn") } }.orEmpty(),
+            quality = source?.quality ?: settings.player.defaultQuality,
+            onDismiss = { downloading = false },
+            onConfirm = { choice, quality, keep ->
+                downloading = false
+                if (keep) choice.saveAsDefault(context)
+                VideoDownloader.get(context).add(
+                    VideoDownloadRequest(
+                        bvid = session.bvid,
+                        aid = detail.item.aid,
+                        cid = session.cid,
+                        title = name,
+                        durationSec = page?.duration?.takeIf { it > 0 } ?: detail.item.durationSec,
+                        quality = quality,
+                        choice = choice,
+                        folder = SettingsStore(context).load().downloadDirUri
+                    )
+                )
+                showToast(context, tr("开始下载，进度在「设置 → 下载管理」里看"))
+            }
+        )
+    }
+
     BackHandler(enabled = session.comments.thread != null && tab == 1 && !fullscreen) { session.comments.closeThread() }
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
@@ -331,6 +377,26 @@ private fun VideoDetailContent(
                                 session.detail = d.copy(stat = d.stat.copy(like = (d.stat.like + if (next) 1 else -1).coerceAtLeast(0)))
                             }
                         },
+                        onTriple = {
+                            interact(tr("三连")) {
+                                val before = relation
+                                val result = repo.triple(d.item.aid)
+                                val after = VideoRelation(
+                                    liked = before.liked || result.liked,
+                                    coins = (before.coins + result.coins).coerceAtMost(2),
+                                    favorited = before.favorited || result.favorited
+                                )
+                                relation = after
+                                session.detail = d.copy(
+                                    stat = d.stat.copy(
+                                        like = d.stat.like + if (after.liked && !before.liked) 1 else 0,
+                                        coin = d.stat.coin + after.coins - before.coins,
+                                        favorite = d.stat.favorite + if (after.favorited && !before.favorited) 1 else 0
+                                    )
+                                )
+                                showToast(context, if (after.liked && after.coins > 0 && after.favorited) tr("三连成功") else tr("硬币没投成，可能是不够了"))
+                            }
+                        },
                         onCoin = {
                             if (relation.coins >= 2) {
                                 showToast(context, tr("这个视频已经投满 2 个币了"))
@@ -365,6 +431,7 @@ private fun VideoDetailContent(
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("NekoPlayer", url))
                             showToast(context, tr("已复制链接"))
                         },
+                        onDownload = { downloading = true },
                         songs = { BiliMusic.allPages(d) },
                         songIndex = { session.pageIndex },
                         positionMs = core::currentPosition
@@ -938,19 +1005,35 @@ private fun DetailActions(
     d: VideoDetail,
     relation: VideoRelation,
     onLike: () -> Unit,
+    onTriple: () -> Unit,
     onCoin: () -> Unit,
     onFavorite: () -> Unit,
     onShare: () -> Unit,
+    onDownload: () -> Unit,
     /** 当音乐用时的歌曲：每个分 P 一首。 */
     songs: () -> List<Song>,
     songIndex: () -> Int,
     positionMs: () -> Long
 ) {
     val music = LocalVideoMusic.current
+    // 按住点赞时三个图标外面的圈一起转满，转满才算数，中途松手就取消
+    var charging by remember { mutableStateOf(false) }
+    val charge = remember { Animatable(0f) }
+    val fire by rememberUpdatedState(onTriple)
+    LaunchedEffect(charging) {
+        if (charging) {
+            charge.animateTo(1f, tween(TRIPLE_HOLD_MS, easing = LinearEasing))
+            charging = false
+            fire()
+        } else {
+            charge.animateTo(0f, tween(200))
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = NekoSpace.sm, vertical = NekoSpace.xs)) {
-        ActionItem(Icons.Filled.ThumbUp, formatCount(d.stat.like), tr("点赞"), relation.liked, onLike)
-        ActionItem(CoinIcon, formatCount(d.stat.coin), tr("投币"), relation.coins > 0, onCoin)
-        ActionItem(Icons.Filled.Star, formatCount(d.stat.favorite), tr("收藏"), relation.favorited, onFavorite, iconSize = 28.dp)
+        ActionItem(Icons.Filled.ThumbUp, formatCount(d.stat.like), tr("点赞"), relation.liked, onLike,
+            onHold = { charging = it }, charge = charge::value)
+        ActionItem(CoinIcon, formatCount(d.stat.coin), tr("投币"), relation.coins > 0, onCoin, charge = charge::value)
+        ActionItem(Icons.Filled.Star, formatCount(d.stat.favorite), tr("收藏"), relation.favorited, onFavorite, iconSize = 28.dp, charge = charge::value)
         ActionItem(Icons.AutoMirrored.Filled.Reply, formatCount(d.stat.share), tr("分享"), false, onShare, iconSize = 28.dp, flip = true)
         // 互动视频要边看边选，当音乐放没有意义
         if (music != null && !d.interactive) {
@@ -958,14 +1041,16 @@ private fun DetailActions(
                 Icons.Filled.Headphones, tr("听视频"), tr("听视频"), false,
                 onClick = { music.listen(songs(), songIndex(), positionMs()) }
             )
-            MusicMenu(d, music, songs, songIndex)
+            MusicMenu(d, music, songs, songIndex, onDownload)
+        } else {
+            ActionItem(Icons.Outlined.Download, tr("下载"), tr("下载"), false, onDownload)
         }
     }
 }
 
 /** 把视频放进本软件的播放列表、歌单和收藏。 */
 @Composable
-private fun RowScope.MusicMenu(d: VideoDetail, music: VideoMusicActions, songs: () -> List<Song>, songIndex: () -> Int) {
+private fun RowScope.MusicMenu(d: VideoDetail, music: VideoMusicActions, songs: () -> List<Song>, songIndex: () -> Int, onDownload: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.weight(1f)) {
         Row { ActionItem(Icons.Filled.MoreHoriz, tr("更多"), tr("更多"), false, onClick = { open = true }) }
@@ -976,6 +1061,7 @@ private fun RowScope.MusicMenu(d: VideoDetail, music: VideoMusicActions, songs: 
             fun entry(icon: ImageVector, label: String, onClick: () -> Unit) = DropdownMenuItem(
                 text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { open = false; onClick() }
             )
+            entry(Icons.Outlined.Download, tr("下载")) { onDownload() }
             entry(Icons.AutoMirrored.Filled.QueueMusic, tr("加入播放列表")) { music.enqueue(listOf(song)) }
             if (d.pages.size > 1) {
                 entry(Icons.AutoMirrored.Filled.QueueMusic, tr("全部分 P 加入播放列表")) { music.enqueue(songs()) }
@@ -995,6 +1081,10 @@ private fun RowScope.MusicMenu(d: VideoDetail, music: VideoMusicActions, songs: 
     }
 }
 
+/** 长按认出来以后还要按住多久才三连。 */
+private const val TRIPLE_HOLD_MS = 900
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RowScope.ActionItem(
     icon: ImageVector,
@@ -1003,21 +1093,46 @@ private fun RowScope.ActionItem(
     active: Boolean,
     onClick: () -> Unit,
     iconSize: Dp = 24.dp,
-    flip: Boolean = false
+    flip: Boolean = false,
+    /** 长按开始是 true，松手是 false。 */
+    onHold: ((Boolean) -> Unit)? = null,
+    /** 图标外面那一圈画到多少，0 到 1。 */
+    charge: () -> Float = { 0f }
 ) {
     val colors = MaterialTheme.colorScheme
+    val touches = remember { MutableInteractionSource() }
+    if (onHold != null) {
+        val pressed by touches.collectIsPressedAsState()
+        LaunchedEffect(pressed) { if (!pressed) onHold(false) }
+    }
     val tint = if (active) colors.primary else colors.onSurfaceVariant
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(NekoRadius.card))
-            .clickable(onClickLabel = description, role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                interactionSource = touches,
+                indication = ripple(),
+                onClickLabel = description,
+                role = Role.Button,
+                onLongClickLabel = if (onHold != null) tr("一键三连") else null,
+                onLongClick = onHold?.let { hold -> { hold(true) } },
+                onClick = onClick
+            )
             .semantics { selected = active }
             .padding(vertical = 6.dp)
     ) {
         // 数字只是计数，读屏要念的是动作名
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).drawBehind {
+            val amount = charge()
+            if (amount > 0f) drawArc(
+                colors.primary, -90f, 360f * amount, false,
+                topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
+                size = Size(size.width + 8.dp.toPx(), size.height + 8.dp.toPx()),
+                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }, contentAlignment = Alignment.Center) {
             Icon(
                 icon,
                 contentDescription = description,

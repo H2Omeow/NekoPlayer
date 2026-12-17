@@ -157,6 +157,7 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 onLogin = { showLogin = true },
                 onOpenVideo = openVideo,
                 onOpenLibrary = { push(VideoRoute.Library(it)) },
+                onOpenUploads = { openUp(account.mid) },
                 onOpenCloudFiles = { showCloud = true },
                 onOpenPlayerSettings = { showPlayerSheet = true },
                 onOpenDanmakuSettings = { showDanmakuSheet = true },
