@@ -126,11 +126,15 @@ class VideoHub extends ChangeNotifier {
   void openVideo(BuildContext context, BiliVideo video, {int? cid, Duration? start}) =>
       unawaited(_open(Navigator.of(context), video, cid: cid, start: start));
 
-  Future<void> _open(NavigatorState navigator, BiliVideo video, {int? cid, Duration? start}) async {
+  /// 音乐播放器里的「看视频」：从听到的位置接着看第 [page] P。
+  Future<void> watchFrom(NavigatorState navigator, BiliVideo video, {required int page, required Duration start}) =>
+      _open(navigator, video, page: page, start: start);
+
+  Future<void> _open(NavigatorState navigator, BiliVideo video, {int? cid, int? page, Duration? start}) async {
     final session = _session ?? await load();
     if (_disposed || !navigator.mounted) return;
     _takeOver();
-    unawaited(session.open(video, cid: cid, start: start));
+    unawaited(session.open(video, cid: cid, page: page, start: start));
     showPage(navigator);
     notifyListeners();
   }

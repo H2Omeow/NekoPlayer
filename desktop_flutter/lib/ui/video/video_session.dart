@@ -145,9 +145,11 @@ class VideoSession extends ChangeNotifier {
   /// 播放一个视频。已经在放同一个时不重新加载，只在指定了别的 [cid] 或 [start] 时切过去。
   ///
   /// [start] 不给表示按「上次看到哪里」接着放；给 [Duration.zero] 表示从头放。
-  Future<void> open(BiliVideo next, {int? cid, Duration? start}) async {
+  /// 从音乐播放器切回来时只知道是第几 P：给 [page]（从 1 开始），一定从 [start] 接着放。
+  Future<void> open(BiliVideo next, {int? cid, int? page, Duration? start}) async {
     if (_disposed) return;
     if (video?.bvid == next.bvid && surface != null && error == null) {
+      if (page != null) cid = parts.where((part) => part.page == page).firstOrNull?.cid;
       if (cid != null && cid != this.cid && !interactive) {
         final target = parts.where((part) => part.cid == cid).firstOrNull;
         if (target != null) await playPart(target, start: start);
@@ -191,7 +193,7 @@ class VideoSession extends ChangeNotifier {
       _notify();
       if (loaded.interactive && await _startStory(loaded, token)) return;
       if (token != _videoToken) return;
-      await _openFirstPart(loaded, token, cid: cid, start: start);
+      await _openFirstPart(loaded, token, cid: cid, page: page, start: start);
     } catch (failure) {
       _fail(token, failure.toString());
     }
@@ -204,7 +206,12 @@ class VideoSession extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _openFirstPart(BiliDetail loaded, int token, {int? cid, Duration? start}) async {
+  Future<void> _openFirstPart(BiliDetail loaded, int token, {int? cid, int? page, Duration? start}) async {
+    if (page != null) {
+      final wanted = parts.where((part) => part.page == page).firstOrNull;
+      await playPart(wanted ?? parts.first, start: wanted == null ? Duration.zero : start ?? Duration.zero);
+      return;
+    }
     var target = parts.where((part) => part.cid == cid).firstOrNull;
     var at = start;
     ResumeNotice? notice;

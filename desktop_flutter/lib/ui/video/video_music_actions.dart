@@ -58,6 +58,41 @@ extension VideoMusicActions on VideoHub {
     await music.playFrom([track], 0, at);
   }
 
+  /// 正在放的视频能不能转成音乐；互动视频要看画面选剧情，不行。
+  bool get canContinueAsMusic {
+    final session = this.session;
+    return music != null && session?.detail != null && !session!.interactive;
+  }
+
+  /// 点了底部播放条里的视频：从当前位置转成音乐接着放，暂停着的就保持暂停。
+  /// 只是想打开播放器，所以不清空原来的播放列表，插在正在放的歌后面。
+  /// 放不出来时视频照旧，返回 false。
+  Future<bool> continueAsMusic() async {
+    final music = this.music;
+    final session = this.session;
+    final detail = session?.detail;
+    if (music == null || session == null || detail == null || !canContinueAsMusic) return false;
+    final parts = session.parts;
+    final tracks = [
+      for (final part in parts) biliTrack(detail.video, part: part, multiPart: parts.length > 1),
+    ];
+    if (tracks.isEmpty) return false;
+    final playing = session.playing;
+    final target = tracks[session.partIndex.clamp(0, tracks.length - 1)];
+    final (queue, index) = insertIntoQueue(music.queue, music.queueIndex, tracks, target);
+    // 停在片尾时从头放，不然一打开就跳到下一首
+    final ended = session.duration > Duration.zero && session.position >= session.duration;
+    final at = ended ? Duration.zero : session.position;
+    await session.pause();
+    await music.playFrom(queue, index, at, play: playing);
+    if (music.current?.path != target.path) {
+      if (playing && session.active && !session.playing) await session.toggle();
+      return false;
+    }
+    closeVideo();
+    return true;
+  }
+
   Future<void> playAsMusic(BuildContext context, BiliVideo video) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final tracks = await tracksOf(video, allParts: true);
@@ -92,6 +127,20 @@ extension VideoMusicActions on VideoHub {
       music.favorites.contains(track.path) ? tr('已收藏到 NekoPlayer 的「我喜欢」') : tr('已从 NekoPlayer 的「我喜欢」移除'),
     );
   }
+}
+
+/// 把 [tracks] 插到正在放的那首后面，返回新列表和 [target] 的位置。
+/// [target] 已经在列表里时直接用原来的，不会越点越多。
+(List<Track>, int) insertIntoQueue(List<Track> queue, int current, List<Track> tracks, Track target) {
+  final known = queue.indexWhere((track) => track.path == target.path);
+  if (known >= 0) return (List.of(queue), known);
+  final paths = {for (final track in queue) track.path};
+  final fresh = [
+    for (final track in tracks)
+      if (!paths.contains(track.path)) track,
+  ];
+  final at = queue.isEmpty ? 0 : (current + 1).clamp(0, queue.length);
+  return ([...queue.take(at), ...fresh, ...queue.skip(at)], at + fresh.indexOf(target));
 }
 
 PopupMenuEntry<VoidCallback> musicMenuItem(BuildContext context, IconData icon, String label, VoidCallback run) =>

@@ -83,6 +83,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.DanmakuItem
@@ -398,6 +399,13 @@ class UiPreviewTest {
         shoot("$size-player") {
             NekoTheme(controlAlpha = AppSettings().controlAlpha) { Player(state, showLyrics = false) }
         }
+        shoot("$size-player-bili") {
+            val song = Song(id = 1, nm = "把家里的旧电脑改造成音乐服务器：从选硬件到无损播放", ar = "猫耳机研究所",
+                pc = Fake.img("cover-0"), source = BiliMusic.SOURCE, hash = "BV1sample001", providerMediaId = "BV1sample001")
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Player(state.copy(queue = listOf(song), currentIndex = 0, lyrics = emptyList()), showLyrics = false)
+            }
+        }
         shoot("$size-player-lyrics") {
             NekoTheme(controlAlpha = AppSettings().controlAlpha) { Player(state, showLyrics = true) }
         }
@@ -499,7 +507,7 @@ class UiPreviewTest {
             landscape = landscape,
             showLyrics = showLyrics,
             onToggleLyrics = {},
-            controls = PlayerControls({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            controls = PlayerControls({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         )
     }
 

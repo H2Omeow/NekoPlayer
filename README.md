@@ -4,7 +4,7 @@
 
 面向 Android、Windows 与 Linux 的音乐与视频播放器。音乐侧接入网易云、酷狗及聚合音源，视频侧直连 B 站；同时提供账号同步、社区、文件云存储与管理后台。
 
-当前版本为 **v1.7.0**（Android `versionCode 44`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.7.0 更新说明](docs/RELEASE_v1.7.0.md)
+当前版本为 **v1.7.1**（Android `versionCode 45`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.7.1 更新说明](docs/RELEASE_v1.7.1.md)
 
 ## 下载与安装
 
@@ -14,17 +14,15 @@
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | 按系统架构选择安装包 |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | 需要 GTK 3 和 libmpv |
 
-发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.7.0/NekoPlayer-v1.7.0.apk) · [v1.7.0 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.7.0) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.7.1/NekoPlayer-v1.7.1.apk) · [v1.7.1 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.7.1) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## v1.7.0 更新
+## v1.7.1 更新
 
-- B 站评论支持点赞和回复，显示 UP 主、置顶和等级标记；搜索输入第一个字就有推荐词。
-- 支持分 P、合集连播和互动视频；从上次看到的位置继续播放；离开播放页后由底部播放条控制。
-- B 站视频可以当音乐听，加入歌单和收藏；B 站音频改为直接连接 B 站，不再经过第三方聚合音源。
-- 新增 UP 主主页，以及 B 站历史记录、收藏夹、稍后再看和关注列表。
-- 每次打开软件时检查更新，并在软件内下载安装。
+- 修复 Linux 放视频时界面卡顿。
+- 点底部播放条里的视频会打开音乐播放器，从当前位置接着放；播放器里可以用「看视频」回到画面。
+- 修复 Windows 版在 Wine 中启动即崩溃。
 
-详见 [v1.7.0 发布说明](docs/RELEASE_v1.7.0.md)。
+详见 [v1.7.1 发布说明](docs/RELEASE_v1.7.1.md)。上一版的主要变化见 [v1.7.0 发布说明](docs/RELEASE_v1.7.0.md)。
 
 ## 功能
 

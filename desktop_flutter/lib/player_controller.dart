@@ -444,15 +444,21 @@ class PlayerController extends ChangeNotifier {
       perform(() => _play(list, index));
 
   /// 从 [position] 开始播，用在「视频转成音乐接着听」。
-  Future<void> playFrom(List<Track> list, int index, Duration position) =>
-      perform(() async {
-        await _play(list, index, position: position);
-      });
+  /// [play] 为假时只停在那里，不出声。
+  Future<void> playFrom(
+    List<Track> list,
+    int index,
+    Duration position, {
+    bool play = true,
+  }) => perform(() async {
+    await _play(list, index, position: position, play: play);
+  });
 
   Future<void> _play(
     List<Track> list,
     int index, {
     Duration position = Duration.zero,
+    bool play = true,
   }) async {
     if (list.length > PlaybackSession.maxQueueLength) {
       throw       MusicSearchException(tr('播放队列最多 100000 项。'));
@@ -474,11 +480,11 @@ class PlayerController extends ChangeNotifier {
     _historyPath = null;
     await engine.setRepeatMode(repeat);
     try {
-      if (position > Duration.zero) {
+      if (position > Duration.zero || !play) {
         // 先停着打开、跳过去再出声，否则会先听到一小段开头
         await engine.open(queue, index, play: false);
-        await engine.seek(position);
-        await _startWithFade(engine.toggle);
+        if (position > Duration.zero) await engine.seek(position);
+        if (play) await _startWithFade(engine.toggle);
       } else {
         await _startWithFade(() => engine.open(queue, index));
       }

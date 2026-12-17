@@ -8,6 +8,7 @@ import '../../appearance_controller.dart';
 import '../../domain/library.dart';
 import '../../domain/online_music.dart';
 import '../../player_controller.dart';
+import '../../video/bili_music.dart';
 import '../embedded_lyrics_view.dart';
 import '../neko_theme.dart';
 import '../playback_options.dart';
@@ -30,11 +31,15 @@ class FullPlayer extends StatefulWidget {
     this.onShare,
     this.onDynamicLyrics,
     this.dynamicLyricsUri,
+    this.onWatchVideo,
   });
   final PlayerController controller;
   final void Function(OnlineSong)? onDownload;
   final void Function(OnlineSong)? onComments;
   final void Function(Track)? onShare;
+
+  /// B 站来的歌：回到对应的视频，从听到的位置接着看。
+  final void Function(OnlineSong)? onWatchVideo;
 
   /// Opens the dynamic lyrics page in the system browser.
   final Future<void> Function()? onDynamicLyrics;
@@ -197,6 +202,15 @@ class _FullPlayerState extends State<FullPlayer> {
     final online = track?.online;
     final quality = controller.currentQuality;
     final actions = <Widget>[
+      if (online != null && widget.onWatchVideo != null && isBiliSong(online))
+        Padding(
+          padding: const EdgeInsets.only(right: NekoSpace.xs),
+          child: FilledButton.tonalIcon(
+            onPressed: () => widget.onWatchVideo!(online),
+            icon: const Icon(Icons.ondemand_video_rounded, size: 18),
+            label: Text(tr('看视频')),
+          ),
+        ),
       if (track != null)
         IconButton(
           tooltip: favorite ? tr('取消收藏') : tr('收藏'),
@@ -252,7 +266,10 @@ class _FullPlayerState extends State<FullPlayer> {
           style: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: NekoSpace.sm),
-        Wrap(children: actions),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: actions,
+        ),
       ],
     );
   }

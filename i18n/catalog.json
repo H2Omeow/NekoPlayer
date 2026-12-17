@@ -13459,6 +13459,11 @@
       "zh-TW": "B 站搜尋失敗：{reason}",
       "en": "Bilibili search failed: {reason}",
       "ja": "Bilibiliの検索に失敗しました：{reason}"
+    },
+    "看视频": {
+      "zh-TW": "看影片",
+      "en": "Watch video",
+      "ja": "動画を見る"
     }
   },
   "sourceLocale": "zh-CN",

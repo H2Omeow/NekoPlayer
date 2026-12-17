@@ -687,6 +687,9 @@ final watchLaterJson = <String, dynamic>{
 /// 默认不登录、播放器和设置都是假的中枢。
 Future<VideoHub> fakeHub({
   required FakeVideoPlayer player,
+
+  /// 关掉后再开视频会新建播放器；要测这个时从这里给新的。
+  FakeVideoPlayer Function()? nextPlayer,
   FakeBiliClient? client,
   PlayerController? music,
   VideoSettingsStore? store,
@@ -694,7 +697,8 @@ Future<VideoHub> fakeHub({
 }) async => VideoHub(
   client: client ?? FakeBiliClient(),
   store: store ?? await VideoSettingsStore.open(),
-  createSurface: fakeSurface(player),
+  createSurface: ({required onOutputError}) =>
+      fakeSurface(nextPlayer?.call() ?? player)(onOutputError: onOutputError),
   probe: (_) async => true,
   music: music,
   random: random,

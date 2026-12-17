@@ -394,10 +394,14 @@ struct DesktopIntegration::State {
     if (controls) {
       try {
         controls.ButtonPressed(button_token);
-        controls.PlaybackPositionChangeRequested(position_token);
-        controls.PlaybackRateChangeRequested(rate_token);
-        controls.AutoRepeatModeChangeRequested(loop_token);
-        controls.ShuffleEnabledChangeRequested(shuffle_token);
+        // Event removers are noexcept: without this interface (Wine) they would
+        // terminate the process instead of reaching the catch below.
+        if (controls.try_as<winrt::Windows::Media::ISystemMediaTransportControls2>()) {
+          controls.PlaybackPositionChangeRequested(position_token);
+          controls.PlaybackRateChangeRequested(rate_token);
+          controls.AutoRepeatModeChangeRequested(loop_token);
+          controls.ShuffleEnabledChangeRequested(shuffle_token);
+        }
         controls.IsEnabled(false);
         controls.DisplayUpdater().ClearAll();
       } catch (...) {}

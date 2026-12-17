@@ -111,11 +111,12 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
     // 本机保存的登录态可能早已过期，进视频页时向服务端确认一次
     LaunchedEffect(Unit) { repo.refreshAccount() }
 
-    // 点了底部小播放器：回到正在放的视频
+    // 别处要求打开的视频：已经在这个视频的页面上就跳到指定位置，否则打开它
     LaunchedEffect(VideoNow.openRequest) {
         val wanted = VideoNow.openRequest ?: return@LaunchedEffect
         VideoNow.openRequest = null
-        if ((routeStack.last() as? VideoRoute.Detail)?.bvid != wanted) push(VideoRoute.Detail(wanted))
+        if ((routeStack.last() as? VideoRoute.Detail)?.bvid != wanted.bvid) push(VideoRoute.Detail(wanted.bvid, wanted.start))
+        else VideoNow.session?.takeIf { it.bvid == wanted.bvid }?.continueFrom(wanted.start)
     }
     // 合集自动放到下一集：页面跟着换，返回时不用一集一集退
     val playing = VideoNow.session?.bvid
@@ -535,7 +536,7 @@ private fun encodeVideoRoute(route: VideoRoute): String = when (route) {
     VideoRoute.Home -> "home"
     VideoRoute.Profile -> "profile"
     is VideoRoute.Search -> "search:" + java.net.URLEncoder.encode(route.query, "UTF-8")
-    is VideoRoute.Detail -> "detail:${route.bvid}:${route.start.positionMs}:${route.start.cid}"
+    is VideoRoute.Detail -> "detail:${route.bvid}:${route.start.positionMs}:${route.start.cid}:${route.start.page}"
     is VideoRoute.Up -> "up:${route.mid}"
     is VideoRoute.Library -> "library:${route.kind.name}"
 }
@@ -551,7 +552,8 @@ private fun decodeVideoRoute(code: String): VideoRoute {
             bvid = parts.getOrNull(1).orEmpty(),
             start = VideoStart(
                 positionMs = parts.getOrNull(2)?.toLongOrNull() ?: 0L,
-                cid = parts.getOrNull(3)?.toLongOrNull() ?: 0L
+                cid = parts.getOrNull(3)?.toLongOrNull() ?: 0L,
+                page = parts.getOrNull(4)?.toIntOrNull() ?: 0
             )
         )
         "up" -> VideoRoute.Up(parts.getOrNull(1)?.toLongOrNull() ?: 0L)

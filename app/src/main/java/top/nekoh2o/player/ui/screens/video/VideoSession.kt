@@ -45,10 +45,16 @@ internal fun qualityFor(base: Int, step: Int): Int {
     return order[(start + step).coerceAtMost(order.size - 1)]
 }
 
-/** 打开视频时从哪里开始；都是 0 表示自动接着上次看。 */
-data class VideoStart(val positionMs: Long = 0, val cid: Long = 0) {
-    val auto: Boolean get() = positionMs == 0L && cid == 0L
+/**
+ * 打开视频时从哪里开始；都是 0 表示自动接着上次看。
+ * 从音乐播放器切回来时只知道是第几 P，用 [page]（从 1 开始），这时一定从 [positionMs] 接着放。
+ */
+data class VideoStart(val positionMs: Long = 0, val cid: Long = 0, val page: Int = 0) {
+    val auto: Boolean get() = positionMs == 0L && cid == 0L && page == 0
 }
+
+/** 视频页之外要求打开的视频。 */
+data class VideoRequest(val bvid: String, val start: VideoStart = VideoStart())
 
 /** 上次看到的位置值不值得跳过去：刚开头和快看完的都从头放。 */
 internal fun worthResuming(positionMs: Long, durationSec: Int): Boolean =
@@ -62,7 +68,7 @@ internal fun worthResuming(positionMs: Long, durationSec: Int): Boolean =
 class VideoSession internal constructor(
     context: Context,
     val bvid: String,
-    private val start: VideoStart,
+    private var start: VideoStart,
     private val repo: VideoRepository,
     private val history: VideoHistoryStore,
     private val settings: () -> VideoSettings,
@@ -159,7 +165,33 @@ class VideoSession internal constructor(
     private fun durationSecOf(d: VideoDetail, cid: Long): Int =
         d.pages.firstOrNull { it.cid == cid }?.duration?.takeIf { it > 0 } ?: d.item.durationSec
 
+    /** 这个视频当音乐接着放时该从哪里开始；放完了就从头来。 */
+    val handoffMs: Long get() = when {
+        core.ended -> 0L
+        source == null -> resumeAtMs
+        else -> core.currentPosition()
+    }
+
+    /** 已经打开着的视频跳到 [from]；详情还没到时先记下，加载完从那里开始。 */
+    fun continueFrom(from: VideoStart) {
+        if (from.auto) return
+        start = from
+        val d = detail ?: return
+        if (stein != null) return
+        val target = d.pages.firstOrNull { it.page == from.page }?.cid ?: from.cid.takeIf { it != 0L } ?: cid
+        resumedFromMs = 0
+        if (target != cid) playPart(target, from.positionMs) else {
+            core.seekTo(from.positionMs)
+            core.resume()
+        }
+    }
+
     private suspend fun startPlain(d: VideoDetail) {
+        if (start.page > 0) {
+            val page = d.pages.firstOrNull { it.page == start.page }
+            playPart(page?.cid ?: d.cid, if (page != null || start.page == 1) start.positionMs else 0)
+            return
+        }
         val from = if (start.auto) lastWatched(d) else start
         val target = from.cid.takeIf { wanted -> d.pages.any { it.cid == wanted } } ?: d.cid
         // 记录属于别的分 P（被 UP 主换掉了）时，位置也不能用
@@ -326,14 +358,16 @@ object VideoNow {
     /** 视频页正显示着；此时底部不用再放小播放器。 */
     var pageVisible by mutableStateOf(false)
         private set
-    /** 视频页之外要求打开的视频（点底部小播放器、MV 搜索结果）；视频页打开后清掉。 */
-    var openRequest by mutableStateOf<String?>(null)
+    /** 视频页之外要求打开的视频（点底部小播放器、播放器里的「看视频」、MV 搜索结果）；视频页打开后清掉。 */
+    var openRequest by mutableStateOf<VideoRequest?>(null)
 
     /** 视频开始出声时调用，用来暂停音乐。 */
     var onVideoPlaying: () -> Unit = {}
 
     private var context: Context? = null
     private var repo: VideoRepository? = null
+    /** 视频页还开着时已经换成放音乐了：离开页面就不再把视频留在底部。 */
+    private var musicTookOver = false
 
     /** 底部要不要显示视频的小播放器。 */
     val mini: VideoSession? get() = session?.takeIf { !pageVisible && it.detail != null }
@@ -357,7 +391,7 @@ object VideoNow {
             settings = store::load,
             // 在播放器的回调里直接释放它自己会出问题，挪到下一轮
             advance = { next -> CoroutineScope(Dispatchers.Main).launch { replace(next, VideoStart()) } },
-            onPlaying = { onVideoPlaying() }
+            onPlaying = { musicTookOver = false; onVideoPlaying() }
         ).also { session = it }
     }
 
@@ -367,17 +401,21 @@ object VideoNow {
     fun leavePage() {
         pageVisible = false
         val current = session ?: return
-        if (current.detail == null || current.core.ended || current.source == null && current.playError != null) close()
+        if (musicTookOver || current.detail == null || current.core.ended || current.source == null && current.playError != null) close()
     }
 
     /** 音乐开始播放：视频让位。 */
     fun onMusicPlaying() {
         val current = session ?: return
-        if (pageVisible) current.core.pause() else close()
+        if (pageVisible) {
+            musicTookOver = true
+            current.core.pause()
+        } else close()
     }
 
     fun close() {
         session?.close()
         session = null
+        musicTookOver = false
     }
 }

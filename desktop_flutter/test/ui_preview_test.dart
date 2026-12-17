@@ -25,6 +25,7 @@ import 'package:nekoplayer_desktop/ui/video/video_search_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_watch_layout.dart';
 import 'package:nekoplayer_desktop/video/bili_client.dart';
 import 'package:nekoplayer_desktop/video/bili_episodes.dart';
+import 'package:nekoplayer_desktop/video/bili_music.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -437,6 +438,19 @@ void main() {
           ),
         );
         await _capture(tester, 'player-$suffix');
+        unawaited(controller.play([biliTrack(sampleVideo)], 0));
+        await _settle(tester);
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('preview-root'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: nekoTheme(brightness: brightness),
+              home: FullPlayer(controller: controller, onWatchVideo: (_) {}),
+            ),
+          ),
+        );
+        await _capture(tester, 'player-bili-$suffix');
         await tester.pumpWidget(const SizedBox());
         controller.dispose();
         debugDisableShadows = true;

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import top.nekoh2o.player.PlayerApp
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.cache.MusicCache
 import top.nekoh2o.player.data.model.AlbumItem
 import top.nekoh2o.player.data.model.AppSettings
@@ -39,6 +40,9 @@ import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.ui.screens.video.VideoNow
+import top.nekoh2o.player.ui.screens.video.VideoRequest
+import top.nekoh2o.player.ui.screens.video.VideoSession
+import top.nekoh2o.player.ui.screens.video.VideoStart
 import top.nekoh2o.player.data.model.User
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
@@ -678,7 +682,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ==================== 播放入口 ====================
-    private fun sameSong(a: Song, b: Song) = a.source == b.source && a.id == b.id && a.hash == b.hash
 
     fun playNow(song: Song) {
         val c = controller ?: return
@@ -832,7 +835,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 播放全部：将一批歌曲替换当前队列并从第 0 首开始播放 */
-    fun playAll(songs: List<Song>, index: Int = 0, positionMs: Long = 0) {
+    fun playAll(songs: List<Song>, index: Int = 0, positionMs: Long = 0, play: Boolean = true) {
         val c = controller ?: return
         if (songs.isEmpty()) { toast(tr("列表为空")); return }
         c.clearMediaItems()
@@ -841,9 +844,35 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.addMediaItems(songs.map { it.toMediaItem() })
         c.seekTo(index.coerceIn(songs.indices), positionMs.coerceAtLeast(0))
         c.prepare()
-        c.play()
+        if (play) c.play() else c.pause()
         syncFromController()
         saveCurrentPlaybackState()
+    }
+
+    /**
+     * 点了底部播放条里的视频：从当前位置转成音乐接着放，暂停着的就保持暂停。
+     * 只是想打开播放器，所以不清空原来的播放列表，插在正在放的歌后面。播放器没就绪时返回 false。
+     */
+    fun continueAsMusic(video: VideoSession): Boolean {
+        val detail = video.detail ?: return false
+        val c = controller
+        if (c == null) { toast(tr("播放器尚未就绪，请稍后再试")); return false }
+        val position = video.handoffMs
+        val playing = !video.core.paused
+        val (songs, index) = insertIntoQueue(
+            queue.toList(), c.currentMediaItemIndex, BiliMusic.allPages(detail), video.pageIndex
+        )
+        VideoNow.close()
+        playAll(songs, index, position, playing)
+        return true
+    }
+
+    /** 播放器里的「看视频」：回到这首歌对应的视频，从听到的位置接着看。 */
+    fun watchCurrentVideo() {
+        val (bvid, page) = _ui.value.current?.let(BiliMusic::parse) ?: return
+        val position = controller?.currentPosition?.coerceAtLeast(0) ?: 0
+        controller?.pause()
+        VideoNow.openRequest = VideoRequest(bvid, VideoStart(position, page = page))
     }
 
     /** 从分享链接打开歌曲，并跳到分享者给出的播放进度。 */
@@ -1562,4 +1591,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val TAG = "PlayerViewModel"
         private const val MAX_CONTROLLER_ATTEMPTS = 5
     }
+}
+
+private fun sameSong(a: Song, b: Song) = a.source == b.source && a.id == b.id && a.hash == b.hash
+
+/**
+ * 把 [songs] 插到正在放的那首后面，返回新列表和 [songs] 第 [index] 首的位置。
+ * 那一首已经在列表里时直接用原来的，不会越点越多。
+ */
+internal fun insertIntoQueue(queue: List<Song>, current: Int, songs: List<Song>, index: Int): Pair<List<Song>, Int> {
+    val target = songs[index]
+    val known = queue.indexOfFirst { sameSong(it, target) }
+    if (known >= 0) return queue to known
+    val fresh = songs.filter { song -> queue.none { sameSong(it, song) } }
+    val at = (current + 1).coerceIn(0, queue.size)
+    return queue.take(at) + fresh + queue.drop(at) to at + fresh.indexOf(target)
 }

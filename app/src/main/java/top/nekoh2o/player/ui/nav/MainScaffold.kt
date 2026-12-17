@@ -63,6 +63,7 @@ import top.nekoh2o.player.ui.screens.AddToPlaylistDialog
 import top.nekoh2o.player.ui.screens.video.LocalVideoMusic
 import top.nekoh2o.player.ui.screens.video.VideoMusicActions
 import top.nekoh2o.player.ui.screens.video.VideoNow
+import top.nekoh2o.player.ui.screens.video.VideoRequest
 import top.nekoh2o.player.ui.screens.video.VideoScreen
 import top.nekoh2o.player.ui.screens.video.VideoSession
 import top.nekoh2o.player.ui.screens.video.biliImage
@@ -143,6 +144,9 @@ fun MainScaffold(
         if (target == Tab.MUSIC && state.recSongs.isEmpty()) vm.loadRecommend()
     }
 
+    val videoRequest = VideoNow.openRequest
+    LaunchedEffect(videoRequest) { if (videoRequest != null) select(Tab.VIDEO) }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         // 开了全局背景时铺壁纸并让 Scaffold 透明；控件透明度由 NekoTheme 统一处理
@@ -188,7 +192,11 @@ fun MainScaffold(
                 val video = VideoNow.mini
                 if (video != null) VideoMiniPlayer(
                     session = video,
-                    onOpen = { VideoNow.openRequest = video.bvid; select(Tab.VIDEO) },
+                    // 和点歌曲一样打开播放器；互动视频要看画面选剧情，没法当音乐放，仍回视频页
+                    onOpen = {
+                        if (video.detail?.interactive == true) VideoNow.openRequest = VideoRequest(video.bvid)
+                        else if (vm.continueAsMusic(video)) onOpenFullPlayer()
+                    },
                     onClose = VideoNow::close
                 ) else state.current?.let { song ->
                     MiniPlayer(
@@ -209,7 +217,7 @@ fun MainScaffold(
                     onBrowse = { select(Tab.MUSIC) },
                     onOpenLibrary = { libraryTab = it; select(Tab.MINE) }
                 )
-                Tab.MUSIC -> MusicScreen(vm, onOpenBiliVideo = { VideoNow.openRequest = it; select(Tab.VIDEO) })
+                Tab.MUSIC -> MusicScreen(vm, onOpenBiliVideo = { VideoNow.openRequest = VideoRequest(it) })
                 Tab.VIDEO -> VideoScreen(onLogin = onStartSsoLogin)
                 Tab.SOCIAL -> SocialScreen(vm, onStartSsoLogin)
                 Tab.MINE -> MineScreen(
@@ -425,7 +433,7 @@ fun MiniPlayer(
     }
 }
 
-/** 离开视频页后接着放的视频：点开回到视频页，右边的叉停止播放。 */
+/** 离开视频页后接着放的视频：点开转成音乐进播放器，右边的叉停止播放。 */
 @Composable
 private fun VideoMiniPlayer(session: VideoSession, onOpen: () -> Unit, onClose: () -> Unit) {
     val item = session.detail?.item ?: return
@@ -436,6 +444,7 @@ private fun VideoMiniPlayer(session: VideoSession, onOpen: () -> Unit, onClose: 
             val total = session.core.durationMs
             if (total > 0) session.core.positionMs.toFloat() / total else 0f
         },
+        openLabel = if (session.detail?.interactive == true) tr("回到视频") else tr("打开播放器"),
         onOpen = onOpen, onToggle = session.core::togglePlay, onClose = onClose
     )
 }
@@ -449,7 +458,8 @@ fun VideoMiniPlayer(
     progress: () -> Float,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    openLabel: String = tr("打开播放器")
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -463,7 +473,7 @@ fun VideoMiniPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    Modifier.weight(1f).clickableRow(rowLabel = "$title，$upName", actionLabel = tr("回到视频"), onClick = onOpen),
+                    Modifier.weight(1f).clickableRow(rowLabel = "$title，$upName", actionLabel = openLabel, onClick = onOpen),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     biliImage(

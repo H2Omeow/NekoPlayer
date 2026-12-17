@@ -136,8 +136,10 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
   self->configuration.enable_hardware_acceleration = TRUE;
 #endif
   mpv_set_option_string(self->handle, "video-sync", "audio");
-  // Causes frame drops with `pulse` audio output. (SlotSun/dart_simple_live#42)
-  // mpv_set_option_string(self->handle, "video-timing-offset", "0");
+  // `0` causes frame drops with `pulse` audio output. (SlotSun/dart_simple_live#42)
+  // NekoPlayer: rendering no longer waits for the display time (texture_gl.cc),
+  // so hand frames over about one refresh early instead of mpv's default 50 ms.
+  mpv_set_option_string(self->handle, "video-timing-offset", "0.02");
   gboolean hardware_acceleration_supported = FALSE;
   if (self->configuration.enable_hardware_acceleration) {
     // Get Flutter's current EGL display (DO NOT share context)

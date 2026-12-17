@@ -6,17 +6,21 @@ import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../neko_theme.dart';
 import 'video_hub.dart';
+import 'video_music_actions.dart';
 import 'video_session.dart';
 import 'video_widgets.dart';
 
 /// 底部播放条的视频版：尺寸和音乐那条一样，换着显示时版面不跳。
 class VideoBar extends StatelessWidget {
-  const VideoBar({super.key, required this.hub, required this.onOpen});
+  const VideoBar({super.key, required this.hub, required this.onOpen, required this.onOpenPlayer});
 
   final VideoHub hub;
 
   /// 回到播放页；视频不会重新加载。
   final VoidCallback onOpen;
+
+  /// 点封面和标题：和点歌曲一样打开音乐播放器。互动视频没法当音乐放，仍回到播放页。
+  final VoidCallback onOpenPlayer;
 
   @override
   Widget build(BuildContext context) {
@@ -37,11 +41,12 @@ class VideoBar extends StatelessWidget {
     final video = session.video!;
     final part = session.part;
     final many = !session.interactive && session.parts.length > 1 && part != null;
+    final asMusic = hub.canContinueAsMusic;
     return Tooltip(
-      message: tr('回到视频'),
+      message: asMusic ? tr('打开播放器') : tr('回到视频'),
       child: InkWell(
         key: const ValueKey('video-bar-open'),
-        onTap: onOpen,
+        onTap: asMusic ? onOpenPlayer : onOpen,
         borderRadius: BorderRadius.circular(NekoRadius.control),
         child: Padding(
           padding: const EdgeInsets.all(NekoSpace.xs),

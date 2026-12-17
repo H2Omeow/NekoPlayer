@@ -41,7 +41,9 @@ import 'library/track_collection_page.dart';
 import 'music_videos_page.dart';
 import 'video/video_bar.dart';
 import '../video/bili_client.dart';
+import '../video/bili_music.dart';
 import 'video/video_hub.dart';
+import 'video/video_music_actions.dart';
 import 'video/video_page.dart';
 import 'neko_theme.dart';
 import 'now_playing/now_playing_page.dart';
@@ -232,6 +234,7 @@ class _PlayerShellState extends State<PlayerShell> {
   ReleaseInfo? pendingUpdate;
   final contentNavigator = GlobalKey<NavigatorState>();
   bool _profileOpen = false;
+  bool openingVideoAsMusic = false;
 
   Destination destination = const Destination(Section.home);
   bool queueOpen = false;
@@ -569,6 +572,7 @@ class _PlayerShellState extends State<PlayerShell> {
             onDownload: controller.downloads == null
                 ? null
                 : (song) => unawaited(downloadSong(song)),
+            onWatchVideo: watchVideo,
           ),
           transitionsBuilder: reduceMotion
               ? (_, _, _, child) => child
@@ -590,6 +594,46 @@ class _PlayerShellState extends State<PlayerShell> {
                   );
                 },
         ),
+      ),
+    );
+  }
+
+  /// 点了底部播放条里的视频：转成音乐，再像点歌曲一样打开播放器。
+  Future<void> openVideoAsMusic() async {
+    if (openingVideoAsMusic) return;
+    openingVideoAsMusic = true;
+    try {
+      final done = await videoHub.continueAsMusic();
+      if (!mounted) return;
+      if (done) {
+        openPlayer();
+      } else {
+        snack(controller.error ?? tr('播放失败'));
+      }
+    } finally {
+      openingVideoAsMusic = false;
+    }
+  }
+
+  /// 播放器里的「看视频」。
+  void watchVideo(OnlineSong song) {
+    final navigator = contentNavigator.currentState;
+    if (navigator == null) return;
+    final (:bvid, :page) = parseBiliMediaId(song.id);
+    final position = controller.position;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    unawaited(
+      videoHub.watchFrom(
+        navigator,
+        BiliVideo(
+          bvid: bvid,
+          aid: 0,
+          title: song.title,
+          cover: song.artwork,
+          upName: song.artist,
+        ),
+        page: page,
+        start: position,
       ),
     );
   }
@@ -816,6 +860,7 @@ class _PlayerShellState extends State<PlayerShell> {
             builder: (context, _) => videoHub.showVideo
                 ? VideoBar(
                     hub: videoHub,
+                    onOpenPlayer: () => unawaited(openVideoAsMusic()),
                     onOpen: () {
                       final navigator = contentNavigator.currentState;
                       if (navigator != null) videoHub.showPage(navigator);

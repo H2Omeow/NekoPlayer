@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.SubtitlesOff
@@ -89,6 +90,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.model.BgSource
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.LyricWord
@@ -126,7 +128,8 @@ class PlayerControls(
     val onComments: () -> Unit,
     val onFloating: () -> Unit,
     val onDynamicLyrics: () -> Unit,
-    val onShare: () -> Unit
+    val onShare: () -> Unit,
+    val onWatchVideo: () -> Unit
 )
 
 @Composable
@@ -166,7 +169,8 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                 else vm.toggleFloatingLyric(context)
             },
             onDynamicLyrics = { showDynamicLyrics = true },
-            onShare = { vm.socialVm.openShareComposer(vm.ui.value.current) }
+            onShare = { vm.socialVm.openShareComposer(vm.ui.value.current) },
+            onWatchVideo = { vm.watchCurrentVideo(); onClose() }
         )
     }
 
@@ -350,7 +354,7 @@ private fun PortraitLayout(
                 }
             }
             Spacer(Modifier.height(NekoSpace.lg))
-            TrackHeader(cur, isFav, controls.onToggleFav)
+            TrackHeader(cur, isFav, controls)
             Spacer(Modifier.height(NekoSpace.sm))
             ProgressBar(progress.positionMs, progress.durationMs, controls.onSeek)
             Transport(state, controls, Modifier.padding(vertical = NekoSpace.sm))
@@ -374,7 +378,7 @@ private fun LandscapeLayout(state: UiState, progress: PlaybackProgress, isFav: B
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = NekoSpace.lg), contentAlignment = Alignment.Center) {
                 PlayerArtwork(cur?.pc, state.isPlaying, Modifier.fillMaxHeight(0.9f))
             }
-            TrackHeader(cur, isFav, controls.onToggleFav, Modifier.padding(start = NekoSpace.lg, bottom = NekoSpace.lg))
+            TrackHeader(cur, isFav, controls, Modifier.padding(start = NekoSpace.lg, bottom = NekoSpace.lg))
         }
         Spacer(Modifier.width(NekoSpace.xxl))
         Column(Modifier.weight(0.58f).fillMaxHeight()) {
@@ -462,7 +466,7 @@ private fun PlayerArtwork(url: String?, playing: Boolean, modifier: Modifier = M
 }
 
 @Composable
-private fun TrackHeader(song: Song?, isFav: Boolean, onToggleFav: () -> Unit, modifier: Modifier = Modifier) {
+private fun TrackHeader(song: Song?, isFav: Boolean, controls: PlayerControls, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -479,7 +483,23 @@ private fun TrackHeader(song: Song?, isFav: Boolean, onToggleFav: () -> Unit, mo
             )
         }
         if (song != null) {
-            FavoriteButton(isFav, onToggleFav, idleTint = TextSub)
+            if (BiliMusic.isBili(song)) {
+                Row(
+                    Modifier
+                        .padding(start = NekoSpace.md)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(role = Role.Button, onClick = controls.onWatchVideo)
+                        .heightIn(min = 36.dp)
+                        .padding(horizontal = NekoSpace.md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.OndemandVideo, contentDescription = null, tint = TextMain, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("看视频"), style = MaterialTheme.typography.labelMedium, color = TextMain, maxLines = 1)
+                }
+            }
+            FavoriteButton(isFav, controls.onToggleFav, idleTint = TextSub)
         }
     }
 }

@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.7.0** (Android `versionCode 44`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.7.0 release notes (Chinese)](docs/RELEASE_v1.7.0.md)
+The current release is **v1.7.1** (Android `versionCode 45`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.7.1 release notes (Chinese)](docs/RELEASE_v1.7.1.md)
 
 ## Download and install
 
@@ -14,17 +14,15 @@ The current release is **v1.7.0** (Android `versionCode 44`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.7.0/NekoPlayer-v1.7.0.apk) · [v1.7.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.7.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.7.1/NekoPlayer-v1.7.1.apk) · [v1.7.1 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.7.1) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new in v1.7.0
+## What's new in v1.7.1
 
-- Bilibili comments can be liked and replied to, with creator, pinned, and level badges. Search suggestions appear from the first character.
-- Multi-part videos, collections with autoplay, and interactive videos are supported. Videos resume where you left off and keep playing in the bottom bar after you leave the video page.
-- Listen to Bilibili videos as music and add them to playlists and favorites. Audio now comes directly from Bilibili instead of a third-party aggregator.
-- New creator pages, plus your Bilibili history, favorites, watch later list, and followed creators.
-- The app checks for updates each time it opens, then downloads and installs them in the app.
+- Fixed UI stutter during video playback on Linux.
+- Clicking a video in the bottom bar now opens the music player and continues from the same position. Use "Watch video" in the player to go back to the picture.
+- Fixed the Windows version crashing on launch under Wine.
 
-See the [v1.7.0 release notes](docs/RELEASE_v1.7.0.md) (Chinese).
+See the [v1.7.1 release notes](docs/RELEASE_v1.7.1.md) (Chinese). For the previous release, see the [v1.7.0 release notes](docs/RELEASE_v1.7.0.md) (Chinese).
 
 ## Features
 

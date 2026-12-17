@@ -26,6 +26,9 @@ late FakeBiliClient client;
 late FakeEngine engine;
 late PlayerController music;
 late VideoHub hub;
+
+/// 从底部播放条打开音乐播放器的次数。
+var playerOpened = 0;
 final content = GlobalKey<NavigatorState>();
 
 Track song(String id) =>
@@ -43,7 +46,7 @@ Future<void> openShell(WidgetTester tester, {Size size = const Size(1280, 800), 
   engine = FakeEngine();
   music = PlayerController(engine: engine, store: MemoryStore());
   await music.initialize();
-  hub = await fakeHub(player: player, client: client, music: music);
+  hub = await fakeHub(player: player, client: client, music: music, nextPlayer: () => player);
   await tester.pumpWidget(
     MaterialApp(
       theme: nekoTheme(),
@@ -81,7 +84,13 @@ Future<void> openShell(WidgetTester tester, {Size size = const Size(1280, 800), 
               ListenableBuilder(
                 listenable: hub,
                 builder: (context, _) => hub.showVideo
-                    ? VideoBar(hub: hub, onOpen: () => hub.showPage(content.currentState!))
+                    ? VideoBar(
+                        hub: hub,
+                        onOpen: () => hub.showPage(content.currentState!),
+                        onOpenPlayer: () async {
+                          if (await hub.continueAsMusic()) playerOpened++;
+                        },
+                      )
                     : PlayerBar(controller: music, onOpenPlayer: () {}),
               ),
             ],
@@ -117,10 +126,11 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FakeVideoView.created = 0;
+    playerOpened = 0;
   });
 
   group('底部播放条', () {
-    testWidgets('离开播放页继续播，点播放条回来不重新加载', (tester) async {
+    testWidgets('离开播放页继续播，点「回到视频」回来不重新加载', (tester) async {
       await openShell(tester);
       expect(find.byType(PlayerBar), findsOneWidget);
       await play(tester);
@@ -131,7 +141,7 @@ void main() {
       expect((player.isPlaying, player.disposed), (true, false));
       expect(find.byType(VideoBar), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('video-bar-open')));
+      await tester.tap(find.byIcon(Icons.open_in_full_rounded));
       await settle(tester);
       expect(find.byType(VideoPlayerPage), findsOneWidget);
       expect((player.opened, client.detailCalls.length), (1, 1));
@@ -270,6 +280,74 @@ void main() {
       expect(engine.position, const Duration(seconds: 66));
       expect(engine.playing, isTrue);
       expect(find.byType(PlayerBar), findsOneWidget);
+    });
+
+    Future<void> tapBar(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('video-bar-open')));
+      await settle(tester);
+    }
+
+    testWidgets('点播放条里的视频：转成音乐接着放并打开播放器，原来的播放列表还在', (tester) async {
+      await openShell(tester, detail: detailOf(pages: parts));
+      unawaited(music.play([song('1'), song('2')], 0));
+      await settle(tester);
+      await play(tester, at: 40);
+      await hub.session!.playPart(parts[1]);
+      await settle(tester);
+      player.emit(duration: const Duration(seconds: 300), position: const Duration(seconds: 66));
+      await settle(tester);
+      await leave(tester);
+      expect(find.byTooltip('打开播放器'), findsOneWidget);
+      await tapBar(tester);
+      expect((playerOpened, player.disposed, hub.showVideo), (1, true, false));
+      expect(music.current!.online!.id, 'BV1sample0001_p2');
+      expect((engine.position, engine.playing), (const Duration(seconds: 66), true));
+      expect(music.queue.map((track) => track.online!.id), ['1', 'BV1sample0001', 'BV1sample0001_p2', '2']);
+
+      // 回到画面：同一个分 P、同一个位置
+      player = FakeVideoPlayer();
+      unawaited(hub.watchFrom(content.currentState!, sampleVideo, page: 2, start: const Duration(seconds: 70)));
+      await settle(tester);
+      player.emit(duration: const Duration(seconds: 300));
+      await settle(tester);
+      expect(find.byType(VideoPlayerPage), findsOneWidget);
+      expect((hub.session!.cid, player.sources.last.start), (10, const Duration(seconds: 70)));
+      expect((engine.playing, hub.showVideo), (false, true));
+
+      // 再点一次不会越加越多
+      await leave(tester);
+      await tapBar(tester);
+      expect((playerOpened, music.queue.length, music.queueIndex), (2, 4, 2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('视频暂停着时打开播放器也保持暂停', (tester) async {
+      await openShell(tester);
+      await play(tester, at: 40);
+      await leave(tester);
+      await tester.tap(find.byTooltip('暂停'));
+      await settle(tester);
+      await tapBar(tester);
+      expect((playerOpened, engine.playing, hub.showVideo), (1, false, false));
+      expect((music.current!.online!.id, engine.position), ('BV1sample0001', const Duration(seconds: 40)));
+    });
+
+    testWidgets('转不成音乐时视频接着放', (tester) async {
+      await openShell(tester);
+      await play(tester, at: 40);
+      await leave(tester);
+      engine.failOpen = true;
+      await tapBar(tester);
+      expect((playerOpened, hub.showVideo, player.disposed, player.isPlaying), (0, true, false, true));
+    });
+
+    testWidgets('互动视频没法当音乐放，点播放条仍回到视频', (tester) async {
+      await openShell(tester, detail: detailOf(interactive: true));
+      await play(tester, at: 40);
+      await leave(tester);
+      expect(hub.canContinueAsMusic, isFalse);
+      await tapBar(tester);
+      expect((playerOpened, find.byType(VideoPlayerPage).evaluate().length), (0, 1));
     });
 
     testWidgets('更多菜单：加入播放列表、全部分 P、收藏，不影响正在看的视频', (tester) async {
