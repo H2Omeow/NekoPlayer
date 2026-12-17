@@ -134,6 +134,10 @@ class EffectsPlaybackEngine extends PlaybackEngine {
   @override
   Duration get duration => active.duration;
   @override
+  Duration get buffered => active.buffered;
+  @override
+  int? get bufferSpeed => active.bufferSpeed;
+  @override
   int get index => active.index;
   @override
   String? get currentPath => active.currentPath;

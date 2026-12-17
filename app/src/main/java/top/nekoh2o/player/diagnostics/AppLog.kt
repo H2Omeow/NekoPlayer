@@ -28,15 +28,16 @@ object AppLog {
     private var installed = false
 
     private val urlQuery = Regex(
-        """(\b[a-z][a-z0-9+.-]*://[^\s?#"'<>]*)\?[^\s"'<>]*""",
+        """(\b[a-z][a-z0-9+.-]{0,30}://[^\s?#"'<>]*)\?[^\s"'<>]*""",
         RegexOption.IGNORE_CASE
     )
     private val headerLine = Regex(
         """((?:proxy-)?authorization|set-cookie|cookie)(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\r\n]*)""",
         RegexOption.IGNORE_CASE
     )
+    // 只从一个词的开头匹配：否则很长的连续文字会从每个字符重新扫一遍，能卡住几分钟
     private val secretField = Regex(
-        """(["']?[\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|music_u|sessionid|session_id|credential)[\w.-]*["']?)(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}\]]+)""",
+        """((?<![\w.-])["']?[\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|music_u|sessionid|session_id|credential)[\w.-]*["']?)(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}\]]+)""",
         RegexOption.IGNORE_CASE
     )
     private val bearer = Regex("""\bBearer\s+[\w.~+/=-]+""", RegexOption.IGNORE_CASE)

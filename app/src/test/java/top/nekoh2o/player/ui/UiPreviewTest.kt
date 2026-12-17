@@ -103,7 +103,11 @@ import top.nekoh2o.player.data.repo.VideoDownloadPhase
 import top.nekoh2o.player.data.repo.VideoDownloadRequest
 import top.nekoh2o.player.data.repo.VideoDownloadTask
 import top.nekoh2o.player.lyric.LyricDraft
+import top.nekoh2o.player.ui.screens.LyricSaveDialog
 import top.nekoh2o.player.ui.screens.LyricControls
+import top.nekoh2o.player.ui.screens.ProgressBar
+import top.nekoh2o.player.ui.screens.video.BufferingHint
+import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.ui.screens.LyricEditorContent
 import top.nekoh2o.player.ui.screens.LyricFooter
 import top.nekoh2o.player.ui.screens.LyricTuningPanel
@@ -434,7 +438,16 @@ class UiPreviewTest {
             NekoTheme(controlAlpha = AppSettings().controlAlpha) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF2A2433)), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        LyricFooter(LyricInfo(LyricOrigin.ALIGNED), {})
+                        LyricFooter(LyricInfo(LyricOrigin.SUBTITLE), {})
+                        Column(Modifier.padding(vertical = 16.dp)) {
+                            val stalled = PlaybackProgress(51_000, 245_000, 5, bufferedMs = 96_000, bufferSpeed = 86_000)
+                            ProgressBar(stalled.copy(bufferSpeed = null), {}, {}, stalledLong = false)
+                            ProgressBar(stalled, {}, null, stalledLong = true)
+                            ProgressBar(stalled, {}, {}, stalledLong = true)
+                        }
+                        Box(Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF405060)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            BufferingHint(1_250_000, PlaySource("u", 80, "1080P", acceptQuality = listOf(80, 64, 32), acceptLabels = listOf("1080P", "720P", "480P")), true, {}, {})
+                        }
                         LyricTuningPanel(LyricInfo(LyricOrigin.SHARED, author = "猫耳", owned = true, offsetMs = -1300), true, LyricControls(), {})
                     }
                 }
@@ -446,6 +459,9 @@ class UiPreviewTest {
                     LyricEditorContent(bili.nm, LyricDraft.of(state.lyrics), {}, 42_000, true, false, {}, {}, {}, {})
                 }
             }
+        }
+        shoot("$size-lyric-save") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) { LyricSaveDialog({}) {} }
         }
         shoot("$size-video-download") {
             NekoTheme(controlAlpha = AppSettings().controlAlpha) {
@@ -590,6 +606,7 @@ class UiPreviewTest {
     // ==================== 渲染与截图 ====================
 
     private fun shoot(name: String, rounds: Int = 30, content: @Composable () -> Unit) {
+        if (ONLY.isNotEmpty() && ONLY.none { it in name }) return
         var controller: ActivityController<ComponentActivity>? = null
         try {
             controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -957,6 +974,7 @@ class UiPreviewTest {
     private object Fake {
         val videoMusic = object : VideoMusicActions {
             override fun listen(songs: List<Song>, index: Int, positionMs: Long) = Unit
+            override fun openAsMusic(songs: List<Song>, index: Int, positionMs: Long) = Unit
             override fun enqueue(songs: List<Song>) = Unit
             override fun addToPlaylist(song: Song) = Unit
             override fun toggleFavorite(song: Song) = Unit
@@ -1115,5 +1133,7 @@ class UiPreviewTest {
 
     companion object {
         val OUTPUT: String? = System.getenv("NEKO_UI_PREVIEW_DIR")?.takeIf { it.isNotBlank() }
+        /** 只画名字里含这些字的页面，逗号分开；不设就全画。 */
+        val ONLY: List<String> = System.getenv("NEKO_UI_PREVIEW_ONLY").orEmpty().split(',').filter { it.isNotBlank() }
     }
 }

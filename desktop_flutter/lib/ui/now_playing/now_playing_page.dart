@@ -11,6 +11,7 @@ import '../../player_controller.dart';
 import '../../video/bili_music.dart';
 import '../embedded_lyrics_view.dart';
 import '../neko_theme.dart';
+import '../widgets/buffering.dart';
 import '../playback_options.dart';
 import '../player_background.dart';
 import '../playlist_picker.dart';
@@ -279,7 +280,11 @@ class _FullPlayerState extends State<FullPlayer> {
     mainAxisSize: MainAxisSize.min,
     children: [
       SeekBar(controller: controller),
-      const SizedBox(height: NekoSpace.xs),
+      // 高度固定，提示出现和消失时按钮不会跳
+      SizedBox(
+        height: 24,
+        child: Center(child: MusicBufferingHint(controller: controller)),
+      ),
       PlaybackControls(controller: controller, large: true),
     ],
   );

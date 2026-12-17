@@ -80,6 +80,11 @@ class DspPlaybackEngine extends PlaybackEngine {
       );
   @override
   Duration get duration => _duration;
+
+  /// 只有已经解码、等着出声的那一小段；FFmpeg 自己取流，不知道下载速度。
+  @override
+  Duration get buffered =>
+      position + Duration(microseconds: ((_sink?.bufferedSamples ?? 0) / 2 * _rate * 1000000 / 48000).round());
   @override
   int get index => _index;
   @override

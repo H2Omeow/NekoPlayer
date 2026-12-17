@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.theme.NekoSolid
 import top.nekoh2o.player.ui.theme.NekoSpace
 
@@ -88,7 +89,7 @@ fun memeCopy(kind: String): MemeCopy = when (kind) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MemeSheet(kind: String, onDismiss: () -> Unit) {
+fun MemeSheet(kind: String, gift: String = "", onDismiss: () -> Unit) {
     val copy = memeCopy(kind)
     NekoBottomSheet(
         onDismissRequest = onDismiss,
@@ -103,6 +104,15 @@ fun MemeSheet(kind: String, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (gift.isNotEmpty()) {
+                Spacer(Modifier.height(NekoSpace.lg))
+                Text(
+                    if (gift == "later") tr("你找到了 ???，送你 1 张每周重置卡。手里已经有 1 张，用掉后自动补发。")
+                    else tr("你找到了 ???，送你 1 张每周重置卡，在「额度」页可以使用。"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             Spacer(Modifier.height(36.dp))
         }
     }

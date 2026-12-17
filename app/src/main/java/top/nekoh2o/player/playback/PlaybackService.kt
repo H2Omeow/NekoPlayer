@@ -1,5 +1,9 @@
 package top.nekoh2o.player.playback
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import top.nekoh2o.player.data.net.CookieStore
@@ -57,6 +61,9 @@ class PlaybackService : MediaSessionService() {
     private var nativeAudioProcessor: NativeAudioProcessor? = null
     private var effectsSessionId = C.AUDIO_SESSION_ID_UNSET
 
+    private val listenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val listening = ListenReporter(listenScope)
+
     override fun onCreate() {
         super.onCreate()
 
@@ -70,6 +77,7 @@ class PlaybackService : MediaSessionService() {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(top.nekoh2o.player.data.plugins.GatewayPlaybackHeaders.browserUserAgent)
             .setAllowCrossProtocolRedirects(true)
+            .setTransferListener(TransferMeter.music)
 
         // 上游使用 DefaultDataSource，同时支持网络、file:// 与 content:// URI。
         val localAndHttpFactory = DefaultDataSource.Factory(this, httpFactory)
@@ -155,6 +163,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                listening.onPlaying(isPlaying)
                 if (isPlaying && pendingFadeIn) {
                     startFadeIn(fadeDuration())
                 } else if (!isPlaying && pendingFadeIn) {
@@ -468,6 +477,7 @@ class PlaybackService : MediaSessionService() {
     ): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        listenScope.cancel()
         cancelFade(resetVolume = false)
         fadeHandler.removeCallbacksAndMessages(null)
         runCatching { audioEffectsManager?.release() }

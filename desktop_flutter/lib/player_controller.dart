@@ -836,6 +836,20 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
+  /// 缓冲太慢时能不能建议降低音质。B 站歌曲的音质由 B 站给，这里不提供切换。
+  bool get canLowerQuality {
+    final song = current?.online;
+    return song != null && !isBiliSong(song) && preferredQuality != 'standard';
+  }
+
+  /// 换一档音质：正在放的这首马上从当前位置重新取。
+  Future<void> switchQualityNow(String quality) async {
+    if (quality == preferredQuality) return;
+    setPreferredQuality(quality);
+    if (current?.online == null || sessionPending) return;
+    await playFrom(queue, queueIndex, position, play: engine.playing);
+  }
+
   void setLyricPreferences({bool? translation, bool? twoLines}) {
     showTranslation = translation ?? showTranslation;
     doubleLyrics = twoLines ?? doubleLyrics;
@@ -996,10 +1010,10 @@ class PlayerController extends ChangeNotifier {
   void alignLyricToNow(LyricLine line) =>
       setLyricOffset(lyricOffset + Duration(milliseconds: (position - line.time).inMilliseconds));
 
-  /// 保存修正过的歌词并共享。没共享成功时抛出原因，修正仍留在本机。
-  Future<void> saveLyrics(Track track, List<LyricLine> lines) => _changeLyrics(track, (source) async {
+  /// 保存修正过的歌词。没能同步或共享时抛出原因，修正仍留在本机。
+  Future<void> saveLyrics(Track track, List<LyricLine> lines, LyricSaveTo to) => _changeLyrics(track, (source) async {
     try {
-      return await source.saveLyrics(track.online!, lines);
+      return await source.saveLyrics(track.online!, lines, to);
     } catch (_) {
       if (_lyricPath == track.path && !_disposed) {
         _showLyrics(track, SongLyric.fromLines(lines, origin: LyricOrigin.mine, owned: true));
@@ -1008,7 +1022,25 @@ class PlayerController extends ChangeNotifier {
     }
   });
 
-  /// 撤回自己的修正，换回别人修正的或自动找的歌词。
+  /// 换一个歌词来源。那边没有歌词时返回 false，还用现在这份。
+  Future<bool> chooseLyrics(Track track, LyricChoice choice) async {
+    final source = onlineSource;
+    final song = track.online;
+    if (lyricLoading || lyricSaving || song == null || source is! LyricCorrections) return true;
+    lyricLoading = true;
+    _notify();
+    try {
+      final found = await (source as LyricCorrections).chooseLyrics(song, choice);
+      if (found != null && _lyricPath == track.path && !_disposed) _showLyrics(track, found);
+      return found != null;
+    } finally {
+      // 切歌后的「正在找歌词」是另一首的，不能动
+      if (_lyricPath == track.path) lyricLoading = false;
+      _notify();
+    }
+  }
+
+  /// 撤回自己的修正，换回视频字幕、别人修正的或自动找的歌词。
   Future<void> withdrawLyrics(Track track) =>
       _changeLyrics(track, (source) => source.withdrawLyrics(track.online!, lyricSource.origin));
 

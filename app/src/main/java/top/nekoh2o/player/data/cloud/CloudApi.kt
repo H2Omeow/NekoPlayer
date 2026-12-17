@@ -117,6 +117,16 @@ object CloudApi {
 
     suspend fun checkIn(): CloudState = CloudState(execute(postEmpty("/cloud/checkin")))
 
+    /** 上报又听了几秒歌；返回今天是不是已经听够。 */
+    suspend fun listen(seconds: Int): Boolean =
+        execute(postJson("/cloud/listen", buildJsonObject { put("seconds", seconds) })).let { it.int("need") in 1..it.int("seconds") }
+
+    /** 返回 card、later 或空。 */
+    suspend fun mark(kind: String): String = execute(postJson("/cloud/mark", buildJsonObject { put("kind", kind) })).text("gift")
+
+    suspend fun enterInvite(code: String): CloudState =
+        CloudState(execute(postJson("/cloud/invite", buildJsonObject { put("code", code) })))
+
     suspend fun rename(fileId: String, name: String) {
         val body = buildJsonObject { put("name", name) }.toString().toRequestBody("application/json".toMediaType())
         execute(Request.Builder().url("$BASE/files/$fileId").patch(body).build())

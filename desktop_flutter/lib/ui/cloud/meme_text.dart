@@ -12,18 +12,46 @@ class MemeText extends StatelessWidget {
   static final _numbers = RegExp(r'(?<![\d.])(3\.25|32\.5|7\.99)(?!\d)');
   static final _taps = <String, int>{};
 
+  /// 云存储页打开时用来告诉服务器；返回 card、later 或空。
+  static Future<String> Function(String kind)? onFound;
+
   static void _tap(BuildContext context, String number) {
     final kind = number == '7.99' ? '799' : '325';
     final count = (_taps[kind] ?? 0) + 1;
     _taps[kind] = count >= 7 ? 0 : count;
     if (count < 7) return;
+    final gift = onFound?.call(kind);
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr(kind == '325' ? '已完成今日325大学习' : '799 的来历')),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: SingleChildScrollView(child: Text(kind == '325' ? _story325 : _story799)),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(kind == '325' ? _story325 : _story799),
+                FutureBuilder<String>(
+                  future: gift,
+                  builder: (context, found) => (found.data ?? '').isEmpty
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: Text(
+                            found.data == 'later'
+                                ? tr('你找到了 ???，送你 1 张每周重置卡。手里已经有 1 张，用掉后自动补发。')
+                                : tr('你找到了 ???，送你 1 张每周重置卡，在「额度」页可以使用。'),
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('关闭'))),

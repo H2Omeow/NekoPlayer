@@ -137,6 +137,7 @@ fun PlayerSettingsSheet(
                 }
                 SwitchRow(tr("横屏自动全屏"), p.autoFullscreen) { v -> set { it.copy(autoFullscreen = v) } }
                 SwitchRow(tr("自动连播分 P 和合集"), p.autoPlayNext) { v -> set { it.copy(autoPlayNext = v) } }
+                SwitchRow(tr("返回后接着放"), p.keepPlaying) { v -> set { it.copy(keepPlaying = v) } }
                 SwitchRow(tr("记住播放进度"), p.rememberProgress) { v -> set { it.copy(rememberProgress = v) } }
                 SwitchRow(tr("同步观看记录到 B 站"), p.syncHistory) { v -> set { it.copy(syncHistory = v) } }
             }

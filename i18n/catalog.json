@@ -14754,6 +14754,341 @@
       "en": "Your weekly quota is still full",
       "ja": "週間の容量はまだ満タンです",
       "zh-TW": "每週額度還是滿的，不用重置"
+    },
+    "来自 B 站字幕": {
+      "en": "From Bilibili subtitles",
+      "ja": "ビリビリの字幕",
+      "zh-TW": "來自 B 站字幕"
+    },
+    "B 站字幕": {
+      "en": "Bilibili subtitles",
+      "ja": "ビリビリの字幕",
+      "zh-TW": "B 站字幕"
+    },
+    "网易云歌词": {
+      "en": "NetEase lyrics",
+      "ja": "NetEase の歌詞",
+      "zh-TW": "網易雲歌詞"
+    },
+    "修正过的歌词": {
+      "en": "Corrected lyrics",
+      "ja": "修正済みの歌詞",
+      "zh-TW": "修正過的歌詞"
+    },
+    "歌词来源": {
+      "en": "Lyrics from",
+      "ja": "歌詞の取得元",
+      "zh-TW": "歌詞來源"
+    },
+    "这个视频没有 B 站字幕": {
+      "en": "This video has no Bilibili subtitles",
+      "ja": "この動画にはビリビリの字幕がありません",
+      "zh-TW": "這個影片沒有 B 站字幕"
+    },
+    "没有在网易云找到这首歌的歌词": {
+      "en": "No lyrics for this song on NetEase",
+      "ja": "NetEase でこの曲の歌詞が見つかりませんでした",
+      "zh-TW": "沒有在網易雲找到這首歌的歌詞"
+    },
+    "还没有人修正过这个视频的歌词": {
+      "en": "Nobody has corrected the lyrics for this video yet",
+      "ja": "この動画の歌詞はまだ誰も修正していません",
+      "zh-TW": "還沒有人修正過這個影片的歌詞"
+    },
+    "没能取到歌词：{reason}": {
+      "en": "Could not get the lyrics: {reason}",
+      "ja": "歌詞を取得できませんでした：{reason}",
+      "zh-TW": "沒能取得歌詞：{reason}"
+    },
+    "正在转为音乐播放…": {
+      "en": "Switching to music playback…",
+      "ja": "音楽再生に切り替えています…",
+      "zh-TW": "正在轉為音樂播放…"
+    },
+    "正在缓冲 {speed}/s": {
+      "en": "Buffering {speed}/s",
+      "ja": "読み込み中 {speed}/s",
+      "zh-TW": "正在緩衝 {speed}/s"
+    },
+    "正在缓冲 {speed}": {
+      "en": "Buffering {speed}",
+      "ja": "読み込み中 {speed}",
+      "zh-TW": "正在緩衝 {speed}"
+    },
+    "正在缓冲…": {
+      "en": "Buffering…",
+      "ja": "読み込み中…",
+      "zh-TW": "正在緩衝…"
+    },
+    "降低音质": {
+      "en": "Lower quality",
+      "ja": "音質を下げる",
+      "zh-TW": "降低音質"
+    },
+    "网速较慢，降低画质": {
+      "en": "Slow network. Lower quality",
+      "ja": "通信が遅いため画質を下げる",
+      "zh-TW": "網速較慢，降低畫質"
+    },
+    "播放音质": {
+      "en": "Playback quality",
+      "ja": "再生音質",
+      "zh-TW": "播放音質"
+    },
+    "返回后接着放": {
+      "en": "Keep playing after going back",
+      "ja": "戻った後も再生を続ける",
+      "zh-TW": "返回後接著放"
+    },
+    "离开播放页后视频留在底部播放条里继续播放": {
+      "en": "Videos keep playing in the bottom bar after you leave the player page",
+      "ja": "再生ページを離れても、下の再生バーで動画の再生を続けます",
+      "zh-TW": "離開播放頁後影片留在底部播放列裡繼續播放"
+    },
+    "只存本机": {
+      "en": "Keep on this device",
+      "ja": "この端末だけに保存",
+      "zh-TW": "只存本機"
+    },
+    "已保存，只在本机使用": {
+      "en": "Saved on this device only",
+      "ja": "この端末だけに保存しました",
+      "zh-TW": "已儲存，只在本機使用"
+    },
+    "已保存，别人播放这个视频时可以用这份歌词": {
+      "en": "Saved. Others playing this video can use these lyrics",
+      "ja": "保存しました。この動画を再生する他の人もこの歌詞を使えます",
+      "zh-TW": "已儲存，別人播放這個影片時可以用這份歌詞"
+    },
+    "这份歌词存到哪？": {
+      "en": "Where should these lyrics be saved?",
+      "ja": "この歌詞をどこに保存しますか？",
+      "zh-TW": "這份歌詞存到哪？"
+    },
+    "只在这台设备上用": {
+      "en": "Used on this device only",
+      "ja": "この端末だけで使います",
+      "zh-TW": "只在這台裝置上用"
+    },
+    "同步到本站账号": {
+      "en": "Sync to your NekoPlayer account",
+      "ja": "NekoPlayer アカウントに同期",
+      "zh-TW": "同步到本站帳號"
+    },
+    "登录同一账号的设备都能用，别人看不到": {
+      "en": "Available on every device signed in to your account. Nobody else can see them",
+      "ja": "同じアカウントでログインした端末で使えます。他の人には見えません",
+      "zh-TW": "登入同一帳號的裝置都能用，別人看不到"
+    },
+    "共享给所有人": {
+      "en": "Share with everyone",
+      "ja": "全員に共有",
+      "zh-TW": "分享給所有人"
+    },
+    "播放同一个视频的人都能用，会显示你的名字": {
+      "en": "Anyone playing this video can use them, and your name is shown",
+      "ja": "同じ動画を再生する人が使えます。あなたの名前が表示されます",
+      "zh-TW": "播放同一個影片的人都能用，會顯示你的名字"
+    },
+    "已同步到本站账号，换设备也能用": {
+      "en": "Synced to your account. You can use these lyrics on your other devices",
+      "ja": "アカウントに同期しました。他の端末でも使えます",
+      "zh-TW": "已同步到本站帳號，換裝置也能用"
+    },
+    "已存在本机。登录本站账号后再保存一次，就能同步或共享": {
+      "en": "Saved on this device. Sign in to your NekoPlayer account and save again to sync or share",
+      "ja": "この端末に保存しました。NekoPlayer アカウントにログインしてもう一度保存すると、同期や共有ができます",
+      "zh-TW": "已存在本機。登入本站帳號後再儲存一次，就能同步或分享"
+    },
+    "已存在本机，没能同步：{reason}": {
+      "en": "Saved on this device, but not synced: {reason}",
+      "ja": "この端末に保存しましたが、同期できませんでした：{reason}",
+      "zh-TW": "已存在本機，沒能同步：{reason}"
+    },
+    "已存在本机，但没有同步成功：": {
+      "en": "Saved on this device, but syncing failed: ",
+      "ja": "この端末に保存しましたが、同期できませんでした：",
+      "zh-TW": "已存在本機，但沒有同步成功："
+    },
+    "你修正过的歌词，已同步到账号": {
+      "en": "Corrected by you, synced to your account",
+      "ja": "あなたが修正した歌詞（アカウントに同期済み）",
+      "zh-TW": "你修正過的歌詞，已同步到帳號"
+    },
+    "本站还没有开放歌词同步": {
+      "en": "Lyric sync is not available yet",
+      "ja": "歌詞の同期はまだ利用できません",
+      "zh-TW": "本站還沒有開放歌詞同步"
+    },
+    "账号里同步的歌词已经满了": {
+      "en": "Your account has reached its synced lyrics limit",
+      "ja": "アカウントに同期できる歌詞の上限に達しました",
+      "zh-TW": "帳號裡同步的歌詞已經滿了"
+    },
+    "保存…": {
+      "en": "Save…",
+      "ja": "保存…",
+      "zh-TW": "儲存…"
+    },
+    "听歌 {minutes} 分钟": {
+      "en": "Listen for {minutes} minutes",
+      "ja": "{minutes} 分間音楽を聴く",
+      "zh-TW": "聽歌 {minutes} 分鐘"
+    },
+    "今天已听 {minutes} 分钟": {
+      "en": "{minutes} minutes today",
+      "ja": "今日は {minutes} 分再生",
+      "zh-TW": "今天已聽 {minutes} 分鐘"
+    },
+    "今天的 1 点已经拿到了。": {
+      "en": "You have earned today's point.",
+      "ja": "今日の 1 ポイントは獲得済みです。",
+      "zh-TW": "今天的 1 點已經拿到了。"
+    },
+    "三项里完成两项，今天就得 1 点。": {
+      "en": "Finish any two of the three to earn today's point.",
+      "ja": "3 つのうち 2 つを達成すると、今日の 1 ポイントがもらえます。",
+      "zh-TW": "三項裡完成兩項，今天就得 1 點。"
+    },
+    "每周任务": {
+      "en": "Weekly tasks",
+      "ja": "週間タスク",
+      "zh-TW": "每週任務"
+    },
+    "下周 {points} / {need} 点": {
+      "en": "Next week: {points} / {need} points",
+      "ja": "来週 {points} / {need} ポイント",
+      "zh-TW": "下週 {points} / {need} 點"
+    },
+    "本周 {points} / {need} 点": {
+      "en": "This week: {points} / {need} points",
+      "ja": "今週 {points} / {need} ポイント",
+      "zh-TW": "本週 {points} / {need} 點"
+    },
+    "已完成，5 小时重置卡已送出": {
+      "en": "Done. You received a 5-hour reset card",
+      "ja": "達成済み。5 時間リセットカードを付与しました",
+      "zh-TW": "已完成，5 小時重置卡已送出"
+    },
+    "本周靠邀请完成了，现在的点数算在下周": {
+      "en": "An invite completed this week. New points count toward next week",
+      "ja": "招待で今週分を達成しました。今後のポイントは来週分になります",
+      "zh-TW": "本週靠邀請完成了，現在的點數算在下週"
+    },
+    "满 {need} 点送 1 张 5 小时重置卡，{time} 截止": {
+      "en": "Reach {need} points by {time} to get a 5-hour reset card",
+      "ja": "{time} までに {need} ポイントで 5 時間リセットカードを 1 枚獲得",
+      "zh-TW": "滿 {need} 點送 1 張 5 小時重置卡，{time} 截止"
+    },
+    "累计完成 {count} / {need} 周": {
+      "en": "{count} / {need} weeks completed",
+      "ja": "累計 {count} / {need} 週達成",
+      "zh-TW": "累計完成 {count} / {need} 週"
+    },
+    "每满 {need} 周送 1 张每周重置卡，中间断了也接着算": {
+      "en": "Every {need} completed weeks earn a weekly reset card. They don't need to be in a row",
+      "ja": "{need} 週達成するごとに週間リセットカードを 1 枚獲得。連続でなくてもかまいません",
+      "zh-TW": "每滿 {need} 週送 1 張每週重置卡，中間斷了也接著算"
+    },
+    "邀请新用户": {
+      "en": "Invite new users",
+      "ja": "新規ユーザーを招待",
+      "zh-TW": "邀請新使用者"
+    },
+    "已邀请 {count} 人，{waiting} 人排队等下一周生效": {
+      "en": "{count} invited, {waiting} waiting for a later week",
+      "ja": "{count} 人を招待済み、{waiting} 人は次の週以降に適用",
+      "zh-TW": "已邀請 {count} 人，{waiting} 人排隊等下一週生效"
+    },
+    "已邀请 {count} 人": {
+      "en": "{count} invited",
+      "ja": "{count} 人を招待済み",
+      "zh-TW": "已邀請 {count} 人"
+    },
+    "我的邀请码：{code}": {
+      "en": "My invite code: {code}",
+      "ja": "招待コード：{code}",
+      "zh-TW": "我的邀請碼：{code}"
+    },
+    "复制邀请码": {
+      "en": "Copy code",
+      "ja": "コードをコピー",
+      "zh-TW": "複製邀請碼"
+    },
+    "填写邀请码": {
+      "en": "Enter an invite code",
+      "ja": "招待コードを入力",
+      "zh-TW": "填寫邀請碼"
+    },
+    "注册 14 天内可以填一次，帮朋友完成任务": {
+      "en": "New accounts can enter one code within 14 days to help a friend",
+      "ja": "登録から 14 日以内に 1 回だけ入力でき、友だちのタスク達成を手伝えます",
+      "zh-TW": "註冊 14 天內可以填一次，幫朋友完成任務"
+    },
+    "填写": {
+      "en": "Enter",
+      "ja": "入力",
+      "zh-TW": "填寫"
+    },
+    "朋友给你的 8 位邀请码": {
+      "en": "The 8-character code from your friend",
+      "ja": "友だちからもらった 8 文字の招待コード",
+      "zh-TW": "朋友給你的 8 位邀請碼"
+    },
+    "新用户绑定森空岛并填了你的邀请码，你当天和当周的任务就直接完成，进入下一周。每周最多生效一次，多邀请的人会排队。": {
+      "en": "When a new user links Skland and enters your code, your tasks for that day and week are completed and you move on to the next week. This applies once a week; extra invites wait in line.",
+      "ja": "新規ユーザーが Skland を連携してあなたのコードを入力すると、その日と週のタスクが達成済みになり、次の週に進みます。適用は週 1 回までで、残りは順番待ちになります。",
+      "zh-TW": "新使用者綁定森空島並填了你的邀請碼，你當天和當週的任務就直接完成，進入下一週。每週最多生效一次，多邀請的人會排隊。"
+    },
+    "我在用 NekoPlayer 听歌。注册后在「云存储 → 额度」里填我的邀请码：{code}": {
+      "en": "I'm listening with NekoPlayer. After you sign up, enter my invite code under Cloud storage → Quota: {code}",
+      "ja": "NekoPlayer で音楽を聴いています。登録したら「クラウドストレージ → 容量」で招待コードを入力してね：{code}",
+      "zh-TW": "我在用 NekoPlayer 聽歌。註冊後在「雲端儲存 → 額度」裡填我的邀請碼：{code}"
+    },
+    "已复制，发给朋友吧": {
+      "en": "Copied. Send it to a friend",
+      "ja": "コピーしました。友だちに送りましょう",
+      "zh-TW": "已複製，傳給朋友吧"
+    },
+    "没有 5 小时重置卡，做完每周任务可以得到": {
+      "en": "No 5-hour reset cards. Complete the weekly tasks to get one",
+      "ja": "5 時間リセットカードがありません。週間タスクを達成すると獲得できます",
+      "zh-TW": "沒有 5 小時重置卡，做完每週任務可以得到"
+    },
+    "你找到了 ???，送你 1 张每周重置卡。手里已经有 1 张，用掉后自动补发。": {
+      "en": "You found ???. Here is a weekly reset card. You already hold one, so it will arrive after you use that one.",
+      "ja": "??? を見つけました。週間リセットカードを 1 枚プレゼントします。すでに 1 枚あるため、使った後に届きます。",
+      "zh-TW": "你找到了 ???，送你 1 張每週重置卡。手裡已經有 1 張，用掉後自動補發。"
+    },
+    "你找到了 ???，送你 1 张每周重置卡，在「额度」页可以使用。": {
+      "en": "You found ???. Here is a weekly reset card. Use it on the Quota tab.",
+      "ja": "??? を見つけました。週間リセットカードを 1 枚プレゼントします。「容量」ページで使えます。",
+      "zh-TW": "你找到了 ???，送你 1 張每週重置卡，在「額度」頁可以使用。"
+    },
+    "已经填过邀请码了": {
+      "en": "You have already entered an invite code",
+      "ja": "招待コードはすでに入力済みです",
+      "zh-TW": "已經填過邀請碼了"
+    },
+    "注册 14 天内的新账号才能填邀请码": {
+      "en": "Only accounts created within the last 14 days can enter an invite code",
+      "ja": "招待コードを入力できるのは登録から 14 日以内のアカウントだけです",
+      "zh-TW": "註冊 14 天內的新帳號才能填邀請碼"
+    },
+    "邀请码不对，请检查后再填": {
+      "en": "That invite code is not valid. Check it and try again",
+      "ja": "招待コードが正しくありません。確認してもう一度入力してください",
+      "zh-TW": "邀請碼不對，請檢查後再填"
+    },
+    "不能填自己的邀请码": {
+      "en": "You can't enter your own invite code",
+      "ja": "自分の招待コードは入力できません",
+      "zh-TW": "不能填自己的邀請碼"
+    },
+    "不能互相邀请": {
+      "en": "You can't invite each other",
+      "ja": "お互いに招待することはできません",
+      "zh-TW": "不能互相邀請"
     }
   },
   "sourceLocale": "zh-CN",

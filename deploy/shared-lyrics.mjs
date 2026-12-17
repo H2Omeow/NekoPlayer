@@ -1,6 +1,7 @@
 // B 站视频的歌词修正：谁修正过，别人播放同一个视频时就直接用。
 //
 // 一个视频（分 P 分开算）留最近 20 个版本，最新的生效；撤回自己的修正会退回上一个版本。
+// 只同步到自己账号的歌词另放一张表，走 /social/lyrics/mine，只有本人读得到。
 // 挂在 /social/ 下面，沿用 nginx 里「不缓存、转到本站服务」的那条规则。
 import { DatabaseSync } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
@@ -11,6 +12,7 @@ const MAX_BYTES = 80 * 1024;
 const MAX_LINES = 1000;
 const KEEP_VERSIONS = 20;
 const WRITES_PER_HOUR = 60;
+const MAX_MINE = 1000;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const TIMED = /^\[(?:\d{1,3}:\d{2}(?:[.:]\d{1,3})?|\d{1,9},\d{1,9})\]/;
 
@@ -56,6 +58,14 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
       created INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS lyric_video ON lyrics(video, version DESC);
+    CREATE TABLE IF NOT EXISTS my_lyrics (
+      user TEXT NOT NULL,
+      video TEXT NOT NULL,
+      lyric TEXT NOT NULL,
+      translation TEXT NOT NULL,
+      updated INTEGER NOT NULL,
+      PRIMARY KEY(user, video)
+    );
     CREATE TABLE IF NOT EXISTS lyric_writes (user TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS lyric_write_user ON lyric_writes(user, created);
   `);
@@ -64,6 +74,11 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
     video: row.video, version: row.version, lyric: row.lyric, translation: row.translation,
     userName: row.name, updatedAt: row.created, owned: !!uid && row.author === uid,
   } : null;
+  const mineOf = (key, uid) => {
+    const row = uid ? db.prepare('SELECT * FROM my_lyrics WHERE user=? AND video=?').get(uid, key) : null;
+    return row ? { video: row.video, lyric: row.lyric, translation: row.translation, updatedAt: row.updated } : null;
+  };
+  const dropMine = (key, uid) => db.prepare('DELETE FROM my_lyrics WHERE user=? AND video=?').run(uid, key);
   const transaction = (action) => {
     db.exec('BEGIN IMMEDIATE');
     try { const result = action(); db.exec('COMMIT'); return result; }
@@ -85,6 +100,8 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
       const extra = timedText(translation, true);
       return transaction(() => {
         throttle(auth.id);
+        // 改成共享以后，账号里那份旧的不能再挡在前面
+        dropMine(key, auth.id);
         const current = latest(key);
         // 内容一样就不占一个版本
         if (current && current.lyric === main && current.translation === extra) return dto(current, auth.id);
@@ -108,6 +125,28 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
         return dto(latest(key), auth.id);
       });
     },
+    /** 只给自己看的那份，没有就是 null。 */
+    mine(video, user) { return mineOf(videoKey(video), user?.id ? String(user.id) : ''); },
+    saveMine({ video, lyric, translation } = {}, user) {
+      const auth = identity(user);
+      const key = videoKey(video);
+      const main = timedText(lyric, false);
+      const extra = timedText(translation, true);
+      return transaction(() => {
+        throttle(auth.id);
+        const count = db.prepare('SELECT COUNT(*) AS n FROM my_lyrics WHERE user=? AND video<>?').get(auth.id, key).n;
+        if (count >= MAX_MINE) fail(409, '账号里同步的歌词已经满了');
+        db.prepare(`INSERT INTO my_lyrics(user,video,lyric,translation,updated) VALUES(?,?,?,?,?)
+          ON CONFLICT(user,video) DO UPDATE SET lyric=excluded.lyric, translation=excluded.translation, updated=excluded.updated`)
+          .run(auth.id, key, main, extra, now());
+        return mineOf(key, auth.id);
+      });
+    },
+    removeMine(video, user) {
+      const auth = identity(user);
+      const key = videoKey(video);
+      return transaction(() => { throttle(auth.id); dropMine(key, auth.id); return null; });
+    },
     close() { db.close(); },
   };
 }
@@ -122,7 +161,7 @@ export function installSharedLyrics(app, { dataRoot, resolveUser, jsonParser }) 
     res.set('Cache-Control', 'no-store');
     res.set('X-Accel-Expires', '0');
     try {
-      res.json({ code: 0, lyric: action(req) });
+      res.json({ code: 0, ...action(req) });
     } catch (error) {
       const status = error.status || 500;
       if (status >= 500) console.error('[歌词]', error);
@@ -130,8 +169,13 @@ export function installSharedLyrics(app, { dataRoot, resolveUser, jsonParser }) 
       res.status(status).json({ code: status, msg: translateMessage(resolveLocale(req), message) });
     }
   };
-  app.get('/social/lyrics', handle((req) => store.get(req.query.video, user(req))));
-  app.put('/social/lyrics', jsonParser, handle((req) => store.save(req.body || {}, user(req))));
-  app.delete('/social/lyrics', handle((req) => store.withdraw(req.query.video, user(req))));
+  app.get('/social/lyrics', handle((req) => {
+    const who = user(req);
+    return { lyric: store.get(req.query.video, who), mine: store.mine(req.query.video, who) };
+  }));
+  app.put('/social/lyrics', jsonParser, handle((req) => ({ lyric: store.save(req.body || {}, user(req)) })));
+  app.delete('/social/lyrics', handle((req) => ({ lyric: store.withdraw(req.query.video, user(req)) })));
+  app.put('/social/lyrics/mine', jsonParser, handle((req) => ({ mine: store.saveMine(req.body || {}, user(req)) })));
+  app.delete('/social/lyrics/mine', handle((req) => ({ mine: store.removeMine(req.query.video, user(req)) })));
   return store;
 }

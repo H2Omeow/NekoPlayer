@@ -26,7 +26,8 @@ class FakeVideoPlayer extends PlatformPlayer {
   final sources = <Media>[];
   bool isPlaying = false;
 
-  void emit({Duration? position, Duration? duration, Duration? buffer, bool? playing, bool? completed}) {
+  void emit({Duration? position, Duration? duration, Duration? buffer, bool? playing, bool? buffering, bool? completed}) {
+    if (buffering != null) bufferingController.add(buffering);
     if (duration != null) durationController.add(duration);
     if (position != null) positionController.add(position);
     if (buffer != null) bufferController.add(buffer);

@@ -132,10 +132,7 @@ class CloudState {
     required this.borrowDays,
     required this.fiveCards,
     required this.weekCards,
-    required this.checkedIn,
-    required this.transferred,
-    required this.taskDays,
-    required this.taskNeed,
+    required this.tasks,
   });
 
   final CloudTier tier;
@@ -153,17 +150,13 @@ class CloudState {
   final int borrowDays;
   final int fiveCards;
   final int weekCards;
-  final bool checkedIn;
-  final bool transferred;
-  final int taskDays;
-  final int taskNeed;
+  final CloudTasks tasks;
 
   factory CloudState.fromJson(Map<String, dynamic> json) {
     final tier = _map(json['tier']);
     final storage = _map(json['storage']);
     final borrow = _map(json['borrow']);
     final cards = _map(json['cards']);
-    final tasks = _map(json['tasks']);
     return CloudState(
       tier: CloudTier.fromJson('${tier['id'] ?? 'free'}', tier),
       storage: CloudMeter.fromJson(storage),
@@ -180,10 +173,80 @@ class CloudState {
       borrowDays: _int(borrow['days']),
       fiveCards: _int(cards['five']),
       weekCards: _int(cards['week']),
-      checkedIn: tasks['checkin'] == true,
-      transferred: tasks['transfer'] == true,
-      taskDays: _int(tasks['days']),
-      taskNeed: _int(tasks['need']),
+      tasks: CloudTasks.fromJson(_map(json['tasks'])),
+    );
+  }
+}
+
+/// 每日、每周任务的进度。[weekNeed] 是 0 说明服务器还没有每周任务。
+class CloudTasks {
+  const CloudTasks({
+    this.checkedIn = false,
+    this.transferred = false,
+    this.listenSeconds = 0,
+    this.listenNeed = 0,
+    this.todayDone = false,
+    this.points = 0,
+    this.weekNeed = 0,
+    this.weekDone = false,
+    this.ahead = false,
+    this.weekEndsAt = 0,
+    this.weeks = 0,
+    this.weeksNeed = 0,
+    this.hidden = false,
+    this.inviteCode = '',
+    this.invited = 0,
+    this.waiting = 0,
+    this.canEnterInvite = false,
+  });
+
+  final bool checkedIn;
+  final bool transferred;
+  final int listenSeconds;
+  final int listenNeed;
+  final bool todayDone;
+  final int points;
+  final int weekNeed;
+  final bool weekDone;
+
+  /// 靠邀请提前进了下一周。
+  final bool ahead;
+  final int weekEndsAt;
+  final int weeks;
+  final int weeksNeed;
+  final bool hidden;
+  final String inviteCode;
+  final int invited;
+
+  /// 邀请成功、还在排队生效的人数。
+  final int waiting;
+  final bool canEnterInvite;
+
+  bool get listened => listenNeed > 0 && listenSeconds >= listenNeed;
+
+  factory CloudTasks.fromJson(Map<String, dynamic> json) {
+    final listen = _map(json['listen']);
+    final week = _map(json['week']);
+    final weeks = _map(json['weeks']);
+    final invite = _map(json['invite']);
+    return CloudTasks(
+      checkedIn: json['checkin'] == true,
+      transferred: json['transfer'] == true,
+      listenSeconds: _int(listen['seconds']),
+      listenNeed: _int(listen['need']),
+      todayDone: _map(json['today'])['done'] == true,
+      points: _int(week['points']),
+      weekNeed: _int(week['need']),
+      weekDone: week['done'] == true,
+      ahead: week['ahead'] == true,
+      weekEndsAt: _int(week['endsAt']),
+      weeks: _int(weeks['count']),
+      weeksNeed: _int(weeks['need']),
+      hidden: json['hidden'] == true,
+      inviteCode: '${invite['code'] ?? ''}',
+      invited: _int(invite['count']),
+      waiting: _int(invite['waiting']),
+      canEnterInvite: invite['canEnter'] == true,
     );
   }
 }
@@ -364,6 +427,20 @@ class CloudFilesClient {
 
   Future<CloudState> checkIn() async =>
       CloudState.fromJson(await _json('POST', '/cloud/checkin'));
+
+  /// 上报又听了几秒歌；返回今天是不是已经听够。
+  Future<bool> listen(int seconds) async {
+    final data = await _json('POST', '/cloud/listen', body: {'seconds': seconds});
+    final need = _int(data['need']);
+    return need > 0 && _int(data['seconds']) >= need;
+  }
+
+  /// 返回 card、later 或空。
+  Future<String> mark(String kind) async =>
+      '${(await _json('POST', '/cloud/mark', body: {'kind': kind}))['gift'] ?? ''}';
+
+  Future<CloudState> enterInvite(String code) async =>
+      CloudState.fromJson(await _json('POST', '/cloud/invite', body: {'code': code}));
 
   Future<void> rename(String id, String name) async {
     await _json('PATCH', '/files/$id', body: {'name': name});

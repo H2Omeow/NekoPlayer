@@ -1,3 +1,5 @@
+import '../cloud/cloud_files_client.dart';
+import '../cloud/listen_reporter.dart';
 import '../i18n/tr.dart';
 import 'dart:async';
 import 'dart:io';
@@ -222,6 +224,7 @@ class _PlayerShellState extends State<PlayerShell> {
   late final NativeMusicCatalog catalog;
   late final online.SearchController onlineSearch;
   late final SiteController site;
+  late final ListenReporter listening;
   late final SocialController social;
   late final CloudSyncController cloudSync;
   late final DesktopIntegration integration;
@@ -230,7 +233,8 @@ class _PlayerShellState extends State<PlayerShell> {
 
   /// 正在放的 B 站视频；离开视频页也接着放，由底部播放条接管。
   late final videoHub =
-      widget.createVideoHub?.call(controller) ?? VideoHub(music: controller);
+      (widget.createVideoHub?.call(controller) ?? VideoHub(music: controller))..openPlayer = openPlayer;
+
   /// 自动检查发现新版本时视频正处于全屏，等退出全屏再弹窗。
   ReleaseInfo? pendingUpdate;
   final contentNavigator = GlobalKey<NavigatorState>();
@@ -253,6 +257,11 @@ class _PlayerShellState extends State<PlayerShell> {
     onlineSearch = online.SearchController(catalog);
     catalog.subscriptions?.addListener(subscriptionChanged);
     site = SiteController(accounts: catalog.accounts, player: controller);
+    listening = ListenReporter(
+      engine: controller.engine,
+      signedIn: () => catalog.accounts.siteToken.isNotEmpty,
+      send: CloudFilesClient(token: () => catalog.accounts.siteToken).listen,
+    );
     social = SocialController(
       accounts: catalog.accounts,
       client: site.client,
@@ -413,6 +422,7 @@ class _PlayerShellState extends State<PlayerShell> {
     videoFullscreen.removeListener(videoFullscreenChanged);
     widget.language.removeListener(languageChanged);
     widget.deepLinks?.removeListener(deepLinkChanged);
+    listening.dispose();
     site.removeListener(siteChanged);
     social.removeListener(socialChanged);
     social.dispose();

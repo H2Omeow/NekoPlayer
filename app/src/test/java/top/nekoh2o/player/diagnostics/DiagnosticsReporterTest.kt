@@ -28,6 +28,12 @@ class DiagnosticsReporterTest {
         assertTrue(report.contains("<redacted>"))
     }
 
+    @Test(timeout = 20_000)
+    fun redactingAVeryLongRunOfTextIsQuick() {
+        AppLog.redact("y".repeat(200_000))
+        AppLog.redact("a.".repeat(100_000))
+    }
+
     @Test
     fun redactionCoversHeadersBearersAndSecretFields() {
         val text = AppLog.redact(

@@ -123,7 +123,10 @@ void main() {
     await open(tester);
     await tester.runAsync(() async {
       transfers.download(name: 'a.flac', size: 10, directory: dir.path, fileId: 'f0');
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // 等它真的停下来；机器忙的时候固定等一小会儿不够
+      for (var i = 0; i < 100 && (client.calls.isEmpty || transfers.tasks.any((task) => task.active)); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
     });
     await tester.pumpAndSettle();
     await tester.tap(find.text('传输 (1)'));
@@ -181,6 +184,29 @@ void main() {
     await tester.tap(find.text('3.25').first);
     await tester.pumpAndSettle();
     expect(find.text('已完成今日325大学习'), findsOneWidget);
+    expect(find.textContaining('送你 1 张每周重置卡'), findsOneWidget);
+    expect(client.found, isTrue);
+  });
+
+  testWidgets('每日和每周任务：签到得点、复制和填写邀请码、隐藏任务不说是什么', (tester) async {
+    await open(tester, size: const Size(1000, 2400));
+    await tester.tap(find.text('额度'));
+    await tester.pumpAndSettle();
+    expect(find.text('本周 3 / 5 点'), findsOneWidget);
+    expect(find.text('今天已听 13 分钟'), findsOneWidget);
+    expect(find.text('???'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(FilledButton, '签到'));
+    await tester.pumpAndSettle();
+    expect(find.text('本周 4 / 5 点'), findsOneWidget);
+    await tester.tap(find.text('复制邀请码'));
+    expect(copied, contains('7KQ2MXRA'));
+    await tester.tap(find.widgetWithText(FilledButton, '填写'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'ABCD2345 ');
+    await tester.tap(find.widgetWithText(FilledButton, '填写').last);
+    await tester.pumpAndSettle();
+    expect(client.calls, ['invite ABCD2345']);
+    expect(find.text('填写邀请码'), findsNothing);
   });
 
   testWidgets('窄窗口五个页都不溢出', (tester) async {

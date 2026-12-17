@@ -52,6 +52,26 @@ test('keeps a bounded history and limits writes', () => {
   store.close();
 });
 
+test('lyrics synced to an account are only visible to that account', () => {
+  const store = createLyricStore(':memory:');
+  const lyric = '[00:01.00]mine';
+  assert.throws(() => store.saveMine({ video, lyric }, null), status(401));
+  store.saveMine({ video, lyric: '[00:01.00]old' }, alice);
+  assert.equal(store.saveMine({ video: `${video}_p1`, lyric }, alice).lyric, lyric);
+  assert.equal(store.mine(video, bob), null);
+  assert.equal(store.mine(video, null), null);
+  assert.equal(store.get(video, bob), null);
+  store.save({ video, lyric: '[00:01.00]shared' }, bob);
+  assert.equal(store.mine(video, alice).lyric, lyric);
+  store.save({ video, lyric: '[00:01.00]shared' }, alice);
+  assert.equal(store.mine(video, alice), null);
+  store.saveMine({ video, lyric }, alice);
+  assert.equal(store.removeMine(video, alice), null);
+  assert.equal(store.mine(video, alice), null);
+  assert.equal(store.get(video, null).lyric, '[00:01.00]shared');
+  store.close();
+});
+
 test('routes only accept bearer tokens for writes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lyrics-')); const routes = new Map();
   const add = (method) => (path, ...h) => routes.set(`${method} ${path}`, h.at(-1));
@@ -69,6 +89,11 @@ test('routes only accept bearer tokens for writes', () => {
     assert.equal(call('PUT /social/lyrics', '').code, 401);
     assert.equal(call('PUT /social/lyrics', 'Bearer ok').body.lyric.owned, true);
     assert.equal(call('GET /social/lyrics', '').body.lyric.lyric, '[00:01.00]a');
+    assert.equal(call('PUT /social/lyrics/mine', '').code, 401);
+    assert.equal(call('PUT /social/lyrics/mine', 'Bearer ok').body.mine.lyric, '[00:01.00]a');
+    assert.equal(call('GET /social/lyrics', '').body.mine, null);
+    assert.equal(call('GET /social/lyrics', 'Bearer ok').body.mine.lyric, '[00:01.00]a');
+    assert.equal(call('DELETE /social/lyrics/mine', 'Bearer ok').body.mine, null);
     assert.equal(call('DELETE /social/lyrics', 'Bearer ok').body.lyric, null);
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });

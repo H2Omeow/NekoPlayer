@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.nekoh2o.player.data.model.LyricLine
+import top.nekoh2o.player.data.repo.LyricSaveTo
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.lyric.DraftLine
 import top.nekoh2o.player.lyric.LyricDraft
@@ -49,16 +50,18 @@ fun LyricEditorDialog(
     saving: Boolean,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
-    onSave: (List<LyricLine>) -> Unit,
+    onSave: (lines: List<LyricLine>, to: LyricSaveTo) -> Unit,
     onClose: () -> Unit
 ) {
     val initial = remember { LyricDraft.of(lines) }
     var draft by remember { mutableStateOf(initial) }
     var leaving by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     fun close() { if (draft.toLines() == initial.toLines()) onClose() else leaving = true }
     Dialog(::close, DialogProperties(usePlatformDefaultWidth = false)) {
-        LyricEditorContent(title, draft, { draft = it }, positionMs, isPlaying, saving, onToggle, onSeek, { onSave(draft.toLines()) }, ::close)
+        LyricEditorContent(title, draft, { draft = it }, positionMs, isPlaying, saving, onToggle, onSeek, { choosing = true }, ::close)
     }
+    if (choosing) LyricSaveDialog({ choosing = false }) { onSave(draft.toLines(), it) }
     if (leaving) NekoAlertDialog(
         onDismissRequest = { leaving = false },
         title = { Text(tr("不保存就离开？")) },
@@ -99,7 +102,7 @@ fun LyricEditorContent(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 Button(onSave, enabled = !saving && draft.lines.any { it.text.isNotBlank() }) {
-                    Text(if (saving) tr("正在保存…") else tr("保存并共享"))
+                    Text(if (saving) tr("正在保存…") else tr("保存"))
                 }
             }
             Column(Modifier.widthIn(max = 720.dp).weight(1f).fillMaxWidth()) {

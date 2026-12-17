@@ -55,7 +55,52 @@ data class CloudMeter(val used: Long, val limit: Long, val resetAt: Long = 0) {
     val full: Boolean get() = limit in 1..used
 }
 
-/** 账号当前的额度、重置卡和每日任务。 */
+/** 每日、每周任务的进度。[weekNeed] 是 0 说明服务器还没有每周任务。 */
+data class CloudTasks(
+    val checkedIn: Boolean = false,
+    val transferred: Boolean = false,
+    val listenSeconds: Int = 0,
+    val listenNeed: Int = 0,
+    val todayDone: Boolean = false,
+    val points: Int = 0,
+    val weekNeed: Int = 0,
+    val weekDone: Boolean = false,
+    /** 靠邀请提前进了下一周。 */
+    val ahead: Boolean = false,
+    val weekEndsAt: Long = 0,
+    val weeks: Int = 0,
+    val weeksNeed: Int = 0,
+    val hidden: Boolean = false,
+    val inviteCode: String = "",
+    val invited: Int = 0,
+    /** 邀请成功、还在排队生效的人数。 */
+    val waiting: Int = 0,
+    val canEnterInvite: Boolean = false
+) {
+    constructor(json: JsonObject) : this(
+        checkedIn = json.flag("checkin"),
+        transferred = json.flag("transfer"),
+        listenSeconds = json.child("listen").int("seconds"),
+        listenNeed = json.child("listen").int("need"),
+        todayDone = json.child("today").flag("done"),
+        points = json.child("week").int("points"),
+        weekNeed = json.child("week").int("need"),
+        weekDone = json.child("week").flag("done"),
+        ahead = json.child("week").flag("ahead"),
+        weekEndsAt = json.child("week").long("endsAt"),
+        weeks = json.child("weeks").int("count"),
+        weeksNeed = json.child("weeks").int("need"),
+        hidden = json.flag("hidden"),
+        inviteCode = json.child("invite").text("code"),
+        invited = json.child("invite").int("count"),
+        waiting = json.child("invite").int("waiting"),
+        canEnterInvite = json.child("invite").flag("canEnter")
+    )
+
+    val listened: Boolean get() = listenNeed in 1..listenSeconds
+}
+
+/** 账号当前的额度、重置卡和任务。 */
 data class CloudState(
     val tier: CloudTier,
     val storage: CloudMeter,
@@ -72,10 +117,7 @@ data class CloudState(
     val borrowDays: Int,
     val fiveCards: Int,
     val weekCards: Int,
-    val checkedIn: Boolean,
-    val transferred: Boolean,
-    val taskDays: Int,
-    val taskNeed: Int
+    val tasks: CloudTasks
 ) {
     constructor(json: JsonObject) : this(
         tier = json.child("tier").let { CloudTier(it.text("id").ifEmpty { "free" }, it) },
@@ -93,10 +135,7 @@ data class CloudState(
         borrowDays = json.child("borrow").int("days"),
         fiveCards = json.child("cards").int("five"),
         weekCards = json.child("cards").int("week"),
-        checkedIn = json.child("tasks").flag("checkin"),
-        transferred = json.child("tasks").flag("transfer"),
-        taskDays = json.child("tasks").int("days"),
-        taskNeed = json.child("tasks").int("need")
+        tasks = CloudTasks(json.child("tasks"))
     )
 }
 

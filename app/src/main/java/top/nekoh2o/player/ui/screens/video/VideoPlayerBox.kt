@@ -1,5 +1,7 @@
 package top.nekoh2o.player.ui.screens.video
 
+import top.nekoh2o.player.ui.components.bufferingText
+import top.nekoh2o.player.ui.components.rememberStalledLong
 import top.nekoh2o.player.ui.components.NekoDropdownMenu
 
 import android.content.Context
@@ -269,11 +271,16 @@ fun VideoPlayerBox(
         }
 
         val problem = core.errorText ?: loadError
-        if (core.buffering && problem == null) {
-            CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(36.dp)
+        // 正在挑清晰度时缓冲好了，也等挑完再收起
+        var choosingQuality by remember { mutableStateOf(false) }
+        if ((core.buffering || choosingQuality) && problem == null) {
+            BufferingHint(
+                bytesPerSecond = core.bytesPerSecond,
+                source = source,
+                stalledLong = rememberStalledLong(core.buffering && !core.paused) || choosingQuality,
+                onSelectQuality = onSelectQuality,
+                onMenuOpen = { choosingQuality = it; menuOpen = it },
+                modifier = Modifier.align(Alignment.Center)
             )
         }
 
@@ -381,11 +388,7 @@ internal fun PlayerChrome(
     onToggleFullscreen: () -> Unit,
     onOpenPlayerSettings: () -> Unit
 ) {
-    val qualities = remember(acceptQuality, acceptLabels) {
-        acceptQuality.mapIndexed { i, qn ->
-            qn to (acceptLabels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "${qn}P")
-        }
-    }
+    val qualities = remember(acceptQuality, acceptLabels) { qualityOptions(acceptQuality, acceptLabels) }
     val speeds = SpeedSteps.map { it to speedText(it) }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -466,6 +469,41 @@ internal fun PlayerChrome(
     }
 }
 
+private fun qualityOptions(accept: List<Int>, labels: List<String>): List<Pair<Int, String>> =
+    accept.mapIndexed { i, qn -> qn to (labels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "${qn}P") }
+
+/** 等数据时画面中间的提示：转圈和下载速度；卡久了、又有更低的清晰度时，给一个直接打开清晰度菜单的按钮。 */
+@Composable
+internal fun BufferingHint(
+    bytesPerSecond: Long,
+    source: PlaySource?,
+    stalledLong: Boolean,
+    onSelectQuality: (Int) -> Unit,
+    onMenuOpen: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
+        // 播放地址还没取到时谈不上速度
+        if (source == null) return@Column
+        Spacer(Modifier.height(8.dp))
+        Text(
+            bufferingText(bytesPerSecond), color = Color.White, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))
+                .padding(horizontal = 10.dp, vertical = 3.dp)
+        )
+        if (stalledLong && source.acceptQuality.any { it < source.quality }) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
+                ChromeMenu(
+                    tr("网速较慢，降低画质"), tr("选择清晰度"), qualityOptions(source.acceptQuality, source.acceptLabels),
+                    onSelectQuality, onMenuOpen, selected = source.quality
+                )
+            }
+        }
+    }
+}
+
 /** 控制条上的文字按钮，点开是一个单选菜单（清晰度、倍速）。 */
 @Composable
 private fun <T> ChromeMenu(
@@ -473,7 +511,9 @@ private fun <T> ChromeMenu(
     description: String,
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
-    onOpen: (Boolean) -> Unit
+    onOpen: (Boolean) -> Unit,
+    /** 正在用的选项；不给就按文字和 [label] 一样来认。 */
+    selected: T? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     fun show(open: Boolean) {
@@ -495,7 +535,7 @@ private fun <T> ChromeMenu(
             options.forEach { (value, text) ->
                 DropdownMenuItem(
                     text = {
-                        Text(text, color = if (text == label) MaterialTheme.colorScheme.primary else Color.Unspecified)
+                        Text(text, color = if (if (selected != null) value == selected else text == label) MaterialTheme.colorScheme.primary else Color.Unspecified)
                     },
                     onClick = { show(false); onSelect(value) }
                 )

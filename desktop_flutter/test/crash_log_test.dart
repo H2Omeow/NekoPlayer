@@ -83,6 +83,15 @@ void main() {
       expect(names, contains('app-20260101.log'));
     });
 
+    test('a very long run of text does not freeze the app', () {
+      final watch = Stopwatch()..start();
+      for (final text in ['y' * 200000, 'a.' * 100000]) {
+        redactSecrets(text);
+      }
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(redactSecrets('${'y' * 50} my_token=abc,"x-api-key": "k"'), isNot(anyOf(contains('abc'), contains('"k"'))));
+    });
+
     test('collapses consecutive duplicates and caps entry size', () {
       final log = CrashLog(root: root);
       for (var index = 0; index < 5; index++) {

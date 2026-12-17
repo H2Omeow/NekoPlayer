@@ -1,5 +1,20 @@
 package top.nekoh2o.player.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import top.nekoh2o.player.data.repo.LyricSaveTo
+import top.nekoh2o.player.ui.components.NekoAlertDialog
+import top.nekoh2o.player.ui.theme.NekoDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,10 +28,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.abs
 import top.nekoh2o.player.data.repo.LyricOrigin
+import top.nekoh2o.player.data.repo.LyricSource
+import top.nekoh2o.player.data.repo.source
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.LyricInfo
 import top.nekoh2o.player.ui.theme.NekoRadius
@@ -48,8 +68,9 @@ class LyricControls(
     /** 这一句正在唱，对到现在。 */
     val onAlign: (Int) -> Unit = {},
     val onEdit: () -> Unit = {},
-    val onShare: () -> Unit = {},
-    val onWithdraw: () -> Unit = {}
+    val onSave: (LyricSaveTo) -> Unit = {},
+    val onWithdraw: () -> Unit = {},
+    val onSource: (LyricSource) -> Unit = {}
 )
 
 private val Soft = Color.White.copy(alpha = 0.7f)
@@ -57,9 +78,11 @@ private val Soft = Color.White.copy(alpha = 0.7f)
 /** 歌词从哪来的一句说明；普通歌曲没什么可说的。 */
 internal fun lyricOriginLabel(info: LyricInfo): String = when (info.origin) {
     LyricOrigin.NORMAL -> ""
+    LyricOrigin.SUBTITLE -> tr("来自 B 站字幕")
     LyricOrigin.ALIGNED -> tr("已按视频自动对齐")
     LyricOrigin.UNALIGNED -> tr("没能自动对齐，可以手动调")
     LyricOrigin.SHARED -> if (info.owned) tr("你修正过的歌词，已共享") else tr("{name} 修正过的歌词", "name" to info.author)
+    LyricOrigin.SYNCED -> tr("你修正过的歌词，已同步到账号")
     LyricOrigin.MINE -> tr("你修正过的歌词，只在本机")
 }
 
@@ -91,12 +114,14 @@ internal fun LyricFooter(info: LyricInfo, onTune: () -> Unit, modifier: Modifier
 @Composable
 internal fun LyricTuningPanel(
     info: LyricInfo,
-    /** B 站视频才能改字和共享。 */
+    /** B 站视频才能选来源、改字和共享。 */
     canEdit: Boolean,
     controls: LyricControls,
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) LyricSaveDialog({ choosing = false }, controls.onSave)
     Column(
         modifier
             .fillMaxWidth()
@@ -121,14 +146,83 @@ internal fun LyricTuningPanel(
             Step("+0.1", tr("延后 {seconds} 秒", "seconds" to "0.1")) { controls.onNudge(100) }
             Step("+0.5", tr("延后 {seconds} 秒", "seconds" to "0.5")) { controls.onNudge(500) }
         }
+        if (canEdit) SourcePicker(info, controls.onSource)
         if (canEdit || info.offsetMs != 0L) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             if (info.offsetMs != 0L) PanelButton(tr("恢复"), !info.saving, onClick = controls.onReset)
             if (canEdit) {
                 PanelButton(tr("修改歌词"), !info.saving, onClick = controls.onEdit)
                 if (info.owned) PanelButton(tr("撤回我的修正"), !info.saving, onClick = controls.onWithdraw)
-                if (info.offsetMs != 0L || info.origin == LyricOrigin.MINE) {
-                    PanelButton(if (info.saving) tr("正在保存…") else tr("保存并共享"), !info.saving, onClick = controls.onShare)
+                if (info.offsetMs != 0L || info.origin == LyricOrigin.MINE || info.origin == LyricOrigin.SYNCED) {
+                    PanelButton(if (info.saving) tr("正在保存…") else tr("保存…"), !info.saving) { choosing = true }
                 }
+            }
+        }
+    }
+}
+
+/** 修正过的歌词存到哪，每次保存都由用户选。 */
+@Composable
+internal fun LyricSaveDialog(onDismiss: () -> Unit, onPick: (LyricSaveTo) -> Unit) {
+    NekoAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("这份歌词存到哪？")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+                SaveChoice(Icons.Filled.PhoneAndroid, tr("只存本机"), tr("只在这台设备上用")) { onDismiss(); onPick(LyricSaveTo.DEVICE) }
+                SaveChoice(Icons.Filled.CloudUpload, tr("同步到本站账号"), tr("登录同一账号的设备都能用，别人看不到")) { onDismiss(); onPick(LyricSaveTo.ACCOUNT) }
+                SaveChoice(Icons.Filled.Public, tr("共享给所有人"), tr("播放同一个视频的人都能用，会显示你的名字")) { onDismiss(); onPick(LyricSaveTo.EVERYONE) }
+            }
+        },
+        confirmButton = { TextButton(onDismiss, colors = NekoDefaults.textButtonColors()) { Text(tr("取消")) } }
+    )
+}
+
+@Composable
+private fun SaveChoice(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(NekoRadius.control)).clickable(role = Role.Button, onClick = onClick)
+            .padding(NekoSpace.sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NekoSpace.md)
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+internal fun lyricSourceLabel(source: LyricSource): String = when (source) {
+    LyricSource.SUBTITLE -> tr("B 站字幕")
+    LyricSource.MATCHED -> tr("网易云歌词")
+    LyricSource.CORRECTED -> tr("修正过的歌词")
+}
+
+/** 选歌词来源，只影响正在放的这首。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SourcePicker(info: LyricInfo, onSource: (LyricSource) -> Unit) {
+    val current = info.origin.source
+    val enabled = !info.loading && !info.saving
+    Column(Modifier.fillMaxWidth().padding(top = NekoSpace.sm)) {
+        Text(
+            if (info.loading) tr("正在找歌词…") else tr("歌词来源"), color = Soft,
+            style = MaterialTheme.typography.labelMedium
+        )
+        FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+            LyricSource.entries.forEach { source ->
+                val selected = source == current
+                FilterChip(
+                    selected = selected, onClick = { if (!selected) onSource(source) }, enabled = enabled,
+                    label = { Text(lyricSourceLabel(source), maxLines = 1) },
+                    border = null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.White.copy(alpha = 0.14f), labelColor = Color.White,
+                        disabledContainerColor = Color.White.copy(alpha = 0.08f), disabledLabelColor = Soft,
+                        selectedContainerColor = Color.White, selectedLabelColor = Color.Black,
+                        disabledSelectedContainerColor = Soft
+                    )
+                )
             }
         }
     }

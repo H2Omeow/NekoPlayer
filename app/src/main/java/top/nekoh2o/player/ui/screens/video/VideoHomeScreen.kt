@@ -95,6 +95,8 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
         if (routeStack.size > 1) {
             val left = routeStack.removeAt(routeStack.lastIndex)
             if (left !in routeStack) pageStates.remove(left)
+            // 返回就是不看了：停掉并记住进度，不留在底部小播放器里接着放
+            if (left is VideoRoute.Detail && !settings.player.keepPlaying) VideoNow.close()
         }
         syncStack()
     }
@@ -106,7 +108,7 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
     var showPlayerSheet by remember { mutableStateOf(false) }
     var historyVersion by remember { mutableIntStateOf(0) }
 
-    BackHandler(enabled = routeStack.size > 1) { pop() }
+    BackHandler(enabled = routeStack.size > 1) { pop(); historyVersion++ }
 
     // 本机保存的登录态可能早已过期，进视频页时向服务端确认一次
     LaunchedEffect(Unit) { repo.refreshAccount() }

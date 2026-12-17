@@ -107,10 +107,21 @@ class FakeCloudClient extends CloudFilesClient {
     borrowDays: 1,
     fiveCards: cards,
     weekCards: 0,
-    checkedIn: checkedIn,
-    transferred: true,
-    taskDays: 12,
-    taskNeed: 30,
+    tasks: CloudTasks(
+      checkedIn: checkedIn,
+      transferred: true,
+      listenSeconds: 780,
+      listenNeed: 1200,
+      todayDone: checkedIn,
+      points: checkedIn ? 4 : 3,
+      weekNeed: 5,
+      weekEndsAt: _in(const Duration(days: 3)),
+      weeks: 2,
+      weeksNeed: 4,
+      hidden: found,
+      inviteCode: '7KQ2MXRA',
+      canEnterInvite: !calls.any((call) => call.startsWith('invite')),
+    ),
   );
 
   @override
@@ -135,6 +146,20 @@ class FakeCloudClient extends CloudFilesClient {
   @override
   Future<CloudState> checkIn() async {
     checkedIn = true;
+    return current;
+  }
+
+  bool found = false;
+  @override
+  Future<String> mark(String kind) async {
+    if (found) return '';
+    found = true;
+    return 'card';
+  }
+
+  @override
+  Future<CloudState> enterInvite(String code) async {
+    calls.add('invite $code');
     return current;
   }
 

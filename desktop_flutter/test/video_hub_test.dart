@@ -35,7 +35,11 @@ Track song(String id) =>
     Track.fromOnline(OnlineSong(provider: MusicProvider.netease, id: id, title: '歌 $id', artist: '歌手'));
 
 /// 和外壳一样的骨架：内容区有自己的导航栈，底部是播放条。
-Future<void> openShell(WidgetTester tester, {Size size = const Size(1280, 800), BiliDetail? detail}) async {
+Future<void> openShell(WidgetTester tester, {
+  Size size = const Size(1280, 800),
+  BiliDetail? detail,
+  bool keepPlaying = true,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -47,6 +51,8 @@ Future<void> openShell(WidgetTester tester, {Size size = const Size(1280, 800), 
   music = PlayerController(engine: engine, store: MemoryStore());
   await music.initialize();
   hub = await fakeHub(player: player, client: client, music: music, nextPlayer: () => player);
+  hub.openPlayer = () => playerOpened++;
+  hub.store!.updateSettings(hub.store!.settings.copyWith(keepPlaying: keepPlaying));
   await tester.pumpWidget(
     MaterialApp(
       theme: nekoTheme(),
@@ -130,7 +136,16 @@ void main() {
   });
 
   group('底部播放条', () {
-    testWidgets('离开播放页继续播，点「回到视频」回来不重新加载', (tester) async {
+    testWidgets('默认返回就停掉视频，进度记着', (tester) async {
+      await openShell(tester, keepPlaying: false);
+      await play(tester);
+      await leave(tester);
+      expect((player.disposed, hub.session!.active), (true, false));
+      expect(find.byType(PlayerBar), findsOneWidget);
+      expect(hub.store!.positionOf(sampleVideo.bvid), isNotNull);
+    });
+
+    testWidgets('开了「返回后接着放」时离开播放页继续播，点「回到视频」回来不重新加载', (tester) async {
       await openShell(tester);
       expect(find.byType(PlayerBar), findsOneWidget);
       await play(tester);
@@ -244,7 +259,7 @@ void main() {
   });
 
   testWidgets('从 UP 主主页又点开视频时，播放页只有一个', (tester) async {
-    await openShell(tester);
+    await openShell(tester, keepPlaying: false);
     await play(tester);
     hub.openSpace(tester.element(find.byType(VideoPlayerPage)), 42, name: '猫耳机研究所');
     await settle(tester);
@@ -275,6 +290,7 @@ void main() {
       await tester.tap(find.byTooltip('转成音乐接着放，视频停掉'));
       await settle(tester);
       expect((player.disposed, find.byType(VideoPlayerPage).evaluate().length), (true, 0));
+      expect(playerOpened, 1);
       expect(music.current!.online!.id, 'BV1sample0001_p2');
       expect(music.current!.title, startsWith('正片 - '));
       expect(engine.position, const Duration(seconds: 66));

@@ -28,6 +28,10 @@ class FakeEngine extends PlaybackEngine {
   @override
   Duration duration = const Duration(minutes: 3);
   @override
+  Duration buffered = Duration.zero;
+  @override
+  int? bufferSpeed;
+  @override
   int index = 0;
   @override
   String? currentPath;
@@ -37,6 +41,8 @@ class FakeEngine extends PlaybackEngine {
   double rate = 1;
   RepeatMode repeat = RepeatMode.sequential;
   bool failOpen = false;
+
+  void emit() => notifyListeners();
 
   @override
   Future<void> open(List<Track> tracks, int index, {bool play = true}) async {

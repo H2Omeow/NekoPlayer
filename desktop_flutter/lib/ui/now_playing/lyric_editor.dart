@@ -7,7 +7,7 @@ import '../../domain/lyric_draft.dart';
 import '../../i18n/tr.dart';
 import '../../player_controller.dart';
 import '../neko_theme.dart';
-import 'lyric_tuning.dart' show runLyricChange;
+import 'lyric_tuning.dart';
 
 /// 「01:23.4」，编辑时显示用。
 String lyricClock(Duration value) {
@@ -71,14 +71,11 @@ class _LyricEditorDialogState extends State<LyricEditorDialog> {
   }
 
   Future<void> save() async {
+    final to = await pickLyricSaveTo(context);
+    if (to == null || !mounted) return;
     final navigator = Navigator.of(context);
     // 没共享成功时修正也已经存在本机，窗口可以关
-    await runLyricChange(
-      context,
-      () => controller.saveLyrics(widget.track, draft.toLines()),
-      done: tr('已保存并共享'),
-      failed: tr('已存在本机，但没有共享成功：'),
-    );
+    await saveLyricsTo(context, controller, widget.track, draft.toLines(), to);
     if (mounted) navigator.pop();
   }
 
@@ -160,7 +157,7 @@ class _LyricEditorDialogState extends State<LyricEditorDialog> {
                       const SizedBox(width: NekoSpace.sm),
                       FilledButton(
                         onPressed: saving || draft.toLines().isEmpty ? null : () => unawaited(save()),
-                        child: Text(saving ? tr('正在保存…') : tr('保存并共享')),
+                        child: Text(saving ? tr('正在保存…') : tr('保存')),
                       ),
                     ],
                   ),

@@ -120,7 +120,12 @@ class CloudTransfers(
 
     @Synchronized
     private fun persist() {
-        runCatching { records.writeText(json.encodeToString(_tasks.value.filter { !it.upload })) }
+        // 先写到旁边再换过去：写到一半被杀掉时，原来的记录还在
+        runCatching {
+            val next = File(folder, "tasks.json.tmp")
+            next.writeText(json.encodeToString(_tasks.value.filter { !it.upload }))
+            next.renameTo(records)
+        }
     }
 
     private fun change(id: Long, block: (CloudTransfer) -> CloudTransfer) =

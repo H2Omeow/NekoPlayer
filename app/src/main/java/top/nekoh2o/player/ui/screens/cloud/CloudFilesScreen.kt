@@ -159,6 +159,7 @@ private sealed class Ask {
     data class Notices(val items: List<CloudNotice>) : Ask()
     data class Pay(val orderId: String, val amount: String) : Ask()
     data object OpenLink : Ask()
+    data object Invite : Ask()
     data object Skland : Ask()
 }
 
@@ -254,7 +255,7 @@ fun CloudFilesScreen(
             state = fresh
             val week = fresh.week.full
             if ((if (week) fresh.weekCards else fresh.fiveCards) < 1) {
-                toast(if (week) tr("没有每周重置卡") else tr("没有 5 小时重置卡，做完每日任务可以得到"))
+                toast(if (week) tr("没有每周重置卡") else tr("没有 5 小时重置卡，做完每周任务可以得到"))
                 tab = CloudTab.QUOTA
             } else ask = Ask.UseCard(if (week) "week" else "five")
         }
@@ -384,6 +385,11 @@ fun CloudFilesScreen(
                 ScrollingTab {
                     CloudQuotaContent(
                         it, busy, ::borrow, { kind -> ask = Ask.UseCard(kind) }, { changeQuota(resume = false) { CloudApi.checkIn() } },
+                        onCopyInvite = {
+                            copy(context, tr("我在用 NekoPlayer 听歌。注册后在「云存储 → 额度」里填我的邀请码：{code}", "code" to it.tasks.inviteCode))
+                            toast(tr("已复制，发给朋友吧"))
+                        },
+                        onEnterInvite = { ask = Ask.Invite },
                         onSponsor = { tab = CloudTab.SPONSOR }, onMeme = { kind -> meme = kind }
                     )
                 }
@@ -476,6 +482,12 @@ fun CloudFilesScreen(
                 null
             }
         }
+        Ask.Invite -> TextDialog(tr("填写邀请码"), "", confirm = tr("填写"), hint = tr("朋友给你的 8 位邀请码"), onDismiss = dismiss) { text ->
+            if (text.isBlank()) return@TextDialog tr("朋友给你的 8 位邀请码")
+            ask = null
+            changeQuota(resume = false) { CloudApi.enterInvite(text.trim()) }
+            null
+        }
         Ask.Skland -> SklandBindDialog(onDismiss = dismiss, onBound = { ask = null; scope.launch { reload() } })
     }
 
@@ -496,7 +508,21 @@ fun CloudFilesScreen(
             }
         }
     }
-    meme?.let { kind -> MemeSheet(kind) { meme = null } }
+    var gift by remember { mutableStateOf("") }
+    LaunchedEffect(meme) {
+        gift = ""
+        val kind = meme ?: return@LaunchedEffect
+        if (!signedIn) return@LaunchedEffect
+        gift = try {
+            CloudApi.mark(kind)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ""
+        }
+        if (gift.isNotEmpty()) reload(quiet = true)
+    }
+    meme?.let { kind -> MemeSheet(kind, gift) { meme = null } }
 }
 
 @Composable

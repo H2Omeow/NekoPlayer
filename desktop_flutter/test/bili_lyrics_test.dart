@@ -26,7 +26,7 @@ class _Shared extends SharedLyrics {
   SongLyric? stored;
   Object? failure;
 
-  SongLyric? _answer() => failure == null ? stored : throw failure!;
+  SongLyric? _answer() => failure == null ? mine ?? stored : throw failure!;
 
   @override
   Future<SongLyric?> get(String video) async => _answer();
@@ -35,6 +35,17 @@ class _Shared extends SharedLyrics {
     if (failure != null) throw failure!;
     return stored = SongLyric(lyric: lyric.lyric, origin: LyricOrigin.shared, author: '我', owned: true);
   }
+
+  SongLyric? mine;
+
+  @override
+  Future<SongLyric?> saveMine(String video, SongLyric lyric) async {
+    if (failure != null) throw failure!;
+    return mine = SongLyric(lyric: lyric.lyric, origin: LyricOrigin.synced, owned: true);
+  }
+
+  @override
+  Future<void> removeMine(String video) async => mine = null;
 
   @override
   Future<SongLyric?> withdraw(String video) async => stored = null;
@@ -109,8 +120,47 @@ void main() {
 
   Future<SongLyric> load() async => SongLyric.decode(await catalog.lyrics(song));
 
-  test('歌名用 B 站认出来的，时间按字幕对到视频上', () async {
+  test('默认直接用视频字幕，音符记号去掉', () async {
     final found = await load();
+    expect(found.origin, LyricOrigin.subtitle);
+    expect((found.lines.first.time, found.lines.first.text), (const Duration(seconds: 24), _text(0)));
+  });
+
+  test('人工字幕优先，双语拆成原文和翻译', () async {
+    client.routes['/x/v2/dm/view'] = (_) => {
+      'data': {
+        'subtitle': {
+          'subtitles': [
+            {'lan': 'ai-zh', 'ai_type': 1, 'subtitle_url': '//aisubtitle.hdslb.com/bfs/x'},
+            {'lan': 'ai-ja', 'ai_type': 0, 'subtitle_url': '//aisubtitle.hdslb.com/bfs/x'},
+            {'lan': 'zh-CN', 'ai_type': 0, 'subtitle_url': '//i0.hdslb.com/bfs/human'},
+          ],
+        },
+      },
+    };
+    client.routes['/bfs/human'] = (_) => {
+      'body': [
+        {'from': 1, 'to': 2, 'content': '[音乐]'},
+        {'from': 3, 'to': 5, 'content': '花の匂い\n花的香气'},
+        {'from': 6, 'to': 8, 'content': '一句话\n换了行'},
+      ],
+    };
+    final lines = (await load()).lines;
+    expect([for (final line in lines) (line.time.inSeconds, line.text, line.translation)], [
+      (3, '花の匂い', '花的香气'),
+      (6, '一句话 换了行', ''),
+    ]);
+  });
+
+  test('选了来源就记住；那边没有歌词时选择不变', () async {
+    expect((await catalog.chooseLyrics(song, LyricChoice.matched))!.origin, LyricOrigin.aligned);
+    expect((await load()).origin, LyricOrigin.aligned);
+    expect(await catalog.chooseLyrics(song, LyricChoice.corrected), isNull);
+    expect(fixes.choice(song.key), LyricChoice.matched);
+  });
+
+  test('歌名用 B 站认出来的，时间按字幕对到视频上', () async {
+    final found = (await catalog.chooseLyrics(song, LyricChoice.matched))!;
     expect(found.origin, LyricOrigin.aligned);
     expect(found.lines.first.time.inMilliseconds, closeTo(24000, 100));
     expect(found.lines.first.text, _text(0));
@@ -123,25 +173,42 @@ void main() {
     expect(found.lines.first.time, const Duration(seconds: 10));
   });
 
-  test('本站有人修正过就用修正的；本站连不上照样自动对', () async {
+  test('没有字幕时本站有人修正过就用修正的；本站连不上照样自动找', () async {
+    client.routes['/x/v2/dm/view'] = (_) => const {};
     shared.stored = const SongLyric(lyric: '[00:03.00]修正过', origin: LyricOrigin.shared, author: '小明');
     final fixed = await load();
     expect((fixed.lines.single.text, fixed.author, fixed.owned), ('修正过', '小明', false));
     shared.failure = const MusicSearchException('连不上');
-    expect((await load()).origin, LyricOrigin.aligned);
+    expect((await load()).origin, LyricOrigin.unaligned);
+  });
+
+  test('选了只存本机就不会传出去', () async {
+    final mine = [const LyricLine(Duration(seconds: 5), '我改的')];
+    expect((await catalog.saveLyrics(song, mine, LyricSaveTo.device)).origin, LyricOrigin.mine);
+    expect(shared.stored, isNull);
+    expect((await load()).lines.single.text, '我改的');
+  });
+
+  test('同步到账号：不共享，撤回时只删账号里的', () async {
+    final mine = [const LyricLine(Duration(seconds: 5), '我改的')];
+    expect((await catalog.saveLyrics(song, mine, LyricSaveTo.account)).origin, LyricOrigin.synced);
+    expect((shared.stored, fixes.correction(song.key)), (null, null));
+    expect((await load()).origin, LyricOrigin.synced);
+    await catalog.withdrawLyrics(song, LyricOrigin.synced);
+    expect(shared.mine, isNull);
   });
 
   test('传不上去就先留在本机，传上去后以本站为准，撤回后回到自动对齐', () async {
     final mine = [const LyricLine(Duration(seconds: 5), '我改的')];
     shared.failure = const MusicSearchException('请先登录本站账号');
-    await expectLater(catalog.saveLyrics(song, mine), throwsA(isA<MusicSearchException>()));
+    await expectLater(catalog.saveLyrics(song, mine, LyricSaveTo.everyone), throwsA(isA<MusicSearchException>()));
     final local = await load();
     expect((local.origin, local.lines.single.text), (LyricOrigin.mine, '我改的'));
 
     shared.failure = null;
-    expect((await catalog.saveLyrics(song, mine)).origin, LyricOrigin.shared);
+    expect((await catalog.saveLyrics(song, mine, LyricSaveTo.everyone)).origin, LyricOrigin.shared);
     expect(fixes.correction(song.key), isNull);
     expect((await load()).lines.single.text, '我改的');
-    expect((await catalog.withdrawLyrics(song, LyricOrigin.shared)).origin, LyricOrigin.aligned);
+    expect((await catalog.withdrawLyrics(song, LyricOrigin.shared)).origin, LyricOrigin.subtitle);
   });
 }

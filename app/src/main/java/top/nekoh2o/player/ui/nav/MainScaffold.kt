@@ -174,6 +174,9 @@ fun MainScaffold(
         val videoMusic = remember(vm) {
             object : VideoMusicActions {
                 override fun listen(songs: List<Song>, index: Int, positionMs: Long) = vm.playAll(songs, index, positionMs)
+                override fun openAsMusic(songs: List<Song>, index: Int, positionMs: Long) {
+                    if (vm.listenToVideo(songs, index, positionMs)) onOpenFullPlayer()
+                }
                 override fun enqueue(songs: List<Song>) = vm.addAllToQueue(songs)
                 override fun addToPlaylist(song: Song) { addingSong = song }
                 override fun toggleFavorite(song: Song) = vm.toggleFav(song)
@@ -506,7 +509,7 @@ fun VideoMiniPlayer(
                     Icon(Icons.Filled.Close, contentDescription = tr("关闭视频"))
                 }
             }
-            MiniProgressLine(progress)
+            MiniProgressLine(progress = progress)
         }
     }
 }
@@ -514,11 +517,13 @@ fun VideoMiniPlayer(
 @Composable
 private fun MiniProgressBar(progressFlow: StateFlow<PlaybackProgress>) {
     val p by progressFlow.collectAsState()
-    MiniProgressLine { if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f }
+    MiniProgressLine({ if (p.durationMs > 0) p.bufferedMs.toFloat() / p.durationMs else 0f }) {
+        if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f
+    }
 }
 
 @Composable
-private fun MiniProgressLine(progress: () -> Float) {
+private fun MiniProgressLine(buffered: () -> Float = { 0f }, progress: () -> Float) {
     val fraction = progress().coerceIn(0f, 1f)
     val colors = MaterialTheme.colorScheme
     Box(
@@ -526,6 +531,7 @@ private fun MiniProgressLine(progress: () -> Float) {
             .fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp))
             .background(colors.onSurface.copy(alpha = 0.12f))
     ) {
+        Box(Modifier.fillMaxWidth(buffered().coerceIn(fraction, 1f)).fillMaxHeight().background(colors.onSurface.copy(alpha = 0.2f)))
         Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colors.primary))
     }
 }

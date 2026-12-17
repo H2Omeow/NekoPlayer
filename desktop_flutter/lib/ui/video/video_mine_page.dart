@@ -679,6 +679,12 @@ Future<void> showVideoSettings(BuildContext context, VideoHub hub) => showDialog
                   onChanged: (value) => hub.session!.setAutoplayNext(value),
                 ),
                 SettingsSwitchTile(
+                  title: tr('返回后接着放'),
+                  subtitle: tr('离开播放页后视频留在底部播放条里继续播放'),
+                  value: settings.keepPlaying,
+                  onChanged: (value) => store.updateSettings(settings.copyWith(keepPlaying: value)),
+                ),
+                SettingsSwitchTile(
                   title: tr('接着上次的位置看'),
                   subtitle: tr('重新打开看过的视频时跳到上次的进度'),
                   value: settings.rememberPosition,

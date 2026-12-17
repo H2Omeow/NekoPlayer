@@ -51,6 +51,31 @@ String rateLabel(double rate) => rate == 1
     ? tr('正常')
     : '${rate.toString().replaceAll(RegExp(r'\.0$'), '')}×';
 
+/// 单选对话框；点别处关掉时返回 null。
+Future<T?> chooseOption<T>(
+  BuildContext context,
+  String title,
+  List<(T, String)> options,
+  T current,
+) => showDialog<T>(
+  context: context,
+  builder: (context) => SimpleDialog(
+    title: Text(title),
+    children: [
+      RadioGroup<T>(
+        groupValue: current,
+        onChanged: (value) => Navigator.pop(context, value),
+        child: Column(
+          children: [
+            for (final option in options)
+              RadioListTile<T>(value: option.$1, title: Text(option.$2)),
+          ],
+        ),
+      ),
+    ],
+  ),
+);
+
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
     super.key,
@@ -77,30 +102,6 @@ class SettingsPage extends StatelessWidget {
 
   void push(BuildContext context, Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-
-  Future<T?> choose<T>(
-    BuildContext context,
-    String title,
-    List<(T, String)> options,
-    T current,
-  ) => showDialog<T>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      title: Text(title),
-      children: [
-        RadioGroup<T>(
-          groupValue: current,
-          onChanged: (value) => Navigator.pop(context, value),
-          child: Column(
-            children: [
-              for (final option in options)
-                RadioListTile<T>(value: option.$1, title: Text(option.$2)),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
 
   String accountSummary() {
     final user = site.user;
@@ -168,7 +169,7 @@ class SettingsPage extends StatelessWidget {
                   _ => tr('跟随系统'),
                 },
                 onTap: () async {
-                  final next = await choose<String>(context, tr('界面语言'), [
+                  final next = await chooseOption<String>(context, tr('界面语言'), [
                     ('system', tr('跟随系统')),
                     ('zh-CN', tr('简体中文')),
                     ('zh-TW', tr('繁體中文')),
@@ -238,7 +239,7 @@ class SettingsPage extends StatelessWidget {
                 subtitle: tr('从下一首开始生效，实际音质取决于账号权益'),
                 value: quality?.$2 ?? player.preferredQuality,
                 onTap: () async {
-                  final value = await choose(
+                  final value = await chooseOption(
                     context,
                     tr('在线播放音质'),
                     qualities,
@@ -252,7 +253,7 @@ class SettingsPage extends StatelessWidget {
                 title: tr('播放速度'),
                 value: rateLabel(player.rate),
                 onTap: () async {
-                  final value = await choose(context, tr('播放速度'), [
+                  final value = await chooseOption(context, tr('播放速度'), [
                     for (final rate in rates) (rate, rateLabel(rate)),
                   ], player.rate);
                   if (value != null) player.setRate(value);
@@ -267,7 +268,7 @@ class SettingsPage extends StatelessWidget {
                         'time': '${two(sleep.hour)}:${two(sleep.minute)}',
                       }),
                 onTap: () async {
-                  final value = await choose(context, tr('定时暂停'), [
+                  final value = await chooseOption(context, tr('定时暂停'), [
                     (0, tr('关闭')),
                     for (final minutes in [15, 30, 45, 60, 90])
                       (minutes, tr('{minutes} 分钟后', {'minutes': minutes})),

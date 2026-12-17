@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import '../../diagnostics/crash_log.dart';
 import '../../diagnostics/mpv_logging.dart';
 import '../../i18n/tr.dart';
+import '../../playback/buffer_speed.dart';
 import '../../playback/desktop_video_controller.dart';
 import '../../video/bili_client.dart';
 import '../../video/bili_episodes.dart';
@@ -63,6 +64,13 @@ class VideoSession extends ChangeNotifier {
   List<BiliDanmaku> danmaku = const [];
   String? error;
   bool loading = false;
+
+  /// 播放器在等数据；暂停时也可能是真。
+  bool buffering = false;
+  BufferSpeed? bufferSpeed;
+
+  /// 想播但卡在缓冲。
+  bool get stalled => !loading && playing && buffering && error == null;
   bool playing = false;
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
@@ -133,6 +141,7 @@ class VideoSession extends ChangeNotifier {
   }
 
   void _notify() {
+    bufferSpeed?.watching = stalled;
     if (!_disposed) notifyListeners();
   }
 
@@ -275,6 +284,7 @@ class VideoSession extends ChangeNotifier {
     );
     surface = created;
     final player = created.player;
+    bufferSpeed = BufferSpeed(player);
     _subscriptions.addAll([
       attachMpvLog(player, 'mpv-video'),
       player.stream.position.listen((value) {
@@ -283,6 +293,11 @@ class VideoSession extends ChangeNotifier {
         _checkStory();
       }),
       player.stream.buffer.listen((value) => bufferTick.value = value),
+      player.stream.buffering.listen((value) {
+        if (value == buffering) return;
+        buffering = value;
+        _notify();
+      }),
       player.stream.duration.listen((value) {
         if (value > Duration.zero) _streamLoaded = true;
         if (value == duration) return;
@@ -333,6 +348,9 @@ class VideoSession extends ChangeNotifier {
     _resetPart();
     final closing = surface;
     surface = null;
+    buffering = false;
+    bufferSpeed?.dispose();
+    bufferSpeed = null;
     _autosave?.cancel();
     _reportTimer?.cancel();
     for (final subscription in _subscriptions) {

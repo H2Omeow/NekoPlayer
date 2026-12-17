@@ -457,7 +457,7 @@ void main() {
         await _capture(tester, 'player-bili-$suffix');
         controller
           ..lyrics = parseLrc('[00:00.00]故事的小黄花\n[00:04.00]从出生那年就飘着\n[00:08.00]童年的荡秋千\n[00:12.00]随记忆一直晃到现在')
-          ..lyricSource = const SongLyric(origin: LyricOrigin.shared, author: '猫耳', owned: true)
+          ..lyricSource = const SongLyric(origin: LyricOrigin.mine, owned: true)
           ..setLyricOffset(const Duration(milliseconds: -1300));
         await _settle(tester);
         // 上面直接改了字段，重新装一遍才会画出来
@@ -476,8 +476,25 @@ void main() {
         if (find.text('歌词').evaluate().isNotEmpty) await tester.tap(find.text('歌词').first);
         await _settle(tester);
         if (find.text('调歌词').evaluate().isNotEmpty) {
+          (controller.engine as FakeEngine)
+            ..playing = true
+            ..buffered = controller.position + const Duration(seconds: 70)
+            ..buffering = true
+            ..bufferSpeed = 86 * 1024
+            ..emit();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(seconds: 2));
           await tester.tap(find.text('调歌词').last);
+          await _settle(tester);
           await _capture(tester, 'player-tuning-$suffix');
+          final save = find.text('保存…');
+          if (save.evaluate().isNotEmpty) {
+            await tester.tap(save);
+            await _capture(tester, 'player-lyric-save-$suffix');
+            await tester.tap(find.text('只存本机'));
+            await tester.pump(const Duration(seconds: 5));
+          }
           await tester.tap(find.text('修改歌词').last);
           await _capture(tester, 'player-lyric-editor-$suffix');
         }
@@ -678,6 +695,8 @@ void main() {
       navigator.pop();
       await _settle(tester);
 
+      // 要拍离开后留在底部的播放条
+      hub.store!.updateSettings(hub.store!.settings.copyWith(keepPlaying: true));
       // 多 P + 合集，右栏有选集；跳到上次的位置
       hub.openVideo(
         home,

@@ -264,10 +264,15 @@ class _VideoSeekBarState extends State<_VideoSeekBar> {
               child: SliderTheme(
                 data: SliderTheme.of(
                   context,
-                ).copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5)),
+                ).copyWith(
+                  trackHeight: 3,
+                  secondaryActiveTrackColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: .32),
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                ),
                 child: Slider(
                   value: value,
                   max: maximum,
+                  secondaryTrackValue: session.bufferTick.value.inMilliseconds.toDouble().clamp(value, maximum),
                   semanticFormatterCallback: (value) => formatDuration(value ~/ 1000),
                   onChanged: ready ? (value) => setState(() => dragging = value) : null,
                   onChangeEnd: (value) {

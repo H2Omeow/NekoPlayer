@@ -1207,33 +1207,64 @@ class NativeMusicCatalog
     return content;
   }
 
-  /// B 站视频的歌词：本机没传上去的修正 → 本站共享的修正 → 自动找、自动对时间。
+  /// B 站视频的歌词。用户给这首歌选过来源就用选的；没选过时依次是：
+  /// 自己的修正 → 视频字幕 → 别人共享的修正 → 按歌名找、自动对时间。
   Future<SongLyric> _biliSongLyrics(OnlineSong song) async {
-    final mine = lyricFixes.correction(song.key);
-    if (mine != null) return mine;
-    try {
-      final shared = await sharedLyrics?.get(song.id);
-      if (shared != null) return shared;
-    } catch (_) {
-      // 本站连不上时照常自动找
+    // 一个来源连不上时接着试下一个
+    Future<SongLyric?> attempt(LyricChoice choice) async {
+      try {
+        return await _biliLyricsFrom(song, choice);
+      } catch (_) {
+        return null;
+      }
     }
-    // 旧版本缓存的歌词没对过时间，不能直接用
+
+    if (lyricFixes.choice(song.key) case final chosen?) {
+      if (await attempt(chosen) case final found?) return found;
+    }
+    final corrected = await attempt(LyricChoice.corrected);
+    if (corrected != null && corrected.owned) return corrected;
+    final found = await attempt(LyricChoice.subtitle) ?? corrected ?? await attempt(LyricChoice.matched);
+    if (found != null) return found;
+    // 都连不上就用以前缓存的；旧版本缓存的没对过时间
     final cached = SongLyric.decode(await cache?.lyrics(song) ?? '');
-    if (cached.origin == LyricOrigin.aligned) return cached;
-    final found = await _findBiliLyrics(song);
-    if (found.origin == LyricOrigin.aligned) cache?.rememberLyrics(song, found.encode());
-    return found.isEmpty && !cached.isEmpty
-        ? SongLyric(lyric: cached.lyric, translation: cached.translation, origin: LyricOrigin.unaligned)
-        : found;
+    return cached.isEmpty || cached.origin != LyricOrigin.normal
+        ? cached
+        : SongLyric(lyric: cached.lyric, translation: cached.translation, origin: LyricOrigin.unaligned);
+  }
+
+  /// 只从 [choice] 取歌词；那边没有时返回 null，连不上时抛出原因。
+  Future<SongLyric?> _biliLyricsFrom(OnlineSong song, LyricChoice choice) async {
+    if (choice == LyricChoice.corrected) return lyricFixes.correction(song.key) ?? await sharedLyrics?.get(song.id);
+    final cached = SongLyric.decode(await cache?.lyrics(song) ?? '');
+    if (!cached.isEmpty && cached.origin.choice == choice) return cached;
+    final SongLyric found;
+    if (choice == LyricChoice.subtitle) {
+      await bili.client.session.ensureLoaded();
+      final lines = await biliSubtitleLyrics(bili.client, song.id).timeout(const Duration(seconds: 12));
+      found = SongLyric.fromLines(lines, origin: LyricOrigin.subtitle);
+    } else {
+      found = await _findBiliLyrics(song);
+    }
+    if (found.isEmpty) return null;
+    if (found.origin != LyricOrigin.unaligned) cache?.rememberLyrics(song, found.encode());
+    return found;
   }
 
   @override
-  Future<SongLyric> saveLyrics(OnlineSong song, List<LyricLine> lines) async {
+  Future<SongLyric?> chooseLyrics(OnlineSong song, LyricChoice choice) async {
+    final found = await _biliLyricsFrom(song, choice);
+    if (found != null) lyricFixes.setChoice(song.key, choice);
+    return found;
+  }
+
+  @override
+  Future<SongLyric> saveLyrics(OnlineSong song, List<LyricLine> lines, LyricSaveTo to) async {
     final text = SongLyric.fromLines(lines, origin: LyricOrigin.mine, owned: true);
     lyricFixes.setCorrection(song.key, text);
     final shared = sharedLyrics;
-    if (shared == null) return text;
-    final saved = await shared.save(song.id, text);
+    if (to == LyricSaveTo.device || shared == null) return text;
+    final saved = to == LyricSaveTo.account ? await shared.saveMine(song.id, text) : await shared.save(song.id, text);
     if (saved == null) throw MusicSearchException(tr('本站没有保存成功'));
     lyricFixes.setCorrection(song.key, null);
     return saved;
@@ -1242,6 +1273,7 @@ class NativeMusicCatalog
   @override
   Future<SongLyric> withdrawLyrics(OnlineSong song, LyricOrigin origin) async {
     if (origin == LyricOrigin.shared) await sharedLyrics?.withdraw(song.id);
+    if (origin == LyricOrigin.synced) await sharedLyrics?.removeMine(song.id);
     lyricFixes.setCorrection(song.key, null);
     return _biliSongLyrics(song);
   }

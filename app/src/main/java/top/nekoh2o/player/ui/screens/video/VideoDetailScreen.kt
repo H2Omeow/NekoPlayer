@@ -1039,7 +1039,7 @@ private fun DetailActions(
         if (music != null && !d.interactive) {
             ActionItem(
                 Icons.Filled.Headphones, tr("听视频"), tr("听视频"), false,
-                onClick = { music.listen(songs(), songIndex(), positionMs()) }
+                onClick = { music.openAsMusic(songs(), songIndex(), positionMs()) }
             )
             MusicMenu(d, music, songs, songIndex, onDownload)
         } else {

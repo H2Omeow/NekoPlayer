@@ -18,6 +18,7 @@ import 'cloud/cloud_quota_tab.dart';
 import 'cloud/cloud_share_views.dart';
 import 'cloud/cloud_sponsor_tab.dart';
 import 'cloud/cloud_transfers_tab.dart';
+import 'cloud/meme_text.dart';
 import 'neko_theme.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/empty_state.dart';
@@ -96,11 +97,13 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     _transfers.addListener(_transfersChanged);
     _tabs.addListener(_tabChanged);
     unawaited(_transfers.load());
+    MemeText.onFound = _found;
     _reload();
   }
 
   @override
   void dispose() {
+    if (MemeText.onFound == _found) MemeText.onFound = null;
     widget.accounts.removeListener(_accountsChanged);
     _transfers.removeListener(_transfersChanged);
     _tabs.dispose();
@@ -472,7 +475,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     final week = state.week.used >= state.week.limit;
     final cards = week ? state.weekCards : state.fiveCards;
     if (cards < 1) {
-      _snack(week ? tr('没有每周重置卡') : tr('没有 5 小时重置卡，做完每日任务可以得到'));
+      _snack(week ? tr('没有每周重置卡') : tr('没有 5 小时重置卡，做完每周任务可以得到'));
       _tabs.animateTo(3);
       return;
     }
@@ -614,8 +617,37 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       onBorrow: _borrow,
       onUseCard: _useCard,
       onCheckIn: () => _changeQuota(_client.checkIn, resume: false),
+      onCopyInvite: () {
+        unawaited(
+          Clipboard.setData(
+            ClipboardData(
+              text: tr('我在用 NekoPlayer 听歌。注册后在「云存储 → 额度」里填我的邀请码：{code}', {
+                'code': state.tasks.inviteCode,
+              }),
+            ),
+          ),
+        );
+        _snack(tr('已复制，发给朋友吧'));
+      },
+      onEnterInvite: _enterInvite,
       onSponsor: () => _tabs.animateTo(4),
     );
+  }
+
+  Future<void> _enterInvite() async {
+    final code = await showDialog<String>(context: context, builder: (_) => const _InviteDialog());
+    if (code != null && mounted) await _changeQuota(() => _client.enterInvite(code), resume: false);
+  }
+
+  Future<String> _found(String kind) async {
+    if (!_signedIn) return '';
+    try {
+      final gift = await _client.mark(kind);
+      if (gift.isNotEmpty && mounted) unawaited(_reload(quiet: true));
+      return gift;
+    } catch (_) {
+      return '';
+    }
   }
 
   List<CloudFile> _filtered() {
@@ -967,6 +999,46 @@ class _OpenLinkDialogState extends State<_OpenLinkDialog> {
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('取消'))),
       FilledButton(onPressed: _submit, child: Text(tr('打开'))),
+    ],
+  );
+}
+
+class _InviteDialog extends StatefulWidget {
+  const _InviteDialog();
+
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends State<_InviteDialog> {
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final code = _code.text.trim();
+    if (code.isNotEmpty) Navigator.pop(context, code);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('填写邀请码')),
+    content: SizedBox(
+      width: 360,
+      child: TextField(
+        controller: _code,
+        autofocus: true,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(hintText: tr('朋友给你的 8 位邀请码')),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('取消'))),
+      FilledButton(onPressed: _submit, child: Text(tr('填写'))),
     ],
   );
 }

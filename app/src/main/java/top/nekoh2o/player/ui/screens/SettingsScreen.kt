@@ -401,7 +401,7 @@ private fun PersonalizationSettings(vm: PlayerViewModel, s: AppSettings) {
     }
 }
 
-private fun qualityLevels() = listOf(
+internal fun qualityLevels() = listOf(
     "standard" to tr("标准"), "higher" to tr("较高"), "exhigh" to tr("极高"),
     "lossless" to tr("无损 SQ"), "hires" to "Hi-Res", "jyeffect" to tr("高清臻音"),
     "sky" to tr("沉浸环绕声"), "jymaster" to tr("超清母带"), "dolby" to tr("臻音全景声")

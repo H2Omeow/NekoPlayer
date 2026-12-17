@@ -4,7 +4,26 @@ import 'library.dart';
 import 'online_music.dart';
 
 /// 歌词从哪来，决定界面上怎么说明、能不能撤回。
-enum LyricOrigin { normal, aligned, unaligned, shared, mine }
+enum LyricOrigin {
+  normal,
+  subtitle(LyricChoice.subtitle),
+  aligned(LyricChoice.matched),
+  unaligned(LyricChoice.matched),
+  shared(LyricChoice.corrected),
+  synced(LyricChoice.corrected),
+  mine(LyricChoice.corrected);
+
+  const LyricOrigin([this.choice]);
+
+  /// 属于哪个可选的来源；普通歌曲没有来源可选。
+  final LyricChoice? choice;
+}
+
+/// B 站视频的歌词可以选的来源：视频自己的字幕、按歌名在网易云找的歌词、用户修正过的歌词。
+enum LyricChoice { subtitle, matched, corrected }
+
+/// 修正过的歌词存到哪：只在这台设备、自己的本站账号（别人看不到）、共享给所有人。
+enum LyricSaveTo { device, account, everyone }
 
 /// 一份歌词和它的来历。
 class SongLyric {
@@ -65,8 +84,11 @@ class SongLyric {
 
 /// 能修正并共享歌词的来源。
 abstract interface class LyricCorrections {
-  /// 先存本机再共享；没共享成功时修正还在本机，抛出的错误只说明原因。
-  Future<SongLyric> saveLyrics(OnlineSong song, List<LyricLine> lines);
+  /// 先存本机，要同步或共享的再传本站；没传成功时修正还在本机，抛出的错误只说明原因。
+  Future<SongLyric> saveLyrics(OnlineSong song, List<LyricLine> lines, LyricSaveTo to);
+
+  /// 换一个来源并记住。这个来源没有歌词时返回 null，原来的选择不变。
+  Future<SongLyric?> chooseLyrics(OnlineSong song, LyricChoice choice);
 
   /// 不要自己的修正了，返回换回去的歌词。
   Future<SongLyric> withdrawLyrics(OnlineSong song, LyricOrigin origin);

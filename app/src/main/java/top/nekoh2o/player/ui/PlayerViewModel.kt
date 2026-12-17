@@ -43,6 +43,7 @@ import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.playback.TransferMeter
 import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.ui.screens.video.VideoRequest
 import top.nekoh2o.player.ui.screens.video.VideoSession
@@ -58,6 +59,8 @@ import top.nekoh2o.player.data.repo.BiliSongLyrics
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.Downloader
 import top.nekoh2o.player.data.repo.LyricOrigin
+import top.nekoh2o.player.data.repo.LyricSaveTo
+import top.nekoh2o.player.data.repo.LyricSource
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.SongLyric
 import top.nekoh2o.player.data.plugins.PluginStore
@@ -82,7 +85,10 @@ enum class PlayMode { LOOP, SINGLE, RANDOM }
 data class PlaybackProgress(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val lyricIndex: Int = -1
+    val lyricIndex: Int = -1,
+    val bufferedMs: Long = 0L,
+    /** 卡在缓冲时的下载速度（字节/秒）；没卡住是 null。 */
+    val bufferSpeed: Long? = null
 )
 
 /** 当前歌词的来历和时间调整。 */
@@ -309,7 +315,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             connected.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _ui.value = _ui.value.copy(isPlaying = isPlaying)
-                    if (isPlaying) startProgressLoop() else stopProgressLoop()
+                    updateProgressLoop()
                     if (isPlaying) VideoNow.onMusicPlaying()
                 }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
@@ -317,6 +323,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     syncFromController()
+                    updateProgressLoop()
+                }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    syncFromController()
+                    updateProgressLoop()
                 }
             })
             syncFromController()
@@ -333,14 +344,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // ==================== 状态同步 ====================
     private fun syncFromController() {
         val c = controller ?: return
-        val pos = c.currentPosition.coerceAtLeast(0)
-        val dur = c.duration.coerceAtLeast(0)
         _ui.value = _ui.value.copy(
             queue = queue.toList(),
             currentIndex = if (queue.isNotEmpty()) c.currentMediaItemIndex else -1,
             isPlaying = c.isPlaying
         )
-        _progress.value = PlaybackProgress(pos, dur, currentLyricIndex(pos))
+        _progress.value = progressOf(c)
+    }
+
+    private fun progressOf(c: MediaController): PlaybackProgress {
+        val pos = c.currentPosition.coerceAtLeast(0)
+        return PlaybackProgress(
+            pos, c.duration.coerceAtLeast(0), currentLyricIndex(pos),
+            bufferedMs = c.bufferedPosition.coerceAtLeast(pos),
+            bufferSpeed = if (c.isStalled) TransferMeter.music.bytesPerSecond() else null
+        )
+    }
+
+    /** 想播但还在等数据。 */
+    private val MediaController.isStalled get() = playWhenReady && playbackState == Player.STATE_BUFFERING
+
+    /** 播放和缓冲时都要更新进度。 */
+    private fun updateProgressLoop() {
+        val c = controller ?: return
+        if (!c.isPlaying && !c.isStalled) stopProgressLoop()
+        else if (progressJob?.isActive != true) startProgressLoop()
     }
 
     private fun onSongChanged() {
@@ -367,10 +395,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         progressJob = viewModelScope.launch {
             while (true) {
                 val c = controller ?: break
-                val pos = c.currentPosition.coerceAtLeast(0)
-                val dur = c.duration.coerceAtLeast(0)
-                val li = currentLyricIndex(pos)
-                _progress.value = PlaybackProgress(pos, dur, li)
+                val progress = progressOf(c)
+                val pos = progress.positionMs
+                val li = progress.lyricIndex
+                _progress.value = progress
                 // 同步悬浮窗歌词（主行 + 翻译行 + 逐字进度）
                 if (_ui.value.settings.floatingLyricEnabled && FloatingLyricState.enabled.value) {
                     val cur = if (li >= 0) _ui.value.lyrics.getOrNull(li) else null
@@ -827,7 +855,35 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     SongLyric()
                 }
                 // B 站歌下载时的歌词可能没对过时间，有更准的就换上；没有就还用本地的
-                if (local.isEmpty() || found.lines.isNotEmpty() && found.origin != LyricOrigin.UNALIGNED) showLyric(song, found)
+                if (local.isEmpty() || found.lines.isNotEmpty() &&
+                    (found.origin != LyricOrigin.UNALIGNED || lyricFixes.source(song) != null)) showLyric(song, found)
+            }
+            _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(loading = false))
+        }
+    }
+
+    /** 换一个歌词来源。那边没有歌词就说一声，还用现在这份。 */
+    fun chooseLyricSource(source: LyricSource) {
+        val song = _ui.value.current ?: return
+        if (_ui.value.lyricInfo.saving) return
+        lyricJob?.cancel()
+        _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(loading = true))
+        lyricJob = viewModelScope.launch {
+            try {
+                val found = withTimeout(30_000) { biliLyrics.choose(song, source) }
+                if (found != null) showLyric(song, found) else toast(
+                    when (source) {
+                        LyricSource.SUBTITLE -> tr("这个视频没有 B 站字幕")
+                        LyricSource.MATCHED -> tr("没有在网易云找到这首歌的歌词")
+                        LyricSource.CORRECTED -> tr("还没有人修正过这个视频的歌词")
+                    }
+                )
+            } catch (_: TimeoutCancellationException) {
+                toast(tr("没能取到歌词：{reason}", "reason" to tr("网络异常")))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(tr("没能取到歌词：{reason}", "reason" to (e.message ?: tr("网络异常"))))
             }
             _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(loading = false))
         }
@@ -875,22 +931,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         nudgeLyric(now - (line.time * 1000).toLong())
     }
 
-    /** 保存修正过的歌词并共享给播放同一个视频的人；没登录或传不上去时先留在本机。 */
-    fun saveLyric(song: Song, lines: List<LyricLine>, onDone: () -> Unit = {}) {
+    /** 保存修正过的歌词；没登录或传不上去就先留在本机。 */
+    fun saveLyric(song: Song, lines: List<LyricLine>, to: LyricSaveTo, onDone: () -> Unit = {}) {
         if (lines.isEmpty() || _ui.value.lyricInfo.saving) return
         _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = true))
         viewModelScope.launch {
             val clean = lines.sortedBy { it.time }.map { it.copy(time = it.time.coerceAtLeast(0.0)) }
             val result = try {
-                val saved = biliLyrics.save(song, clean)
-                toast(tr("已保存，别人播放这个视频时也会用这份歌词"))
+                val saved = biliLyrics.save(song, clean, to)
+                toast(
+                    when (to) {
+                        LyricSaveTo.DEVICE -> tr("已保存，只在本机使用")
+                        LyricSaveTo.ACCOUNT -> tr("已同步到本站账号，换设备也能用")
+                        LyricSaveTo.EVERYONE -> tr("已保存，别人播放这个视频时可以用这份歌词")
+                    }
+                )
                 saved
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val reason = e.message ?: tr("网络异常")
                 toast(
-                    if (CookieStore.appTokenValue().isBlank()) tr("已存在本机。登录本站账号后再保存一次，就能共享给别人")
-                    else tr("已存在本机，没能共享：{reason}", "reason" to (e.message ?: tr("网络异常")))
+                    when {
+                        CookieStore.appTokenValue().isBlank() -> tr("已存在本机。登录本站账号后再保存一次，就能同步或共享")
+                        to == LyricSaveTo.ACCOUNT -> tr("已存在本机，没能同步：{reason}", "reason" to reason)
+                        else -> tr("已存在本机，没能共享：{reason}", "reason" to reason)
+                    }
                 )
                 SongLyric(clean, LyricOrigin.MINE, owned = true)
             }
@@ -982,6 +1048,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         )
         VideoNow.close()
         playAll(songs, index, position, playing)
+        return true
+    }
+
+    /** 视频页的「听视频」：从当前位置接着放音频。播放器没就绪时返回 false。 */
+    fun listenToVideo(songs: List<Song>, index: Int, positionMs: Long): Boolean {
+        if (songs.isEmpty()) return false
+        if (controller == null) { toast(tr("播放器尚未就绪，请稍后再试")); return false }
+        playAll(songs, index, positionMs)
         return true
     }
 
@@ -1085,6 +1159,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { CookieStore.setLevel(level) }
         _ui.value = _ui.value.copy(quality = level)
         toast(tr("音质已切换"))
+    }
+
+    /** 缓冲太慢时换一档音质：正在放的这首马上从当前位置重新取。 */
+    fun switchQualityNow(level: String) {
+        if (level == _ui.value.quality) return
+        _ui.value = _ui.value.copy(quality = level)
+        viewModelScope.launch {
+            CookieStore.setLevel(level)
+            val c = controller ?: return@launch
+            val position = c.currentPosition
+            c.stop()
+            c.seekTo(position)
+            c.prepare()
+        }
     }
 
     fun refreshWallpaper(isLandscape: Boolean = false) {

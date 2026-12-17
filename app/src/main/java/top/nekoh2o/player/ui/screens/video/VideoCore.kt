@@ -28,6 +28,7 @@ import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.i18n.NekoI18n.tr
+import top.nekoh2o.player.playback.TransferMeter
 
 private val RetryableErrors = setOf(
     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
@@ -61,6 +62,7 @@ private fun biliHeaders(): Map<String, String> {
 @OptIn(UnstableApi::class)
 @Stable
 class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
+    private val meter = TransferMeter()
     private val dataSource = DefaultDataSource.Factory(
         context,
         DefaultHttpDataSource.Factory()
@@ -68,6 +70,7 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(20_000)
+            .setTransferListener(meter)
     )
 
     val exo: ExoPlayer = ExoPlayer.Builder(context)
@@ -105,6 +108,9 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
     var positionMs by mutableLongStateOf(0L)
         private set
     var bufferedMs by mutableLongStateOf(0L)
+        private set
+    /** 缓冲时的下载速度，字节/秒。 */
+    var bytesPerSecond by mutableLongStateOf(0L)
         private set
     var speed by mutableFloatStateOf(defaultSpeed)
         private set
@@ -156,6 +162,7 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
         scope.launch {
             while (isActive) {
                 if (hasSource) readClock()
+                if (buffering) bytesPerSecond = meter.bytesPerSecond()
                 delay(if (isPlaying) 120 else 400)
             }
         }

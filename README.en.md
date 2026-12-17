@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.8.0** (Android `versionCode 46`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.8.0 release notes (Chinese)](docs/RELEASE_v1.8.0.md)
+The current release is **v1.8.1** (Android `versionCode 47`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.8.1 release notes (Chinese)](docs/RELEASE_v1.8.1.md)
 
 ## Download and install
 
@@ -14,15 +14,15 @@ The current release is **v1.8.0** (Android `versionCode 46`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.0/NekoPlayer-v1.8.0.apk) · [v1.8.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.1/NekoPlayer-v1.8.1.apk) · [v1.8.1 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.1) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new in v1.8.0
+## What's new in v1.8.1
 
-- Rebuilt cloud storage: download files in the app and resume after interruptions, with a transfer list, file management, two kinds of share links, 5-hour and weekly download quotas, borrowing, and reset cards.
-- Download Bilibili video, audio, and danmaku, and use the one-press like, coin, and favorite action.
-- Songs from Bilibili get matching, time-aligned lyrics automatically. You can also edit and share them.
+- Weekly tasks and invites: daily tasks earn points, 5 points in a week earn a 5-hour reset card, and every 4 completed weeks earn a weekly reset card.
+- Videos now stop when you leave the player page by default. The player shows buffering progress and speed, and offers lower quality on slow connections.
+- Choose the lyrics source for Bilibili songs. Keep edited lyrics on the device, sync them to your account, or share them with everyone.
 
-See the [v1.8.0 release notes](docs/RELEASE_v1.8.0.md) (Chinese). For the previous release, see the [v1.7.1 release notes](docs/RELEASE_v1.7.1.md) (Chinese).
+See the [v1.8.1 release notes](docs/RELEASE_v1.8.1.md) (Chinese). For the previous release, see the [v1.8.0 release notes](docs/RELEASE_v1.8.0.md) (Chinese).
 
 ## Features
 
@@ -56,7 +56,7 @@ See the [v1.8.0 release notes](docs/RELEASE_v1.8.0.md) (Chinese). For the previo
 | Ultra (¥64.8/mo) | 212 GB | 10.6 GB | 106 GB |
 
 - Free accounts can store up to 50 files: video ≤50 MB, image ≤5 MB, audio ≤25 MB, custom file ≤1 GB (counts as five files). Supporters have no limit on file count or size.
-- Downloads pause when the quota runs out. Borrow from the weekly quota or use a reset card to continue. Reset cards come from daily tasks and supporter plans.
+- Downloads pause when the quota runs out. Borrow from the weekly quota or use a reset card to continue. Reset cards come from weekly tasks and supporter plans.
 - Sharing: web page links (the recipient signs in and uses their own quota) or direct file links (no sign-in, uses the sharer's quota), valid for 1, 7, 30, or 365 days with an optional download limit.
 - Cloud storage requires a Skland binding; QR code, SMS, phone password, and a web-login fallback are supported.
 - Free accounts inactive for 180 days have uploaded files removed (playlists, favorites, and history are unaffected); a notice is sent 7 days in advance.

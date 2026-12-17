@@ -8,6 +8,7 @@ import '../diagnostics/crash_log.dart';
 import '../diagnostics/mpv_logging.dart';
 import '../domain/library.dart';
 import '../domain/online_music.dart';
+import 'buffer_speed.dart';
 import 'resolving_queue.dart';
 
 enum RepeatMode { sequential, loop, single, shuffle }
@@ -17,6 +18,12 @@ abstract class PlaybackEngine extends ChangeNotifier {
   bool get buffering;
   Duration get position;
   Duration get duration;
+
+  /// 已经缓冲到哪里；不知道时是零。
+  Duration get buffered => Duration.zero;
+
+  /// 缓冲时的下载速度（字节/秒）；不在缓冲或不知道时是 null。
+  int? get bufferSpeed => null;
   int get index;
   String? get currentPath;
   String? get error;
@@ -67,13 +74,20 @@ class MediaKitEngine extends PlaybackEngine {
         );
       },
     );
+    _speed = BufferSpeed(_player)..addListener(notifyListeners);
     _subscriptions.addAll([
       _player.stream.playing.listen((value) {
         _playing = value;
+        _watchSpeed();
         notifyListeners();
       }),
       _player.stream.buffering.listen((value) {
         _buffering = value;
+        _watchSpeed();
+        notifyListeners();
+      }),
+      _player.stream.buffer.listen((value) {
+        _buffered = value;
         notifyListeners();
       }),
       _player.stream.position.listen((value) {
@@ -99,6 +113,9 @@ class MediaKitEngine extends PlaybackEngine {
   }
 
   late final Player _player;
+  late final BufferSpeed _speed;
+
+  void _watchSpeed() => _speed.watching = _playing && _buffering;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   late final ResolvingQueue _queue;
   Future<void> _commands = Future.value();
@@ -130,6 +147,7 @@ class MediaKitEngine extends PlaybackEngine {
     _currentPath = _queue.current?.path;
     _position = Duration.zero;
     _duration = Duration.zero;
+    _buffered = Duration.zero;
     _error = null;
     notifyListeners();
     if (play) await _player.play();
@@ -145,6 +163,7 @@ class MediaKitEngine extends PlaybackEngine {
   bool _buffering = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  Duration _buffered = Duration.zero;
   int _index = 0;
   String? _currentPath;
   String? _error;
@@ -157,6 +176,10 @@ class MediaKitEngine extends PlaybackEngine {
   Duration get position => _position;
   @override
   Duration get duration => _duration;
+  @override
+  Duration get buffered => _buffered;
+  @override
+  int? get bufferSpeed => _speed.value;
   @override
   int get index => _index;
   @override
@@ -241,6 +264,7 @@ class MediaKitEngine extends PlaybackEngine {
   @override
   void dispose() {
     _disposed = true;
+    _speed.dispose();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

@@ -19,6 +19,8 @@ import top.nekoh2o.player.ui.components.NekoDropdownMenu
 interface VideoMusicActions {
     /** 用 [songs] 换掉播放队列，从 [index] 的 [positionMs] 开始放。 */
     fun listen(songs: List<Song>, index: Int = 0, positionMs: Long = 0)
+    /** 「听视频」：和 [listen] 一样放，并打开全屏播放器。 */
+    fun openAsMusic(songs: List<Song>, index: Int, positionMs: Long)
     fun enqueue(songs: List<Song>)
     fun addToPlaylist(song: Song)
     fun toggleFavorite(song: Song)

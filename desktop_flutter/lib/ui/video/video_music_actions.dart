@@ -43,7 +43,7 @@ extension VideoMusicActions on VideoHub {
     return biliTrack(detail.video, part: session.part, multiPart: !detail.interactive && session.parts.length > 1);
   }
 
-  /// 「听视频」：从当前进度接着放音频，视频停掉。
+  /// 「听视频」：从当前进度接着放音频，视频停掉，放起来后打开全屏播放器。
   Future<void> listen(BuildContext context) async {
     final track = currentTrack;
     final music = this.music;
@@ -54,8 +54,15 @@ extension VideoMusicActions on VideoHub {
     final navigator = Navigator.of(context);
     if (navigator.canPop()) navigator.pop();
     await session.close();
-    _toast(messenger, tr('已转为音乐播放，可以在底部播放条里控制'));
+    // 取播放地址要等一下，先说一声在做什么
+    _toast(messenger, tr('正在转为音乐播放…'));
     await music.playFrom([track], 0, at);
+    if (music.current?.path == track.path) {
+      messenger?.hideCurrentSnackBar();
+      openPlayer?.call();
+    } else {
+      _toast(messenger, music.error ?? tr('播放失败'));
+    }
   }
 
   /// 正在放的视频能不能转成音乐；互动视频要看画面选剧情，不行。

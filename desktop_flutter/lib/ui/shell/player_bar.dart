@@ -9,6 +9,7 @@ import '../../playback/playback_engine.dart';
 import '../../player_controller.dart';
 import '../neko_theme.dart';
 import '../widgets/artwork.dart';
+import '../widgets/buffering.dart';
 
 String clock(Duration duration) =>
     '${duration.inMinutes.toString().padLeft(2, '0')}:${duration.inSeconds.remainder(60).toString().padLeft(2, '0')}';
@@ -74,7 +75,7 @@ class PlayerBar extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
+                        MusicBufferingHint(controller: controller, idle: Text(
                           track == null
                               ? tr('选择一首歌开始播放')
                               : [
@@ -85,7 +86,7 @@ class PlayerBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: text.bodySmall,
-                        ),
+                        )),
                       ],
                     ),
                   ),
@@ -188,6 +189,9 @@ class PlayerBar extends StatelessWidget {
     final progress = duration <= 0
         ? 0.0
         : (controller.position.inMilliseconds / duration).clamp(0.0, 1.0);
+    final buffered = duration <= 0
+        ? 0.0
+        : (controller.engine.buffered.inMilliseconds / duration).clamp(progress, 1.0);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         NekoSpace.sm,
@@ -223,11 +227,21 @@ class PlayerBar extends StatelessWidget {
                 ],
               ),
             ),
-            LinearProgressIndicator(
-              value: progress,
-              minHeight: 2,
-              color: colors.onSurface,
-              backgroundColor: Colors.transparent,
+            Stack(
+              children: [
+                LinearProgressIndicator(
+                  value: buffered,
+                  minHeight: 2,
+                  color: colors.onSurface.withValues(alpha: .25),
+                  backgroundColor: Colors.transparent,
+                ),
+                LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 2,
+                  color: colors.onSurface,
+                  backgroundColor: Colors.transparent,
+                ),
+              ],
             ),
           ],
         ),
@@ -453,6 +467,7 @@ class _SeekBarState extends State<SeekBar> {
     final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
         trackHeight: widget.dense ? 3 : 4,
+        secondaryActiveTrackColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: .32),
         thumbShape: RoundSliderThumbShape(
           enabledThumbRadius: widget.dense ? 5 : 6,
         ),
@@ -460,6 +475,9 @@ class _SeekBarState extends State<SeekBar> {
       child: Slider(
         value: value,
         max: maximum,
+        secondaryTrackValue: controller.sessionPending
+            ? null
+            : controller.engine.buffered.inMilliseconds.toDouble().clamp(value, maximum),
         semanticFormatterCallback: (value) =>
             clock(Duration(milliseconds: value.round())),
         onChanged:

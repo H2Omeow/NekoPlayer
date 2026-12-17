@@ -10,6 +10,7 @@ import top.nekoh2o.player.data.repo.AnimemusicRepository
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.lyric.LyricAligner
 import top.nekoh2o.player.lyric.SubtitleCue
+import top.nekoh2o.player.lyric.subtitleLyrics
 
 /** 自动找到的歌词；[aligned] 表示时间已经按视频对过。 */
 data class FoundLyrics(val lines: List<LyricLine>, val aligned: Boolean)
@@ -18,13 +19,21 @@ data class FoundLyrics(val lines: List<LyricLine>, val aligned: Boolean)
  * 给 B 站视频找歌词：歌名用 B 站识别出的背景音乐，认不出时看标题，到网易云取歌词，
  * 再用 B 站自动生成的字幕把时间对到这个视频上。
  *
- * 字幕里的字经常听错，只用来对时间，不直接当歌词显示。
+ * 字幕也能直接当歌词用：时间一定对得上这个视频，只是自动生成的字可能听错。
  */
 class BiliLyrics(
     private val api: BiliClient = BiliClient(),
     private val searchSongs: suspend (String) -> List<Song> = { MusicRepository().search(it, 0, 10) },
     private val lyricOf: suspend (Long) -> List<LyricLine> = { MusicRepository().lyric(it) }
 ) {
+    /** 直接用视频的字幕当歌词；没有字幕时是空的，连不上时抛出原因。 */
+    suspend fun subtitles(song: Song): List<LyricLine> {
+        val place = locate(song) ?: return emptyList()
+        return api.subtitles(place.aid, place.cid).firstNotNullOfOrNull { track ->
+            subtitleLyrics(track).takeIf { it.isNotEmpty() }
+        }.orEmpty()
+    }
+
     suspend fun find(song: Song): FoundLyrics = coroutineScope {
         val startedAt = System.currentTimeMillis()
         val place = orNull { locate(song) }
@@ -105,9 +114,10 @@ internal suspend fun BiliClient.backgroundMusic(mediaId: String, aid: Long, cid:
     return BackgroundMusic(detail.text("music_title"), detail.text("origin_artist")).takeIf { it.title.isNotBlank() }
 }
 
-/** 这个视频的字幕，每种语言一份。 */
+/** 这个视频的字幕，每种语言一份：人工的在前，其次是自动生成的，机器翻译的最后；一样时中文在前。 */
 internal suspend fun BiliClient.subtitles(aid: Long, cid: Long): List<List<SubtitleCue>> =
     data("https://api.bilibili.com/x/v2/dm/view?type=1&oid=$cid&pid=$aid").list("subtitle", "subtitles")
+        .sortedBy { subtitleRank(it.text("lan"), translated = it.text("ai_type") == "1") }
         .mapNotNull { subtitleUrl(it.text("subtitle_url")) }.take(3)
         .map { url ->
             json.parseToJsonElement(getJson(url, withLogin = false)).list("body").mapNotNull { cue ->
@@ -117,6 +127,9 @@ internal suspend fun BiliClient.subtitles(aid: Long, cid: Long): List<List<Subti
             }
         }
         .filter { it.isNotEmpty() }
+
+private fun subtitleRank(language: String, translated: Boolean): Int =
+    (if (translated) 4 else 0) + (if (language.startsWith("ai-")) 2 else 0) + (if ("zh" in language) 0 else 1)
 
 internal fun subtitleUrl(raw: String): String? {
     val url = raw.let { if (it.startsWith("//")) "https:$it" else it }.toHttpUrlOrNull() ?: return null

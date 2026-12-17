@@ -37,6 +37,9 @@ class VideoHub extends ChangeNotifier {
 
   /// 音乐播放器；单独测试视频页面时可以没有，这时不显示「当音乐播放」那些入口。
   final PlayerController? music;
+
+  /// 打开音乐的全屏播放器，由主界面接上。
+  VoidCallback? openPlayer;
   final VideoSurfaceFactory createSurface;
   final Future<bool> Function(String url) probe;
   final math.Random? random;
@@ -175,8 +178,11 @@ class VideoHub extends ChangeNotifier {
     scheduleMicrotask(() {
       if (_disposed || pageOpen) return;
       final session = _session;
-      // 离开前已经换成放音乐了：视频不留在后台
-      if (session != null && session.active && !_showVideo) unawaited(session.close());
+      // 返回就是不看了，除非用户要接着放；离开前已经换成放音乐的，视频也不留在后台
+      if (session != null && session.active && !(_showVideo && session.settings.keepPlaying)) {
+        _showVideo = false;
+        unawaited(session.close());
+      }
       notifyListeners();
     });
   }

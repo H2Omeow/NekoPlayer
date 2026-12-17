@@ -46,7 +46,12 @@ class LyricFixStore {
     return SongLyric(lyric: lyric, translation: '${entry?['translation'] ?? ''}', origin: LyricOrigin.mine, owned: true);
   }
 
-  /// 传 null 就是不要本机的修正了。保存修正时，原来的提前或延后已经算在里面。
+  /// 用户给这首歌选的歌词来源。
+  LyricChoice? choice(String key) => LyricChoice.values.asNameMap()[_entries[key]?['choice']];
+
+  void setChoice(String key, LyricChoice choice) => _update(key, {...?_entries[key], 'choice': choice.name});
+
+  /// 传 null 就是不要本机的修正了。保存修正时，原来的提前或延后已经算在里面，选过的来源也不再算数。
   void setCorrection(String key, SongLyric? lyric) =>
       _update(key, lyric == null ? const {} : {'lyric': lyric.lyric, 'translation': lyric.translation});
 

@@ -6,6 +6,7 @@ import top.nekoh2o.player.data.cloud.CloudMeter
 import top.nekoh2o.player.data.cloud.CloudOrder
 import top.nekoh2o.player.data.cloud.CloudShare
 import top.nekoh2o.player.data.cloud.CloudState
+import top.nekoh2o.player.data.cloud.CloudTasks
 import top.nekoh2o.player.data.cloud.CloudTier
 import top.nekoh2o.player.data.cloud.CloudTransfer
 import top.nekoh2o.player.data.cloud.TransferPhase
@@ -28,7 +29,10 @@ private val state = CloudState(
     five = CloudMeter(500 * MB, 500 * MB, NOW + 2 * HOUR), extra = CloudMeter(0, 500 * MB),
     week = CloudMeter(1700 * MB, 5 * GB, NOW + 100 * HOUR), available = 500 * MB, sitePaused = false,
     borrowMax = 6, borrowBytes = 500 * MB, borrowHours = 10, borrowDays = 1, fiveCards = 2, weekCards = 0,
-    checkedIn = false, transferred = true, taskDays = 12, taskNeed = 30
+    tasks = CloudTasks(
+        transferred = true, listenSeconds = 780, listenNeed = 1200, points = 3, weekNeed = 5, weekEndsAt = NOW + 70 * HOUR,
+        weeks = 2, weeksNeed = 4, inviteCode = "7KQ2MXRA", canEnterInvite = true
+    )
 )
 
 private val tiers = listOf(
@@ -61,7 +65,7 @@ internal fun CloudSample(tab: CloudTab) = CloudFrame(tab, {}, running = 3, unrea
                 ), {}, {}, {}
             )
         }
-        CloudTab.QUOTA -> ScrollingTab { CloudQuotaContent(state, false, {}, {}, {}, {}, {}) }
+        CloudTab.QUOTA -> ScrollingTab { CloudQuotaContent(state, false, {}, {}, {}, {}, {}, {}, {}) }
         CloudTab.SPONSOR -> ScrollingTab {
             CloudSponsorContent(
                 tiers, listOf(CloudOrder("NP20261217", "sponsor", 3, "23.97", "pending", NOW, false, "")), "free", { _, _ -> }, {}, {}

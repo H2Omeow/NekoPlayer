@@ -1,5 +1,7 @@
 package top.nekoh2o.player.ui.screens
 
+import top.nekoh2o.player.ui.components.bufferingText
+import top.nekoh2o.player.ui.components.rememberStalledLong
 import androidx.compose.ui.draw.clip
 
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -130,6 +132,8 @@ class PlayerControls(
     val onDynamicLyrics: () -> Unit,
     val onShare: () -> Unit,
     val onWatchVideo: () -> Unit,
+    /** 缓冲太慢时打开播放音质选项。 */
+    val onLowerQuality: () -> Unit = {},
     val lyric: LyricControls = LyricControls()
 )
 
@@ -143,6 +147,7 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     var showTimerDialog by remember { mutableStateOf(false) }
     var showFloatingPermDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showPlayQuality by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showDynamicLyrics by remember { mutableStateOf(false) }
@@ -174,13 +179,15 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onDynamicLyrics = { showDynamicLyrics = true },
             onShare = { vm.socialVm.openShareComposer(vm.ui.value.current) },
             onWatchVideo = { vm.watchCurrentVideo(); onClose() },
+            onLowerQuality = { showPlayQuality = true },
             lyric = LyricControls(
                 onNudge = vm::nudgeLyric,
                 onReset = vm::resetLyricOffset,
                 onAlign = vm::alignLyricToNow,
                 onEdit = { vm.ui.value.run { current?.let { editing = it to lyrics } } },
-                onShare = { vm.ui.value.run { current?.let { vm.saveLyric(it, lyrics) } } },
-                onWithdraw = vm::withdrawLyric
+                onSave = { to -> vm.ui.value.run { current?.let { vm.saveLyric(it, lyrics, to) } } },
+                onWithdraw = vm::withdrawLyric,
+                onSource = vm::chooseLyricSource
             )
         )
     }
@@ -213,7 +220,7 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             saving = state.lyricInfo.saving,
             onToggle = vm::togglePlay,
             onSeek = vm::seekTo,
-            onSave = { fixed -> vm.saveLyric(song, fixed) { editing = null } },
+            onSave = { fixed, to -> vm.saveLyric(song, fixed, to) { editing = null } },
             onClose = { editing = null }
         )
     }
@@ -248,6 +255,15 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             current = state.sleepMinutes,
             onSelect = { vm.setSleepTimer(it); showTimerDialog = false },
             onDismiss = { showTimerDialog = false }
+        )
+    }
+    if (showPlayQuality) {
+        OptionDialog(
+            title = tr("播放音质"),
+            options = qualityLevels(),
+            current = state.quality,
+            onSelect = { vm.switchQualityNow(it); showPlayQuality = false },
+            onDismiss = { showPlayQuality = false }
         )
     }
     if (showQualityDialog) {
@@ -380,7 +396,7 @@ private fun PortraitLayout(
             Spacer(Modifier.height(NekoSpace.lg))
             TrackHeader(cur, isFav, controls)
             Spacer(Modifier.height(NekoSpace.sm))
-            ProgressBar(progress.positionMs, progress.durationMs, controls.onSeek)
+            ProgressBar(progress, controls.onSeek, controls.onLowerQuality.takeIf { canLowerQuality(state) })
             Transport(state, controls, Modifier.padding(vertical = NekoSpace.sm))
             ActionRow(state, controls, Modifier.padding(bottom = NekoSpace.lg))
         }
@@ -407,7 +423,7 @@ private fun LandscapeLayout(state: UiState, progress: PlaybackProgress, isFav: B
         Spacer(Modifier.width(NekoSpace.xxl))
         Column(Modifier.weight(0.58f).fillMaxHeight()) {
             LyricView(state, progress, controls, Modifier.weight(1f).fillMaxWidth())
-            ProgressBar(progress.positionMs, progress.durationMs, controls.onSeek)
+            ProgressBar(progress, controls.onSeek, controls.onLowerQuality.takeIf { canLowerQuality(state) })
             Transport(state, controls)
             ActionRow(state, controls, Modifier.padding(bottom = NekoSpace.md))
         }
@@ -638,9 +654,21 @@ private fun ActionItem(
     }
 }
 
+/** B 站歌曲的音质由 B 站给，这里不提供切换；本来就是最低一档时也没得降。 */
+internal fun canLowerQuality(state: UiState): Boolean =
+    state.current?.let { !BiliMusic.isBili(it) } == true && state.quality != qualityLevels().first().first
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProgressBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) {
+internal fun ProgressBar(
+    progress: PlaybackProgress,
+    onSeek: (Long) -> Unit,
+    /** 卡久了建议降低音质；没有更低的可选时是 null。 */
+    onLowerQuality: (() -> Unit)?,
+    stalledLong: Boolean = rememberStalledLong(progress.bufferSpeed != null)
+) {
+    val positionMs = progress.positionMs
+    val durationMs = progress.durationMs
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
     val fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
@@ -670,6 +698,12 @@ private fun ProgressBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Un
                         Offset(size.width, y),
                         stroke, StrokeCap.Round
                     )
+                    if (durationMs > 0) drawLine(
+                        TextMain.copy(alpha = 0.35f),
+                        Offset(0f, y),
+                        Offset(size.width * (progress.bufferedMs.toFloat() / durationMs).coerceIn(value, 1f), y),
+                        stroke, StrokeCap.Round
+                    )
                     drawLine(
                         TextMain,
                         Offset(0f, y),
@@ -679,11 +713,26 @@ private fun ProgressBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Un
                 }
             }
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
                 fmtTime(if (dragging) (dragValue * durationMs).toLong() else positionMs),
                 style = MaterialTheme.typography.labelSmall, color = TextSub
             )
+            progress.bufferSpeed?.let { speed ->
+                val lower = onLowerQuality?.takeIf { stalledLong }
+                Row(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .then(if (lower != null) Modifier.background(TextMain.copy(alpha = 0.16f)).clickable(role = Role.Button, onClick = lower) else Modifier)
+                        .padding(horizontal = NekoSpace.md, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)
+                ) {
+                    Text(bufferingText(speed), style = MaterialTheme.typography.labelSmall, color = TextSub, maxLines = 1)
+                    if (lower != null) Text(tr("降低音质"), style = MaterialTheme.typography.labelSmall, color = TextMain, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
             Text(fmtTime(durationMs), style = MaterialTheme.typography.labelSmall, color = TextSub)
         }
     }

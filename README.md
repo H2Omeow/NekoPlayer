@@ -4,7 +4,7 @@
 
 面向 Android、Windows 与 Linux 的音乐与视频播放器。音乐侧接入网易云、酷狗及聚合音源，视频侧直连 B 站；同时提供账号同步、社区、文件云存储与管理后台。
 
-当前版本为 **v1.8.0**（Android `versionCode 46`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.8.0 更新说明](docs/RELEASE_v1.8.0.md)
+当前版本为 **v1.8.1**（Android `versionCode 47`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.8.1 更新说明](docs/RELEASE_v1.8.1.md)
 
 ## 下载与安装
 
@@ -14,15 +14,15 @@
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | 按系统架构选择安装包 |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | 需要 GTK 3 和 libmpv |
 
-发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.0/NekoPlayer-v1.8.0.apk) · [v1.8.0 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.0) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.1/NekoPlayer-v1.8.1.apk) · [v1.8.1 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.1) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## v1.8.0 更新
+## v1.8.1 更新
 
-- 重做云存储：文件可以在软件里下载并断点续传，新增传输列表、文件管理、两种分享链接，以及每 5 小时和每周的下载额度、预支和重置卡。
-- B 站视频可以下载视频、音频和弹幕，支持一键三连。
-- B 站的歌自动查找歌词并对好时间，也可以自己修改和分享。
+- 新增每周任务和邀请：每天完成任务得点数，满 5 点送 5 小时重置卡，累计完成 4 周送每周重置卡。
+- 离开播放页后视频默认停止；播放器显示缓冲进度和速度，网速慢时可以一键降低画质。
+- B 站的歌可以选择歌词来源，改过的歌词可以只存本机、同步到账号或共享给所有人。
 
-详见 [v1.8.0 发布说明](docs/RELEASE_v1.8.0.md)。上一版的主要变化见 [v1.7.1 发布说明](docs/RELEASE_v1.7.1.md)。
+详见 [v1.8.1 发布说明](docs/RELEASE_v1.8.1.md)。上一版的主要变化见 [v1.8.0 发布说明](docs/RELEASE_v1.8.0.md)。
 
 ## 功能
 
@@ -56,7 +56,7 @@
 | Ultra（¥64.8 / 月） | 212GB | 10.6GB | 106GB |
 
 - 免费用户最多 50 份文件；视频 ≤50MB、图片 ≤5MB、音乐 ≤25MB、自定义文件 ≤1GB（占 5 份）。赞赏用户不限份数和单文件大小。
-- 额度用完时下载会暂停，可以从每周额度里预支，或使用重置卡立刻恢复。每日任务和赞赏会送重置卡。
+- 额度用完时下载会暂停，可以从每周额度里预支，或使用重置卡立刻恢复。每周任务和赞赏会送重置卡。
 - 分享：网页链接（对方登录后下载，用对方的额度）或直接文件链接（免登录，用分享者的额度），可选 1/7/30/365 天有效期和下载次数。
 - 云存储需要先绑定森空岛账号，支持扫码、手机验证码、手机密码与网页登录兜底。
 - 免费用户连续 180 天未登录会清理上传文件（歌单、收藏、播放记录不受影响），清理前 7 天站内信提醒。

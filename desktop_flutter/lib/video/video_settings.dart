@@ -116,6 +116,7 @@ class VideoSettings {
     this.rememberPosition = true,
     this.autoplayNext = true,
     this.syncHistory = true,
+    this.keepPlaying = false,
   });
 
   final DanmakuSettings danmaku;
@@ -133,6 +134,9 @@ class VideoSettings {
   /// 登录后把观看进度同步到 B 站的历史记录。
   final bool syncHistory;
 
+  /// 关掉播放页后在底部播放条里接着放。
+  final bool keepPlaying;
+
   VideoSettings copyWith({
     DanmakuSettings? danmaku,
     int? quality,
@@ -142,6 +146,7 @@ class VideoSettings {
     bool? rememberPosition,
     bool? autoplayNext,
     bool? syncHistory,
+    bool? keepPlaying,
   }) => VideoSettings(
     danmaku: danmaku ?? this.danmaku,
     quality: quality ?? this.quality,
@@ -151,6 +156,7 @@ class VideoSettings {
     rememberPosition: rememberPosition ?? this.rememberPosition,
     autoplayNext: autoplayNext ?? this.autoplayNext,
     syncHistory: syncHistory ?? this.syncHistory,
+    keepPlaying: keepPlaying ?? this.keepPlaying,
   );
 
   Map<String, dynamic> toJson() => {
@@ -162,6 +168,7 @@ class VideoSettings {
     'rememberPosition': rememberPosition,
     'autoplayNext': autoplayNext,
     'syncHistory': syncHistory,
+    'keepPlaying': keepPlaying,
   };
 
   factory VideoSettings.fromJson(Map<String, dynamic> json) => VideoSettings(
@@ -175,6 +182,7 @@ class VideoSettings {
     rememberPosition: json['rememberPosition'] as bool? ?? true,
     autoplayNext: json['autoplayNext'] as bool? ?? true,
     syncHistory: json['syncHistory'] as bool? ?? true,
+    keepPlaying: json['keepPlaying'] as bool? ?? false,
   );
 }
 

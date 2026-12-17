@@ -60,6 +60,8 @@ class CloudQuotaTab extends StatelessWidget {
     required this.onBorrow,
     required this.onUseCard,
     required this.onCheckIn,
+    required this.onCopyInvite,
+    required this.onEnterInvite,
     required this.onSponsor,
   });
 
@@ -68,6 +70,8 @@ class CloudQuotaTab extends StatelessWidget {
   final VoidCallback onBorrow;
   final ValueChanged<String> onUseCard;
   final VoidCallback onCheckIn;
+  final VoidCallback onCopyInvite;
+  final VoidCallback onEnterInvite;
   final VoidCallback onSponsor;
 
   @override
@@ -186,36 +190,111 @@ class CloudQuotaTab extends StatelessWidget {
             ),
           ],
         ),
-        SettingsSection(
-          title: tr('每日任务'),
-          description: tr('两项都完成送 1 张 5 小时重置卡，累计 {need} 天再送 1 张每周重置卡。', {
-            'need': state.taskNeed,
-          }),
-          children: [
-            _row(
-              context,
-              icon: state.checkedIn ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-              title: tr('签到'),
-              subtitle: tr('已累计 {days} / {need} 天', {
-                'days': state.taskDays,
-                'need': state.taskNeed,
-              }),
-              action: FilledButton.tonal(
-                onPressed: busy || state.checkedIn ? null : onCheckIn,
-                child: Text(state.checkedIn ? tr('已签到') : tr('签到')),
-              ),
-            ),
-            _row(
-              context,
-              icon: state.transferred ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-              title: tr('上传或下载 1 个文件'),
-              subtitle: state.transferred ? tr('今天已完成') : tr('今天还没完成'),
-            ),
-          ],
-        ),
+        _daily(context),
+        if (state.tasks.weekNeed > 0) _weekly(context),
         Text(
           tr('上传不占下载额度。自己下载或打开网页链接下载，用下载者的额度；直接文件链接用分享者的额度。免费用户超过 180 天没登录会清理上传的文件，清理前 7 天会在消息里提醒，歌单、收藏和播放记录不受影响。'),
           style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant, height: 1.6),
+        ),
+      ],
+    );
+  }
+
+  static IconData _icon(bool done) => done ? Icons.check_circle_rounded : Icons.radio_button_unchecked;
+
+  Widget _daily(BuildContext context) {
+    final tasks = state.tasks;
+    String status(bool done) => done ? tr('今天已完成') : tr('今天还没完成');
+    return SettingsSection(
+      title: tr('每日任务'),
+      description: tasks.weekNeed == 0
+          ? null
+          : tasks.todayDone
+          ? tr('今天的 1 点已经拿到了。')
+          : tr('三项里完成两项，今天就得 1 点。'),
+      children: [
+        _row(
+          context,
+          icon: _icon(tasks.checkedIn),
+          title: tr('签到'),
+          subtitle: status(tasks.checkedIn),
+          action: FilledButton.tonal(
+            onPressed: busy || tasks.checkedIn ? null : onCheckIn,
+            child: Text(tasks.checkedIn ? tr('已签到') : tr('签到')),
+          ),
+        ),
+        if (tasks.listenNeed > 0)
+          _row(
+            context,
+            icon: _icon(tasks.listened),
+            title: tr('听歌 {minutes} 分钟', {'minutes': tasks.listenNeed ~/ 60}),
+            subtitle: tasks.listened
+                ? tr('今天已完成')
+                : tr('今天已听 {minutes} 分钟', {'minutes': tasks.listenSeconds ~/ 60}),
+          ),
+        _row(
+          context,
+          icon: _icon(tasks.transferred),
+          title: tr('上传或下载 1 个文件'),
+          subtitle: status(tasks.transferred),
+        ),
+      ],
+    );
+  }
+
+  Widget _weekly(BuildContext context) {
+    final tasks = state.tasks;
+    final progress = {'points': tasks.points, 'need': tasks.weekNeed};
+    return SettingsSection(
+      title: tr('每周任务'),
+      description: tr('新用户绑定森空岛并填了你的邀请码，你当天和当周的任务就直接完成，进入下一周。每周最多生效一次，多邀请的人会排队。'),
+      children: [
+        _row(
+          context,
+          icon: _icon(tasks.weekDone),
+          title: tasks.ahead ? tr('下周 {points} / {need} 点', progress) : tr('本周 {points} / {need} 点', progress),
+          subtitle: tasks.weekDone
+              ? tr('已完成，5 小时重置卡已送出')
+              : tasks.ahead
+              ? tr('本周靠邀请完成了，现在的点数算在下周')
+              : tr('满 {need} 点送 1 张 5 小时重置卡，{time} 截止', {
+                  'need': tasks.weekNeed,
+                  'time': cloudTimeLabel(tasks.weekEndsAt),
+                }),
+        ),
+        _row(
+          context,
+          icon: Icons.calendar_month_outlined,
+          title: tr('累计完成 {count} / {need} 周', {'count': tasks.weeks, 'need': tasks.weeksNeed}),
+          subtitle: tr('每满 {need} 周送 1 张每周重置卡，中间断了也接着算', {'need': tasks.weeksNeed}),
+        ),
+        _row(
+          context,
+          icon: Icons.person_add_alt_outlined,
+          title: tr('邀请新用户'),
+          subtitle: tasks.waiting > 0
+              ? tr('已邀请 {count} 人，{waiting} 人排队等下一周生效', {'count': tasks.invited, 'waiting': tasks.waiting})
+              : tasks.invited > 0
+              ? tr('已邀请 {count} 人', {'count': tasks.invited})
+              : tr('我的邀请码：{code}', {'code': tasks.inviteCode}),
+          action: FilledButton.tonal(
+            onPressed: tasks.inviteCode.isEmpty ? null : onCopyInvite,
+            child: Text(tr('复制邀请码')),
+          ),
+        ),
+        if (tasks.canEnterInvite)
+          _row(
+            context,
+            icon: Icons.redeem_outlined,
+            title: tr('填写邀请码'),
+            subtitle: tr('注册 14 天内可以填一次，帮朋友完成任务'),
+            action: FilledButton.tonal(onPressed: busy ? null : onEnterInvite, child: Text(tr('填写'))),
+          ),
+        _row(
+          context,
+          icon: _icon(tasks.hidden),
+          title: '???',
+          subtitle: tasks.hidden ? tr('已完成') : '???',
         ),
       ],
     );

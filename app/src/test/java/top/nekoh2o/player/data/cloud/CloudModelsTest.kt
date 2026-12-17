@@ -29,12 +29,15 @@ class CloudModelsTest {
             "storage":{"used":10,"limit":100,"files":2,"fileLimit":0},"five":{"used":5,"limit":5,"resetAt":99},
             "extra":{"used":0,"limit":0},"week":{"used":1,"limit":10,"resetAt":null},"available":0,"sitePaused":false,
             "borrow":{"max":3,"bytes":5,"hours":10,"days":1},"cards":{"five":2,"week":1},
-            "tasks":{"checkin":true,"transfer":false,"days":4,"need":30}}""").jsonObject)
+            "tasks":{"checkin":true,"transfer":false,"days":4,"need":28,"listen":{"seconds":1200,"need":1200},"week":{"points":3,"need":5,"ahead":true},
+                "invite":{"code":"7KQ2MXRA","waiting":1}}}""").jsonObject)
         assertEquals("7.99", state.tier.price)
         assertEquals("= 免费 × 3.25", state.tier.trafficNote)
         assertTrue(state.five.full)
         assertEquals(0L, state.week.resetAt)
         assertEquals(3, state.borrowMax)
-        assertTrue(state.checkedIn)
+        assertTrue(state.tasks.checkedIn && state.tasks.listened && state.tasks.ahead)
+        assertEquals(1, state.tasks.waiting)
+        assertEquals("7KQ2MXRA", state.tasks.inviteCode)
     }
 }

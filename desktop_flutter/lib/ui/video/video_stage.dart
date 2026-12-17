@@ -7,6 +7,7 @@ import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
 import '../neko_theme.dart';
+import '../widgets/buffering.dart';
 import 'danmaku_overlay.dart';
 import 'video_player_controls.dart';
 import 'video_session.dart';
@@ -108,6 +109,8 @@ class VideoStageState extends State<VideoStage> {
     });
   }
 
+  bool _bufferPopup = false;
+
   void _onPopup(bool open) {
     _openPopups = math.max(0, _openPopups + (open ? 1 : -1));
     if (mounted) reveal();
@@ -160,7 +163,10 @@ class VideoStageState extends State<VideoStage> {
                       ),
                     ),
                   ),
-                if (session.loading) const Center(child: CircularProgressIndicator(color: Colors.white70)),
+                if (session.loading)
+                  const Center(child: CircularProgressIndicator(color: Colors.white70))
+                else if (mini && session.stalled)
+                  const Center(child: CircularProgressIndicator(color: Colors.white70)),
                 if (session.error != null)
                   Center(
                     child: Padding(
@@ -182,6 +188,7 @@ class VideoStageState extends State<VideoStage> {
           else ...[
             if (session.story != null) StoryOverlay(session: session),
             _buildVolumeHint(),
+            Center(child: _buildBuffering(context)),
             _buildControls(context),
             Positioned(left: NekoSpace.md, right: NekoSpace.md, bottom: 72, child: _buildResume()),
             // 窗口里标题在播放器上方；全屏看不到那一行，所以叠在画面顶部
@@ -456,12 +463,61 @@ class VideoStageState extends State<VideoStage> {
     ),
   );
 
-  Widget _buildQualityButton(BuildContext context) {
+  /// 缓冲卡住时画面中间的转圈和下载速度；卡久了给一个直接打开清晰度的按钮。
+  Widget _buildBuffering(BuildContext context) => StallBuilder(
+    stalled: session.stalled,
+    builder: (context, stage) {
+      // 正在挑清晰度时缓冲好了，也等挑完再收起
+      if (stage == StallStage.none && !_bufferPopup) return const SizedBox.shrink();
+      final source = session.source;
+      final lower = source != null && source.acceptQuality.any((qn) => qn < source.quality);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const IgnorePointer(child: CircularProgressIndicator(color: Colors.white70)),
+          const SizedBox(height: NekoSpace.sm),
+          if (session.bufferSpeed case final speed?)
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: const Color(0x80000000), borderRadius: BorderRadius.circular(20)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: NekoSpace.md, vertical: 4),
+                  child: ValueListenableBuilder<int?>(
+                    valueListenable: speed,
+                    builder: (context, value, _) => Text(
+                      bufferingLabel(value),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (lower && (stage == StallStage.long || _bufferPopup)) ...[
+            const SizedBox(height: NekoSpace.sm),
+            Material(
+              color: const Color(0x52FFFFFF),
+              borderRadius: BorderRadius.circular(20),
+              child: _buildQualityButton(
+                context,
+                label: tr('网速较慢，降低画质'),
+                onOpenChanged: (open) {
+                  setState(() => _bufferPopup = open);
+                  _onPopup(open);
+                },
+              ),
+            ),
+          ],
+        ],
+      );
+    },
+  );
+
+  Widget _buildQualityButton(BuildContext context, {String? label, ValueChanged<bool>? onOpenChanged}) {
     final current = session.source?.quality ?? settings.quality;
     return PlayerPopup(
       tooltip: tr('清晰度'),
-      onOpenChanged: _onPopup,
-      button: _barLabel(context, qualityLabel(current)),
+      onOpenChanged: onOpenChanged ?? _onPopup,
+      button: _barLabel(context, label ?? qualityLabel(current)),
       popup: (context, close) => PlayerMenuList(
         width: 168,
         items: [
