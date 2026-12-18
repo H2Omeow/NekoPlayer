@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -317,6 +318,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.value = _ui.value.copy(isPlaying = isPlaying)
                     updateProgressLoop()
                     if (isPlaying) VideoNow.onMusicPlaying()
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    // 启动时恢复上次的歌、还没点播放，这时失败不打扰
+                    if (connected.playWhenReady) toast(tr("音频无法播放，请检查网络、文件与播放设备。"))
                 }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     onSongChanged()
@@ -788,8 +793,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ==================== 播放控制 ====================
+    /** 播放出错后播放器会停住，不重新加载的话怎么拖、怎么点都没有反应。 */
+    private fun MediaController.reviveIfFailed() {
+        if (playerError != null && playbackState == Player.STATE_IDLE) prepare()
+    }
+
     fun togglePlay() {
-        controller?.let { if (it.isPlaying) it.pause() else it.play() }
+        controller?.let { if (it.isPlaying) it.pause() else { it.reviveIfFailed(); it.play() } }
         saveCurrentPlaybackState()
     }
     fun next() {
@@ -802,7 +812,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun seekTo(ms: Long) {
         val safe = ms.coerceAtLeast(0L)
-        controller?.seekTo(safe)
+        controller?.run { seekTo(safe); reviveIfFailed() }
         _progress.value = _progress.value.copy(positionMs = safe, lyricIndex = currentLyricIndex(safe))
         // 延迟保存，避免拖动进度条时频繁写入
         viewModelScope.launch {

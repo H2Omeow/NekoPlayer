@@ -529,10 +529,10 @@ class BiliClient(
             }
         }
 
-    /** 只取开头几个字节，看这个媒体地址能不能用。 */
+    /** 只取开头几个字节，看这个媒体地址能不能用。还有别的地址可换，不等太久。 */
     internal suspend fun probe(url: String): Boolean = withContext(Dispatchers.IO) {
         val request = requestBuilder(url).header("Range", "bytes=0-15").get().build()
-        client.newCall(request).execute().use { it.isSuccessful }
+        client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build().newCall(request).execute().use { it.isSuccessful }
     }
 
     private suspend fun getBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {

@@ -133,7 +133,7 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setRenderersFactory(createRenderersFactory())
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(resolvingFactory)
+                DefaultMediaSourceFactory(resolvingFactory).setLoadErrorHandlingPolicy(BrokenAddressPolicy())
             )
             .setAudioAttributes(
                 AudioAttributes.Builder()

@@ -4,7 +4,7 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
-The current release is **v1.8.1** (Android `versionCode 47`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.8.1 release notes (Chinese)](docs/RELEASE_v1.8.1.md)
+The current release is **v1.8.2** (Android `versionCode 48`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.8.2 release notes (Chinese)](docs/RELEASE_v1.8.2.md)
 
 ## Download and install
 
@@ -14,15 +14,14 @@ The current release is **v1.8.1** (Android `versionCode 47`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.1/NekoPlayer-v1.8.1.apk) · [v1.8.1 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.1) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.2/NekoPlayer-v1.8.2.apk) · [v1.8.2 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.2) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## What's new in v1.8.1
+## What's new in v1.8.2
 
-- Weekly tasks and invites: daily tasks earn points, 5 points in a week earn a 5-hour reset card, and every 4 completed weeks earn a weekly reset card.
-- Videos now stop when you leave the player page by default. The player shows buffering progress and speed, and offers lower quality on slow connections.
-- Choose the lyrics source for Bilibili songs. Keep edited lyrics on the device, sync them to your account, or share them with everyone.
+- Fixed Bilibili songs getting stuck after seeking on Android. The app now prefers Bilibili's own servers and switches to the next address when one stops working.
+- On Android, playback errors are now reported, and seeking or pressing play reloads the track.
 
-See the [v1.8.1 release notes](docs/RELEASE_v1.8.1.md) (Chinese). For the previous release, see the [v1.8.0 release notes](docs/RELEASE_v1.8.0.md) (Chinese).
+See the [v1.8.2 release notes](docs/RELEASE_v1.8.2.md) (Chinese). For the previous release, see the [v1.8.1 release notes](docs/RELEASE_v1.8.1.md) (Chinese).
 
 ## Features
 

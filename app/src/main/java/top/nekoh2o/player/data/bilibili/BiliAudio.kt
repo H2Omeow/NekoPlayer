@@ -35,15 +35,25 @@ class BiliAudio(private val api: BiliClient = BiliClient()) {
 
     suspend fun resolve(song: Song, quality: AudioQuality): ResolvedAudio {
         val track = tracks(song).let { all -> all.firstOrNull { it.quality.id == quality.id } ?: all.first() }
-        val url = track.urls.firstOrNull { reachable(it) } ?: run {
+        val url = pick(track.urls) ?: run {
             // 地址可能过期了，重新取一次再试
             recent.remove(BiliMusic.parse(song))
-            tracks(song).firstOrNull { it.quality.id == track.quality.id }?.urls?.firstOrNull { reachable(it) }
+            tracks(song).firstOrNull { it.quality.id == track.quality.id }?.urls?.let { pick(it) }
         }
         return ResolvedAudio(
             track.quality, url ?: throw IOException(tr("B 站的音频服务器暂时连不上，请稍后重试")),
             GatewayPlaybackHeaders.forPlatform("bilibili")
         )
+    }
+
+    /**
+     * 拖一次进度条就会来取一次地址，所以试通过的直接用，不重复试。
+     * 试读只看得到开头；放到后面才断掉的由 [reportBroken] 记下来，换下一个。
+     */
+    private suspend fun pick(urls: List<String>): String? {
+        val working = urls.filterNot(::isBroken).ifEmpty { urls }.sortedByDescending(::isOwnServer)
+        working.firstOrNull { it in proven }?.let { return it }
+        return working.firstOrNull { reachable(it) }?.also { proven += it }
     }
 
     private suspend fun reachable(url: String): Boolean = try {
@@ -83,7 +93,34 @@ class BiliAudio(private val api: BiliClient = BiliClient()) {
         /** 最近取到的音轨，探测和播放共用，免得同一首歌反复请求。 */
         private val recent = ConcurrentHashMap<Pair<String, Int>, Pair<Long, List<BiliTrack>>>()
 
-        internal fun clearRecent() = recent.clear()
+        /** 试读通过的地址。 */
+        private val proven = ConcurrentHashMap.newKeySet<String>()
+        private const val BROKEN_MS = 10 * 60_000L
+        /** 放到一半断掉或拖过去没有数据的地址，和出问题的时间。 */
+        private val broken = ConcurrentHashMap<String, Long>()
+
+        private fun isBroken(url: String) = broken[url]?.let { System.currentTimeMillis() - it < BROKEN_MS } == true
+
+        /** 播放器从这个地址读不到数据；接下来换别的地址。 */
+        fun reportBroken(url: String) {
+            if (!proven.remove(url)) return
+            broken[url] = System.currentTimeMillis()
+        }
+
+        /**
+         * B 站自己的服务器。接口常把第三方边缘节点排在最前面，那些节点时好时坏：
+         * 文件开头读得到，拖到后面却一直没有数据。
+         */
+        private fun isOwnServer(url: String): Boolean {
+            val host = url.substringAfter("://").substringBefore('/').substringBefore(':')
+            return host.endsWith(".bilivideo.com") || host.endsWith(".akamaized.net")
+        }
+
+        internal fun clearRecent() {
+            recent.clear()
+            proven.clear()
+            broken.clear()
+        }
 
         /** 视频标题里的歌名：有书名号取里面的，否则去掉【】和括号里的修饰。 */
         internal fun songTitle(title: String): String {

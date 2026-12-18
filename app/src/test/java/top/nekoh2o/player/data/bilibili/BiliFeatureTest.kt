@@ -233,6 +233,26 @@ class BiliFeatureTest {
     }
 
     @Test
+    fun `seeking avoids edge nodes and moves on from an address that broke`() = runBlocking {
+        serveVideo()
+        fake.json("/x/player/wbi/playurl", """{"code":0,"data":{"dash":{"audio":[{"id":30280,"baseUrl":"https://x.edge.example.cn:4483/edge.m4s",
+            "backupUrl":["https://a.bilivideo.com/one.m4s","https://b.bilivideo.com/two.m4s"]}]}}}""")
+        for (path in listOf("/edge.m4s", "/one.m4s", "/two.m4s")) fake.on(path) { MockResponse().setResponseCode(206).setBody("x") }
+        val quality = AudioQuality("192k", "", 1)
+        // 播放服务每次取地址都新建一个对象
+        suspend fun next() = BiliAudio(client).resolve(song(), quality).url
+        assertEquals("https://a.bilivideo.com/one.m4s", next())
+        next()
+        assertEquals("试通过的地址不用每拖一次都再试", 1, fake.count("/one.m4s"))
+        BiliAudio.reportBroken("https://a.bilivideo.com/one.m4s")
+        assertEquals("https://b.bilivideo.com/two.m4s", next())
+        BiliAudio.reportBroken("https://b.bilivideo.com/two.m4s")
+        assertEquals("B 站自己的都坏了才用边缘节点", "https://x.edge.example.cn:4483/edge.m4s", next())
+        BiliAudio.reportBroken("https://x.edge.example.cn:4483/edge.m4s")
+        assertEquals("全坏过就从头再试，不能直接放弃", "https://a.bilivideo.com/one.m4s", next())
+    }
+
+    @Test
     fun `preferred quality never jumps above what the user asked for`() = runBlocking {
         serveVideo()
         val audio = BiliAudio(client)
