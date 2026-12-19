@@ -24,6 +24,7 @@ class PersistentCookieJar(context: Context) : CookieJar {
                 .split('\u0000')
                 .filter(String::isNotBlank)
                 .mapNotNull { Cookie.parse(url, it) }
+                .filterNot { isWebSession(host, it) }
 
             if (cookies.isNotEmpty()) {
                 cache[host] = cookies.toMutableList()
@@ -38,7 +39,7 @@ class PersistentCookieJar(context: Context) : CookieJar {
         val host = url.host
         val list = cache.getOrPut(host) { mutableListOf() }
 
-        cookies.forEach { cookie ->
+        cookies.filterNot { isWebSession(host, it) }.forEach { cookie ->
             list.removeAll { existing ->
                 existing.name == cookie.name &&
                     existing.domain == cookie.domain &&
@@ -84,6 +85,14 @@ class PersistentCookieJar(context: Context) : CookieJar {
             list.add(c)
         }
         persist(host, list)
+    }
+
+    companion object {
+        /**
+         * 本站网页版的会话。App 用 Bearer 令牌登录，带上它反而坏事：服务器先认会话，
+         * 会话里没有令牌，核对账号时就回 401 并删掉会话，下一次请求才成功，于是每次启动第一次都失败。
+         */
+        fun isWebSession(host: String, cookie: Cookie) = host == ApiFactory.PLAYER_HOST && cookie.name == "sp.sid"
     }
 
     fun clear() {

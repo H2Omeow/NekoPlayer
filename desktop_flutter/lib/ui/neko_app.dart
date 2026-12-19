@@ -270,6 +270,7 @@ class _PlayerShellState extends State<PlayerShell> {
       onNotify: (title, body, uri) =>
           unawaited(integration.notify(title, body, uri)),
     );
+    controller.onFavoriteChanged = social.recordFavorite;
     cloudSync = CloudSyncController(
       site: site,
       player: controller,
@@ -469,7 +470,15 @@ class _PlayerShellState extends State<PlayerShell> {
   );
 
   void openComments(OnlineSong song) => pushContent(
-    CommentsPage(repository: CommentsRepository(catalog), song: song),
+    CommentsPage(
+      repository: CommentsRepository(
+        catalog,
+        onSiteComment: (song, id) =>
+            social.recordComment(Track.fromOnline(song), id),
+      ),
+      song: song,
+      onOpenProfile: (id) => unawaited(social.loadProfile(id)),
+    ),
   );
 
   Future<void> importMusic() async {

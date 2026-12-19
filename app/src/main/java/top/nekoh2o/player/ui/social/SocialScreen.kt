@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -47,6 +48,10 @@ import coil.compose.AsyncImage
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.social.ShareOptions
 import top.nekoh2o.player.data.social.SocialConversation
+import top.nekoh2o.player.data.social.SocialFeedItem
+import top.nekoh2o.player.data.social.SocialListening
+import top.nekoh2o.player.data.social.SocialPreferences
+import top.nekoh2o.player.data.social.SocialVisibility
 import top.nekoh2o.player.data.social.SocialMessage
 import top.nekoh2o.player.data.social.SocialProfile
 import top.nekoh2o.player.data.social.SocialProgress
@@ -75,7 +80,7 @@ fun SocialScreen(vm: PlayerViewModel, onLogin: () -> Unit) {
         if (player.loggedIn && !state.started) vm.socialVm.start()
     }
     LaunchedEffect(tab) {
-        if (tab == 1 && state.feed.isEmpty()) vm.socialVm.loadFeed()
+        if (tab == 1) vm.socialVm.loadFeed()
     }
 
     if (!player.loggedIn) {
@@ -104,9 +109,13 @@ fun SocialScreen(vm: PlayerViewModel, onLogin: () -> Unit) {
         }
     }
 
-    if (state.profile != null || state.profileLoading) {
-        ProfileSheet(vm, state)
-    }
+}
+
+/** 用户主页弹窗，放在最上层（见 MainActivity）。 */
+@Composable
+fun SocialProfileHost(vm: PlayerViewModel) {
+    val state by vm.socialVm.state.collectAsState()
+    if (state.profile != null || state.profileLoading) ProfileSheet(vm, state)
 }
 
 @Composable
@@ -419,15 +428,15 @@ private fun MessageBubble(vm: PlayerViewModel, message: SocialMessage) {
 
 @Composable
 private fun FeedTab(vm: PlayerViewModel, state: SocialUiState, current: Song?) {
-    if (state.feedLoading && state.feed.isEmpty()) {
+    if (state.feedLoading && state.feed.isEmpty() && state.listening.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    if (state.feed.isEmpty()) {
+    if (state.feed.isEmpty() && state.listening.isEmpty()) {
         EmptyState(
             Icons.Filled.PersonAdd,
             tr("还没有关注动态"),
-            description = tr("去「发现」关注喜欢的人，这里会出现他们分享的歌曲。")
+            description = tr("去「发现」关注喜欢的人。他们正在听的歌、分享、收藏和评论都会出现在这里。")
         )
         return
     }
@@ -436,8 +445,121 @@ private fun FeedTab(vm: PlayerViewModel, state: SocialUiState, current: Song?) {
         contentPadding = PaddingValues(NekoSpace.md),
         verticalArrangement = Arrangement.spacedBy(NekoSpace.md)
     ) {
-        items(state.feed, key = { it.token }) { share ->
-            FeedCard(vm, share)
+        if (state.listening.isNotEmpty()) {
+            item(key = "listening") { ListeningStrip(vm, state.listening) }
+        }
+        items(state.feed, key = { it.id }) { item ->
+            val share = item.share
+            if (item.type == "share" && share != null) FeedCard(vm, share) else ActivityCard(vm, item)
+        }
+    }
+}
+
+/** 关注的人正在听的歌，点一下一起听。 */
+@Composable
+private fun ListeningStrip(vm: PlayerViewModel, entries: List<SocialListening>) {
+    Column(verticalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+        Text(tr("正在听"), style = MaterialTheme.typography.titleSmall)
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+            items(entries, key = { it.user?.id.orEmpty() }) { entry -> ListeningCard(vm, entry, Modifier.width(220.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun ListeningCard(vm: PlayerViewModel, entry: SocialListening, modifier: Modifier = Modifier) {
+    val song = entry.song ?: return
+    Surface(
+        modifier,
+        shape = RoundedCornerShape(NekoRadius.card),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.clickable { entry.user?.id?.let(vm.socialVm::loadProfile) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Avatar(entry.user, 24.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    entry.user?.displayName ?: tr("用户"),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            SongLine(song)
+            FilledTonalButton(onClick = { vm.socialVm.listenTogether(entry) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("一起听"))
+            }
+        }
+    }
+}
+
+/** 收藏或评论了一首歌。 */
+@Composable
+private fun ActivityCard(vm: PlayerViewModel, item: SocialFeedItem) {
+    val song = item.song ?: return
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(NekoRadius.card),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.clickable { item.user?.id?.let(vm.socialVm::loadProfile) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Avatar(item.user, 32.dp)
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(
+                        (item.user?.displayName ?: tr("用户")) + " " + activityVerb(item.type),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        shortTime(item.createdAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SongLine(song, Modifier.weight(1f))
+                TextButton(onClick = { vm.socialVm.play(song) }) { Text(tr("播放")) }
+            }
+        }
+    }
+}
+
+internal fun activityVerb(type: String): String = when (type) {
+    "favorite" -> tr("收藏了")
+    "comment" -> tr("评论了")
+    else -> tr("分享了")
+}
+
+@Composable
+private fun SongLine(song: SocialSong, modifier: Modifier = Modifier, detail: String? = null) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Artwork(song.pc, size = 44.dp, thumbnail = 120)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                song.nm.ifBlank { tr("未知歌曲") },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                listOfNotNull(song.ar.ifBlank { tr("未知歌手") }, detail).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -582,9 +704,10 @@ private fun DiscoverTab(vm: PlayerViewModel, state: SocialUiState) {
     }
 }
 
+/** 用户主页：资料、正在听、最近在听、听得最多、动态；自己的主页还能改公开范围。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProfileSheet(vm: PlayerViewModel, state: SocialUiState) {
+internal fun ProfileSheet(vm: PlayerViewModel, state: SocialUiState) {
     var blockConfirm by remember { mutableStateOf(false) }
     NekoBottomSheet(onDismissRequest = { vm.socialVm.closeProfile() }) {
         val profile = state.profile
@@ -595,58 +718,7 @@ private fun ProfileSheet(vm: PlayerViewModel, state: SocialUiState) {
             return@NekoBottomSheet
         }
         if (profile == null) return@NekoBottomSheet
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = NekoSpace.xl).padding(bottom = NekoSpace.xl),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Avatar(profile, 76.dp)
-            Spacer(Modifier.height(NekoSpace.md))
-            Text(profile.displayName, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "@${profile.username}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (profile.bio.isNotBlank()) {
-                Spacer(Modifier.height(NekoSpace.sm))
-                Text(profile.bio, style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.height(NekoSpace.md))
-            Row(horizontalArrangement = Arrangement.spacedBy(NekoSpace.xl)) {
-                Text(tr("{count} 粉丝", "count" to profile.followers), style = MaterialTheme.typography.labelLarge)
-                Text(tr("{count} 关注", "count" to profile.following), style = MaterialTheme.typography.labelLarge)
-            }
-            Spacer(Modifier.height(NekoSpace.lg))
-            if (profile.isSelf) {
-                Text(tr("私信接收范围"), style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
-                    FilterChip(
-                        selected = state.dmPolicy == "everyone",
-                        onClick = { vm.socialVm.savePreferences("everyone") },
-                        label = { Text(tr("所有人")) }
-                    )
-                    FilterChip(
-                        selected = state.dmPolicy == "following",
-                        onClick = { vm.socialVm.savePreferences("following") },
-                        label = { Text(tr("我关注的人")) }
-                    )
-                }
-                LaunchedEffect(Unit) { vm.socialVm.loadPreferences() }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
-                    Button(onClick = { vm.socialVm.toggleFollow(profile) }) {
-                        Text(if (profile.isFollowing) tr("已关注") else tr("关注"))
-                    }
-                    OutlinedButton(onClick = {
-                        vm.socialVm.closeProfile()
-                        vm.socialVm.openChat(profile.id)
-                    }) { Text(tr("私信")) }
-                    OutlinedButton(onClick = { blockConfirm = true }) {
-                        Text(if (profile.blocked) tr("取消拉黑") else tr("拉黑"))
-                    }
-                }
-            }
-        }
+        ProfileContent(vm, state, profile) { blockConfirm = true }
     }
     if (blockConfirm) {
         val profile = state.profile ?: return
@@ -662,6 +734,175 @@ private fun ProfileSheet(vm: PlayerViewModel, state: SocialUiState) {
             },
             dismissButton = { TextButton(onClick = { blockConfirm = false }) { Text(tr("取消")) } }
         )
+    }
+}
+
+@Composable
+private fun ProfileContent(vm: PlayerViewModel, state: SocialUiState, profile: SocialProfile, onBlock: () -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = NekoSpace.xl, end = NekoSpace.xl, bottom = NekoSpace.xl),
+        verticalArrangement = Arrangement.spacedBy(NekoSpace.sm)
+    ) {
+        item(key = "head") { ProfileHeader(vm, profile, state, onBlock) }
+        profile.listening?.let { entry ->
+            item(key = "now") {
+                SectionTitle(tr("正在听"))
+                if (profile.isSelf) {
+                    entry.song?.let { SongLine(it, detail = entry.platform.ifBlank { null }) }
+                } else {
+                    ListeningCard(vm, entry.copy(user = entry.user ?: profile), Modifier.fillMaxWidth())
+                }
+            }
+        }
+        if (profile.listeningHidden) {
+            item(key = "hidden") { HiddenNote(tr("对方没有向你公开听歌记录")) }
+        } else {
+            playSection(vm, "recent", tr("最近在听"), profile.recentSongs.take(5)) { shortTime(it.lastAt) }
+            playSection(vm, "top", tr("听得最多"), profile.topSongs.take(5)) { tr("{count} 次", "count" to it.count) }
+            if (profile.recentSongs.isEmpty() && profile.listening == null) {
+                item(key = "noplays") { HiddenNote(tr("还没有听歌记录")) }
+            }
+        }
+        if (!profile.activityHidden && profile.activities.isNotEmpty()) {
+            item(key = "acts") { SectionTitle(tr("动态")) }
+            items(profile.activities.take(10), key = { "a" + it.id }) { act ->
+                val song = act.song ?: act.share?.song ?: return@items
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SongLine(song, Modifier.weight(1f), detail = activityVerb(act.type) + " · " + shortTime(act.createdAt))
+                    TextButton(onClick = { vm.socialVm.play(song) }) { Text(tr("播放")) }
+                }
+                if (act.text.isNotBlank()) {
+                    Text(
+                        act.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 54.dp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (profile.isSelf) item(key = "privacy") { PrivacySettings(vm, state.preferences) }
+    }
+}
+
+@Composable
+private fun ProfileHeader(vm: PlayerViewModel, profile: SocialProfile, state: SocialUiState, onBlock: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(profile, 76.dp)
+        Spacer(Modifier.height(NekoSpace.md))
+        Text(profile.displayName, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            listOfNotNull(
+                "@${profile.username}",
+                when {
+                    profile.isFollowing && profile.followsYou -> tr("互相关注")
+                    profile.followsYou -> tr("关注了你")
+                    else -> null
+                }
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (profile.bio.isNotBlank()) {
+            Spacer(Modifier.height(NekoSpace.sm))
+            Text(profile.bio, style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.height(NekoSpace.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(NekoSpace.xl)) {
+            Text(tr("{count} 粉丝", "count" to profile.followers), style = MaterialTheme.typography.labelLarge)
+            Text(tr("{count} 关注", "count" to profile.following), style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.height(NekoSpace.lg))
+        if (!profile.isSelf) {
+            Row(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+                Button(onClick = { vm.socialVm.toggleFollow(profile) }) {
+                    Text(if (profile.isFollowing) tr("已关注") else tr("关注"))
+                }
+                OutlinedButton(onClick = {
+                    vm.socialVm.closeProfile()
+                    vm.socialVm.openChat(profile.id)
+                }) { Text(tr("私信")) }
+                OutlinedButton(onClick = onBlock) {
+                    Text(if (profile.blocked) tr("取消拉黑") else tr("拉黑"))
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.playSection(
+    vm: PlayerViewModel,
+    key: String,
+    title: String,
+    plays: List<top.nekoh2o.player.data.social.SocialPlay>,
+    detail: (top.nekoh2o.player.data.social.SocialPlay) -> String
+) {
+    if (plays.isEmpty()) return
+    item(key = key) { SectionTitle(title) }
+    items(plays, key = { key + (it.song?.let { s -> s.source + s.id + s.hash + s.providerMediaId } ?: "") + it.lastAt }) { play ->
+        val song = play.song ?: return@items
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SongLine(song, Modifier.weight(1f), detail = detail(play))
+            TextButton(onClick = { vm.socialVm.play(song) }) { Text(tr("播放")) }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = NekoSpace.md))
+}
+
+@Composable
+private fun HiddenNote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = NekoSpace.md)
+    )
+}
+
+/** 自己主页底部：私信、听歌记录、动态分别给谁看。 */
+@Composable
+private fun PrivacySettings(vm: PlayerViewModel, prefs: SocialPreferences) {
+    LaunchedEffect(Unit) { vm.socialVm.loadPreferences() }
+    Column(Modifier.fillMaxWidth().padding(top = NekoSpace.lg), verticalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+        Text(tr("隐私"), style = MaterialTheme.typography.titleMedium)
+        ChoiceRow(
+            tr("私信接收范围"),
+            listOf("everyone" to tr("所有人"), "following" to tr("我关注的人")),
+            prefs.dmPolicy
+        ) { vm.socialVm.savePreferences(prefs.copy(dmPolicy = it)) }
+        ChoiceRow(tr("正在听和听歌记录给谁看"), visibilityChoices(), prefs.listening) {
+            vm.socialVm.savePreferences(prefs.copy(listening = it))
+        }
+        ChoiceRow(tr("收藏和评论动态给谁看"), visibilityChoices(), prefs.activity) {
+            vm.socialVm.savePreferences(prefs.copy(activity = it))
+        }
+    }
+}
+
+internal fun visibilityChoices() = listOf(
+    SocialVisibility.NONE to tr("仅自己"),
+    SocialVisibility.MUTUAL to tr("互相关注"),
+    SocialVisibility.FOLLOWERS to tr("关注我的人"),
+    SocialVisibility.EVERYONE to tr("所有人")
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChoiceRow(title: String, choices: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Column {
+        Text(title, style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+            choices.forEach { (value, label) ->
+                FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })
+            }
+        }
     }
 }
 

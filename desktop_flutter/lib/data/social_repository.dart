@@ -157,11 +157,51 @@ class SocialRepository {
     );
   }
 
-  Future<List<SocialShare>> feed() async {
+  Future<List<SocialFeedItem>> feed() async {
     final body = await _call('social/feed');
+    if (body['items'] is List) {
+      return [for (final row in socialMaps(body['items'])) SocialFeedItem.fromJson(row)];
+    }
     return [
-      for (final row in socialMaps(body['shares'])) SocialShare.fromJson(row),
+      for (final row in socialMaps(body['shares'])) SocialFeedItem.ofShare(SocialShare.fromJson(row)),
     ];
+  }
+
+  Future<List<SocialListening>> friendsListening() async {
+    final body = await _call('social/listening');
+    return [for (final row in socialMaps(body['listening'])) SocialListening.fromJson(row)];
+  }
+
+  Future<void> reportListening(Map<String, dynamic> song, String platform, Duration position, Duration duration) async {
+    await _call(
+      'social/listening',
+      method: 'PUT',
+      body: {
+        'song': song,
+        'platform': platform,
+        'positionMs': position.inMilliseconds,
+        'durationMs': duration.inMilliseconds,
+      },
+    );
+  }
+
+  Future<void> stopListening() async {
+    await _call('social/listening', method: 'DELETE');
+  }
+
+  /// 收藏（[ref] 为空）或评论（[ref] 是本站评论 ID）。
+  Future<void> recordActivity(
+    String kind,
+    Map<String, dynamic> song,
+    String platform, {
+    String ref = '',
+    bool removed = false,
+  }) async {
+    await _call(
+      'social/activities',
+      method: 'POST',
+      body: {'kind': kind, 'song': song, 'platform': platform, 'ref': ref, 'removed': removed},
+    );
   }
 
   Future<SocialShare> createShare({
@@ -211,17 +251,13 @@ class SocialRepository {
     final body = await _call('social/preferences');
     final value = body['preferences'];
     if (value is! Map<String, dynamic>) return const SocialPreferences();
-    return SocialPreferences(dmPolicy: value['dmPolicy']?.toString() ?? 'everyone');
+    return SocialPreferences.fromJson(value);
   }
 
-  Future<SocialPreferences> savePreferences(String policy) async {
-    final body = await _call(
-      'social/preferences',
-      method: 'PUT',
-      body: {'dmPolicy': policy},
-    );
+  Future<SocialPreferences> savePreferences(SocialPreferences prefs) async {
+    final body = await _call('social/preferences', method: 'PUT', body: prefs.toJson());
     final value = body['preferences'];
-    if (value is! Map<String, dynamic>) return SocialPreferences(dmPolicy: policy);
-    return SocialPreferences(dmPolicy: value['dmPolicy']?.toString() ?? policy);
+    if (value is! Map<String, dynamic>) return prefs;
+    return SocialPreferences.fromJson(value);
   }
 }

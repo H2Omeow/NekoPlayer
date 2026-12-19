@@ -224,7 +224,9 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onClose = { editing = null }
         )
     }
-    if (showComments && cur != null) SongCommentsSheet(cur) { showComments = false }
+    if (showComments && cur != null) {
+        SongCommentsSheet(cur, onOpenProfile = { vm.socialVm.loadProfile(it) }) { showComments = false }
+    }
     if (showQueue) QueueSheet(vm, onDismiss = { showQueue = false })
     if (showFloatingPermDialog) {
         NekoAlertDialog(

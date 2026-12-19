@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens.cloud
 
+import top.nekoh2o.player.data.cloud.CloudTier
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -88,7 +89,7 @@ internal fun CloudFilesContent(files: List<CloudFile>, state: CloudState?, actio
     if (files.isEmpty()) {
         EmptyState(
             Icons.Outlined.CloudUpload, tr("还没有上传任何文件"),
-            description = if (state == null || state.tier.free) tr("视频最多 50MB，图片 5MB，音乐 25MB，自定义文件 1GB") else tr("文件数量和大小都不限"),
+            description = state?.tier?.let(::fileLimitText),
             action = { Button(onClick = actions.upload) { Text(tr("上传文件")) } }
         )
         return
@@ -215,5 +216,20 @@ private fun FileRow(file: CloudFile, selected: Boolean?, actions: FileActions, o
                 }
             }
         }
+    }
+}
+
+/** 上传前的说明，数字按服务器后台的设置来。 */
+internal fun fileLimitText(tier: CloudTier): String? {
+    if (!tier.free) return tr("文件数量和大小都不限")
+    val limits = tier.fileLimits ?: return null
+    fun size(bytes: Long) = if (bytes > 0) formatBytes(bytes) else tr("不限")
+    return when {
+        limits.all { it == 0L } -> tr("单个文件大小不限")
+        limits.distinct().size == 1 -> tr("每个文件最多 {size}", "size" to size(limits[0]))
+        else -> tr(
+            "视频最多 {video}，图片 {image}，音乐 {audio}，自定义文件 {custom}",
+            "video" to size(limits[0]), "image" to size(limits[1]), "audio" to size(limits[2]), "custom" to size(limits[3])
+        )
     }
 }

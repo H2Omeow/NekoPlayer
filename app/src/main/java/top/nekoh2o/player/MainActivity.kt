@@ -123,6 +123,8 @@ class MainActivity : ComponentActivity() {
 
                 // 分享弹窗放在最上层，歌曲列表、聊天和全屏播放器共用
                 ShareSongSheet(vm)
+                // 用户主页同理：社区、评论区都能打开
+                top.nekoh2o.player.ui.social.SocialProfileHost(vm)
 
                 // 启动后按设置自动检查更新，有新版本时弹窗
                 top.nekoh2o.player.ui.screens.UpdatePrompt()

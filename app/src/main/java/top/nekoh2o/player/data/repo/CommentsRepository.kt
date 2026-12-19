@@ -65,14 +65,16 @@ class CommentsRepository {
             }
         }
     }
-    suspend fun send(source: String, song: Song, content: String, parent: SongComment?, page: CommentPage) {
+    /** 发评论；本站评论返回新评论的 ID（社区动态要用），其他来源返回 null。 */
+    suspend fun send(source: String, song: Song, content: String, parent: SongComment?, page: CommentPage): String? {
         require(content.trim().isNotEmpty() && content.length<=2000) { tr("评论需为 1–2000 个字符") }
         requireAccount(source)
-        when(source) {
+        return when(source) {
             "netease" -> {
                 val args=mutableMapOf("id" to song.id.toString(),"type" to "0","t" to if(parent==null) "1" else "2","content" to content.trim())
                 parent?.let { args["commentId"]=it.id }
                 nc.post("comment",args).checkedNc()
+                null
             }
             "kugou" -> {
                 require(page.specialId.isNotBlank()) { tr("无法识别酷狗评论资源，请刷新") }
@@ -84,8 +86,10 @@ class CommentsRepository {
                     args["is_t"]=if(it.parentId.isBlank()) "1" else "0"
                 }
                 kg.post(if(parent==null) "comment/music/send" else "comment/floor/send",CookieStore.kgPlatformValue(),args).kugouBody().checkedKgMutation()
+                null
             }
             else -> site("POST","comments",body=buildJsonObject { put("song",songKey(song));put("content",content.trim());parent?.let { put("parentId",it.id) } })
+                .obj("comment").text("id").ifBlank { null }
         }
     }
     suspend fun like(source: String, song: Song, comment: SongComment, page: CommentPage) {

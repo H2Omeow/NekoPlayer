@@ -740,14 +740,19 @@ class PlayerController extends ChangeNotifier {
     _notify();
   });
 
+  /// 收藏状态变了（社区动态用）。
+  void Function(Track track, bool favorite)? onFavoriteChanged;
+
   void toggleFavorite(Track track) {
     if (!tracks.any((item) => item.path == track.path)) {
       tracks = [...tracks, track];
     }
-    if (!favorites.remove(track.path)) favorites.add(track.path);
+    final favorite = !favorites.remove(track.path);
+    if (favorite) favorites.add(track.path);
     _touch('favorites');
     _persist();
     _notify();
+    onFavoriteChanged?.call(track, favorite);
   }
 
   String? createPlaylist(String name) {

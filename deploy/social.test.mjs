@@ -259,3 +259,82 @@ test('share HTML escapes user content and hides options', async () => {
   assert.ok(revoked.includes('noindex'));
   assert.ok(revoked.includes('revoked'));
 });
+
+const follow = async (store, a, b) => store.follow(a, b, true);
+
+test('listening and history follow each person\'s privacy setting, mutual by default', async () => {
+  const { store, clock } = setup();
+  await store.reportListening(A, { song: song(), platform: '网易云音乐', positionMs: 1000, durationMs: 200000 });
+  await follow(store, B, A);
+  assert.deepEqual(await store.friendsListening(B), [], '只有 B 关注 A，默认看不到');
+  let profile = await store.getProfile(A, B);
+  assert.equal(profile.listeningHidden, true);
+  assert.deepEqual(profile.recentSongs, []);
+  await follow(store, A, B);
+  const [entry] = await store.friendsListening(B);
+  assert.equal(entry.user.id, A);
+  assert.equal(entry.song.nm, '夜曲');
+  assert.equal(entry.positionMs, 1000);
+  profile = await store.getProfile(A, B);
+  assert.equal(profile.followsYou, true);
+  assert.equal(profile.recentSongs[0].count, 1);
+  assert.equal((await store.getProfile(A, '')).listeningHidden, true, '没登录的人看不到');
+  assert.equal((await store.getProfile(A, C)).listeningHidden, true);
+
+  await store.setPreferences(A, { listening: 'everyone' });
+  assert.equal((await store.getProfile(A, C)).recentSongs.length, 1);
+  assert.equal((await store.getPreferences(A)).dmPolicy, 'everyone', '只改给出的项');
+  await store.setPreferences(A, { listening: 'none' });
+  assert.deepEqual(await store.friendsListening(B), []);
+  assert.equal((await store.getProfile(A, A)).recentSongs.length, 1, '自己总能看到');
+  await assert.rejects(store.setPreferences(A, { listening: 'friends' }), /公开范围/);
+
+  await store.setPreferences(A, { listening: 'mutual' });
+  clock.value += 4 * 60 * 1000;
+  assert.deepEqual(await store.friendsListening(B), [], '太久没报告就不算在听');
+  await store.stopListening(A);
+  assert.equal((await store.getProfile(A, B)).listening, null);
+});
+
+test('plays count a song again only after a new song or a long gap', async () => {
+  const { store, clock } = setup();
+  const report = (s) => store.reportListening(A, { song: s, positionMs: 0, durationMs: 1000 });
+  await report(song());
+  clock.value += 90 * 1000;
+  await report(song());
+  await report(song({ id: 456, nm: '晴天' }));
+  clock.value += 40 * 60 * 1000;
+  await report(song({ id: 456, nm: '晴天' }));
+  const profile = await store.getProfile(A, A);
+  assert.deepEqual(profile.topSongs.map((p) => [p.song.nm, p.count]), [['晴天', 2], ['夜曲', 1]]);
+  assert.equal(profile.recentSongs[0].song.nm, '晴天');
+});
+
+test('timeline mixes shares, favorites and comments of people I follow', async () => {
+  const comments = new Map([['c1', { author: A, content: '好听', deleted: 0 }]]);
+  const { store, clock } = setup({ findComment: (id) => comments.get(id) || null });
+  await follow(store, B, A);
+  await follow(store, A, B);
+  await store.createShare(A, { song: song(), platform: '网易云音乐' });
+  clock.value += 1000;
+  await store.recordActivity(A, { kind: 'favorite', song: song({ id: 9, nm: '稻香' }) });
+  clock.value += 1000;
+  await store.recordActivity(A, { kind: 'comment', song: song(), ref: 'c1' });
+  await assert.rejects(store.recordActivity(B, { kind: 'comment', song: song(), ref: 'c1' }), /评论不存在/, '不能冒用别人的评论');
+  let items = await store.timeline(B);
+  assert.deepEqual(items.map((item) => item.type), ['comment', 'favorite', 'share']);
+  assert.equal(items[0].text, '好听');
+  assert.equal(items[1].song.nm, '稻香');
+
+  comments.get('c1').deleted = 1;
+  await store.recordActivity(A, { kind: 'favorite', song: song({ id: 9, nm: '稻香' }), removed: true });
+  items = await store.timeline(B);
+  assert.deepEqual(items.map((item) => item.type), ['share'], '删了评论、取消收藏后不再显示');
+
+  await store.recordActivity(A, { kind: 'favorite', song: song({ id: 10, nm: '七里香' }) });
+  await store.setPreferences(A, { activity: 'none' });
+  assert.deepEqual((await store.timeline(B)).map((item) => item.type), ['share'], '关掉动态后收藏不显示');
+  assert.deepEqual((await store.getProfile(A, B)).activities, []);
+  await store.setBlock(B, A, true);
+  assert.deepEqual(await store.timeline(B), []);
+});

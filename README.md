@@ -4,7 +4,7 @@
 
 面向 Android、Windows 与 Linux 的音乐与视频播放器。音乐侧接入网易云、酷狗及聚合音源，视频侧直连 B 站；同时提供账号同步、社区、文件云存储与管理后台。
 
-当前版本为 **v1.8.2**（Android `versionCode 48`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.8.2 更新说明](docs/RELEASE_v1.8.2.md)
+当前版本为 **v1.8.3**（Android `versionCode 49`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.8.3 更新说明](docs/RELEASE_v1.8.3.md)
 
 ## 下载与安装
 
@@ -14,14 +14,17 @@
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | 按系统架构选择安装包 |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | 需要 GTK 3 和 libmpv |
 
-发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.2/NekoPlayer-v1.8.2.apk) · [v1.8.2 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.2) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.3/NekoPlayer-v1.8.3.apk) · [v1.8.3 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.3) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
 
-## v1.8.2 更新
+## v1.8.3 更新
 
-- 修复安卓上 B 站的歌拖动进度条后卡住的问题：优先使用 B 站自己的服务器，地址断掉时自动换下一个。
-- 安卓播放出错后会提示，再拖动或点播放会重新加载。
+- 社区：关注动态里能看到关注的人正在听什么，点「一起听」从对方的进度开始放；收藏和本站评论也会出现在动态里。
+- 个人主页显示正在听、最近在听和听得最多；在评论区点头像或名字可以打开对方的主页。
+- 新增社区隐私设置：听歌记录和动态分别选择给谁看，默认只给互相关注的人看。
+- 启动时直接显示已保存的登录信息，再在后台核对，不再一开始显示未登录。
+- 云存储上传说明里的文件大小改为按服务器的设置显示。
 
-详见 [v1.8.2 发布说明](docs/RELEASE_v1.8.2.md)。上一版的主要变化见 [v1.8.1 发布说明](docs/RELEASE_v1.8.1.md)。
+详见 [v1.8.3 发布说明](docs/RELEASE_v1.8.3.md)。上一版的主要变化见 [v1.8.2 发布说明](docs/RELEASE_v1.8.2.md)。
 
 ## 功能
 

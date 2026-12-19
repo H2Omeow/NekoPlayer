@@ -84,4 +84,16 @@ interface SocialApi {
 
     @GET("social/unread")
     suspend fun unread(): SocialUnreadResp
+
+    @GET("social/listening")
+    suspend fun listening(): SocialListeningResp
+
+    @PUT("social/listening")
+    suspend fun reportListening(@Body body: ListeningRequest): SocialOkResp
+
+    @DELETE("social/listening")
+    suspend fun stopListening(): SocialOkResp
+
+    @POST("social/activities")
+    suspend fun recordActivity(@Body body: ActivityRequest): SocialOkResp
 }

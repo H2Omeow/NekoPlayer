@@ -65,7 +65,10 @@ import top.nekoh2o.player.data.repo.LyricSource
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.SongLyric
 import top.nekoh2o.player.data.plugins.PluginStore
+import top.nekoh2o.player.data.repo.LoginCheck
+import top.nekoh2o.player.data.repo.SavedLogin
 import top.nekoh2o.player.data.repo.UserRepository
+import top.nekoh2o.player.data.repo.checkLoginPatiently
 import top.nekoh2o.player.data.sync.LocalSyncData
 import top.nekoh2o.player.data.sync.SyncEngine
 import top.nekoh2o.player.data.sync.SyncSection
@@ -208,6 +211,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val socialVm = top.nekoh2o.player.ui.social.SocialViewModel(app) { song, progress ->
         playSharedSong(song, progress)
     }
+    private val socialRepo by lazy { top.nekoh2o.player.data.social.SocialRepository() }
+    private val listeningReporter = top.nekoh2o.player.data.social.ListeningReporter()
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
@@ -249,16 +254,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 ApiFactory.awaitReady()
             }.onFailure { Log.e(TAG, "等待网络层初始化失败", it) }
             _ui.value = _ui.value.copy(quality = CookieStore.level)
+            runCatching { showSavedLogin() }.onFailure { Log.e(TAG, "读取保存的登录失败", it) }
+            // 核对登录不用等酷狗初始化
+            launch {
+                runCatching { refreshLoginInternal() }
+                    .onFailure { Log.e(TAG, "刷新登录状态失败", it) }
+            }
             // 初始化酷狗（确保 dfid 存在）；网络失败不能影响应用启动
             runCatching { kgRepo.ensureInitialized() }
                 .onFailure { Log.w(TAG, "酷狗设备初始化失败，稍后自动重试", it) }
-            runCatching { refreshLoginInternal() }
-                .onFailure { Log.e(TAG, "刷新登录状态失败", it) }
             // 检测网易云 Cookie 有效性
             runCatching { checkNcCookieValidity() }
                 .onFailure { Log.e(TAG, "检测网易云登录状态失败", it) }
         }
         refreshWallpaper(_ui.value.settings.landscapeMode)
+        // 一直在放时定期告诉社区，停下一会儿后说停了
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                tickListening()
+            }
+        }
 
         // 订阅下载任务实时进度 + 载入已下载列表
         viewModelScope.launch {
@@ -318,6 +334,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.value = _ui.value.copy(isPlaying = isPlaying)
                     updateProgressLoop()
                     if (isPlaying) VideoNow.onMusicPlaying()
+                    tickListening()
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     // 启动时恢复上次的歌、还没点播放，这时失败不打扰
@@ -325,6 +342,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     onSongChanged()
+                    tickListening()
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     syncFromController()
@@ -374,6 +392,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         if (!c.isPlaying && !c.isStalled) stopProgressLoop()
         else if (progressJob?.isActive != true) startProgressLoop()
+    }
+
+    /** 告诉社区正在听什么；什么时候该说由 [listeningReporter] 决定。 */
+    private fun tickListening() {
+        if (!_ui.value.loggedIn) {
+            listeningReporter.reset()
+            return
+        }
+        val c = controller ?: return
+        val song = queue.getOrNull(c.currentMediaItemIndex)
+        val position = c.currentPosition
+        val duration = c.duration.takeIf { it > 0 } ?: 0L
+        when (val action = listeningReporter.update(System.currentTimeMillis(), song, c.isPlaying)) {
+            is top.nekoh2o.player.data.social.ListeningReporter.Action.Report -> viewModelScope.launch {
+                runCatching { socialRepo.reportListening(action.song, position, duration) }
+                    .onFailure { listeningReporter.reset() }
+            }
+            top.nekoh2o.player.data.social.ListeningReporter.Action.Stop -> viewModelScope.launch {
+                runCatching { socialRepo.stopListening() }
+            }
+            null -> Unit
+        }
     }
 
     private fun onSongChanged() {
@@ -994,6 +1034,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val nowFav = libraryVm.toggleFavorite(song)
         pushMineToState()
         toast(if (nowFav) tr("已收藏") else tr("已取消收藏"))
+        // 关注你的人能在动态里看到（按你的公开设置）
+        if (_ui.value.loggedIn) viewModelScope.launch {
+            runCatching { socialRepo.recordActivity("favorite", song, removed = !nowFav) }
+                .onFailure { Log.w(TAG, "记录收藏动态失败", it) }
+        }
     }
     fun isFav(song: Song) = libraryVm.isFavorite(song)
 
@@ -1393,43 +1438,53 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 启动时先显示保存的账号，不等网络；登录是否有效由 [refreshLoginInternal] 在后台核对。 */
+    private fun showSavedLogin() {
+        if (CookieStore.appTokenValue().isEmpty()) return
+        val saved = SavedLogin.decode(CookieStore.appUserValue()) ?: return
+        _ui.value = _ui.value.copy(user = saved, loggedIn = true)
+        cloudSync.bindAccount(saved.id)
+    }
+
+    /** 上次核对没有结论（连不上），回到前台时再试。 */
+    @Volatile private var loginUnchecked = false
+
+    /**
+     * 向服务器核对保存的登录。只有服务器明确说失效才退出；
+     * 连不上时保留现有的登录状态，稍后再试，不会显示成「未登录」。
+     */
     private suspend fun refreshLoginInternal() {
-        android.util.Log.d("PlayerViewModel", "refreshLoginInternal() - calling fetchMe()")
-
-        var attempts = 0
-        var lastError: Exception? = null
-
-        while (attempts < 3) {
-            attempts++
-            android.util.Log.d("PlayerViewModel", "refreshLoginInternal() - attempt $attempts/3")
-
-            val u = runCatching { userRepo.fetchMe() }.getOrElse { e ->
-                lastError = e as? Exception
-                android.util.Log.e("PlayerViewModel", "refreshLoginInternal() - attempt $attempts failed: ${e.message}")
-                null
-            }
-
-            if (u != null) {
-                android.util.Log.d("PlayerViewModel", "refreshLoginInternal() - success: $u")
+        if (CookieStore.appTokenValue().isEmpty()) {
+            loginUnchecked = false
+            return
+        }
+        when (val result = checkLoginPatiently(wait = { kotlinx.coroutines.delay(1000L * it) }) { userRepo.checkMe() }) {
+            is LoginCheck.Valid -> {
+                loginUnchecked = false
+                val u = result.user
                 _ui.value = _ui.value.copy(user = u, loggedIn = true)
+                CookieStore.setAppUser(SavedLogin.encode(u))
                 // 先绑定账号，再自动同步；同步层先 GET，失败则不会上传任何内容
                 cloudSync.bindAccount(u.id)
                 cloudSync.onLoggedIn()
                 // 登录成功后检测网易云 Cookie 有效性
                 checkNcCookieValidity()
-                return
             }
-
-            // 失败后等待一小段时间再重试
-            if (attempts < 3) {
-                kotlinx.coroutines.delay(500L * attempts)
+            LoginCheck.Expired -> {
+                loginUnchecked = false
+                Log.w(TAG, "登录已失效")
+                CookieStore.clearAppToken()
+                _ui.value = _ui.value.copy(user = null, loggedIn = false)
+                cloudSync.onLoggedOut()
+                toast(tr("登录已失效，请重新登录"))
+            }
+            LoginCheck.Unknown -> {
+                loginUnchecked = true
+                Log.w(TAG, "暂时无法核对登录状态，保留现有状态")
+                // 还没显示过账号（刚从旧版本升级、没有保存的账号信息）才提示
+                if (!_ui.value.loggedIn) toast(tr("网络异常，暂时无法获取账号信息"))
             }
         }
-
-        // 三次失败后提示
-        android.util.Log.e("PlayerViewModel", "refreshLoginInternal() - all attempts failed")
-        _ui.value = _ui.value.copy(user = null, loggedIn = false)
-        toast(tr("网络异常或登录已失效，请重新登录"))
     }
 
     fun onSsoLoggedIn() = refreshLogin()
@@ -1469,6 +1524,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Activity 回到前台时调用，同步层自行节流。 */
     fun onAppForeground() {
         cloudSync.onForeground()
+        if (loginUnchecked) refreshLogin()
         // 启动时播放服务连接失败的话，回到前台再试一次
         if (controller == null) {
             controllerRetryJob?.cancel()
@@ -1480,6 +1536,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         viewModelScope.launch {
+            runCatching { socialRepo.stopListening() }
+            listeningReporter.reset()
             userRepo.logout()
             ApiFactory.cookieJar.clear()
             CookieStore.clearAppToken()

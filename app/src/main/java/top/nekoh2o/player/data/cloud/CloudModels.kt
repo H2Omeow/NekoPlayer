@@ -37,15 +37,22 @@ data class CloudTier(
     /** 数字的来历，例如「= 免费 × 3.25」。 */
     val storageNote: String = "",
     val trafficNote: String = "",
-    val expiresAt: Long = 0
+    val expiresAt: Long = 0,
+    /** 单个视频、图片、音乐、自定义文件的大小上限，0 表示不限；服务器没给时为空。 */
+    val fileLimits: List<Long>? = null
 ) {
     val free: Boolean get() = id == "free"
 
     constructor(id: String, json: JsonObject) : this(
         id, json.text("label").ifEmpty { id }, json.text("price"), json.long("storageBytes"), json.long("fiveBytes"),
         if ("weekBytes" in json) json.long("weekBytes") else json.long("trafficBytes"), json.int("weekCardDays"),
-        json.child("notes").text("storage"), json.child("notes").text("traffic"), json.long("expiresAt")
+        json.child("notes").text("storage"), json.child("notes").text("traffic"), json.long("expiresAt"),
+        LIMIT_KEYS.takeIf { keys -> keys.all { it in json } }?.map(json::long)
     )
+
+    private companion object {
+        val LIMIT_KEYS = listOf("maxVideo", "maxImage", "maxAudio", "maxCustom")
+    }
 }
 
 data class CloudMeter(val used: Long, val limit: Long, val resetAt: Long = 0) {

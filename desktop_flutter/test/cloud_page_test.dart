@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/appearance_controller.dart';
+import 'package:nekoplayer_desktop/cloud/cloud_files_client.dart';
 import 'package:nekoplayer_desktop/cloud/cloud_transfers.dart';
 import 'package:nekoplayer_desktop/ui/cloud/meme_text.dart';
 import 'package:nekoplayer_desktop/ui/cloud_files_page.dart';
@@ -217,5 +218,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
+  });
+
+  test('上传说明里的大小按服务器的设置', () {
+    CloudTier free(List<int>? limits) =>
+        CloudTier(id: 'free', label: '免费', price: 0, storageBytes: 1, fiveBytes: 1, weekBytes: 1, fileLimits: limits);
+    expect(fileLimitText(free([1 << 30, 1 << 30, 1 << 30, 1 << 30])), '每个文件最多 1GB');
+    expect(fileLimitText(free([50 << 20, 5 << 20, 0, 1 << 30])), '视频最多 50MB，图片 5MB，音乐 不限，自定义文件 1GB');
+    expect(fileLimitText(free(null)), isNull);
+    expect(
+      CloudTier.fromJson('free', {'maxVideo': 1, 'maxImage': 2, 'maxAudio': 3, 'maxCustom': 4}).fileLimits,
+      [1, 2, 3, 4],
+    );
   });
 }

@@ -306,110 +306,133 @@ class _SocialPageState extends State<SocialPage> {
 
   Widget _feed(BuildContext context) {
     final feed = social.feed;
-    if (social.loadingFeed && feed.isEmpty) {
+    final listening = social.listening;
+    if (social.loadingFeed && feed.isEmpty && listening.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (feed.isEmpty) {
+    if (feed.isEmpty && listening.isEmpty) {
       return _empty(
         context,
         Icons.people_outline_rounded,
         tr('还没有关注动态'),
-        tr('去「发现」关注喜欢的人，这里会出现他们分享的歌曲。'),
+        tr('去「发现」关注喜欢的人。他们正在听的歌、分享、收藏和评论都会出现在这里。'),
       );
     }
-    return ListView.builder(
+    return ListView(
       padding: const EdgeInsets.all(NekoSpace.lg),
-      itemCount: feed.length,
-      itemBuilder: (context, index) {
-        final share = feed[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: NekoSpace.md),
-          child: Padding(
-            padding: const EdgeInsets.all(NekoSpace.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkWell(
-                  onTap: share.sharer == null
-                      ? null
-                      : () => unawaited(social.loadProfile(share.sharer!.id)),
-                  child: Row(
-                    children: [
-                      _Avatar(profile: share.sharer, size: 32),
-                      const SizedBox(width: NekoSpace.sm),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(share.sharer?.displayName ?? tr('用户')),
-                          Text(
-                            '${_shortTime(share.createdAt)} · ${tr(share.platform)}',
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: NekoSpace.sm),
-                Row(
-                  children: [
-                    if (share.track != null)
-                      Artwork(track: share.track, size: 56)
-                    else
-                      const SizedBox(width: 56, height: 56),
-                    const SizedBox(width: NekoSpace.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            share.song['nm']?.toString() ?? tr('未知歌曲'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          Text(
-                            share.song['ar']?.toString() ?? tr('未知歌手'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                if (share.message.isNotEmpty) ...[
-                  const SizedBox(height: NekoSpace.sm),
-                  Text(share.message),
-                ],
-                if (share.lyricSnippet.isNotEmpty) ...[
-                  const SizedBox(height: NekoSpace.sm),
-                  Text(
-                    share.lyricSnippet,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-                Row(
-                  children: [
-                    TextButton(
-                      onPressed: share.track == null
-                          ? null
-                          : () => unawaited(_play(share.track!, share.progress)),
-                      child:       Text(tr('播放')),
-                    ),
-                    TextButton(
-                      onPressed: () => _openSharePage(share.token),
-                      child:       Text(tr('查看分享')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+      children: [
+        if (listening.isNotEmpty) ...[
+          Text(tr('正在听'), style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: NekoSpace.sm),
+          Wrap(
+            spacing: NekoSpace.md,
+            runSpacing: NekoSpace.md,
+            children: [
+              for (final entry in listening)
+                SizedBox(width: 260, child: ListeningCard(social: social, entry: entry)),
+            ],
           ),
-        );
-      },
+          const SizedBox(height: NekoSpace.lg),
+        ],
+        for (final item in feed)
+          if (item.type == 'share' && item.share != null)
+            _shareCard(context, item.share!)
+          else
+            _activityCard(context, item),
+      ],
     );
   }
+
+  Widget _activityCard(BuildContext context, SocialFeedItem item) {
+    final track = item.track;
+    return Card(
+      margin: const EdgeInsets.only(bottom: NekoSpace.md),
+      child: Padding(
+        padding: const EdgeInsets.all(NekoSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _personLine(
+              context,
+              item.user,
+              '${item.user?.displayName ?? tr('用户')} ${activityVerb(item.type)}',
+              _shortTime(item.createdAt),
+            ),
+            if (item.text.isNotEmpty) ...[
+              const SizedBox(height: NekoSpace.sm),
+              Text(item.text),
+            ],
+            const SizedBox(height: NekoSpace.sm),
+            _SongLine(
+              song: item.anySong,
+              track: track,
+              trailing: TextButton(
+                onPressed: track == null ? null : () => unawaited(social.playTrack(track)),
+                child: Text(tr('播放')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _personLine(BuildContext context, SocialProfile? user, String title, String subtitle) => InkWell(
+    onTap: user == null ? null : () => unawaited(social.loadProfile(user.id)),
+    child: Row(
+      children: [
+        _Avatar(profile: user, size: 32),
+        const SizedBox(width: NekoSpace.sm),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title),
+            Text(subtitle, style: Theme.of(context).textTheme.labelSmall),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _shareCard(BuildContext context, SocialShare share) => Card(
+    margin: const EdgeInsets.only(bottom: NekoSpace.md),
+    child: Padding(
+      padding: const EdgeInsets.all(NekoSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _personLine(
+            context,
+            share.sharer,
+            share.sharer?.displayName ?? tr('用户'),
+            '${_shortTime(share.createdAt)} · ${tr(share.platform)}',
+          ),
+          const SizedBox(height: NekoSpace.sm),
+          _SongLine(song: share.song, track: share.track, size: 56),
+          if (share.message.isNotEmpty) ...[
+            const SizedBox(height: NekoSpace.sm),
+            Text(share.message),
+          ],
+          if (share.lyricSnippet.isNotEmpty) ...[
+            const SizedBox(height: NekoSpace.sm),
+            Text(share.lyricSnippet, style: Theme.of(context).textTheme.bodySmall),
+          ],
+          Row(
+            children: [
+              TextButton(
+                onPressed: share.track == null ? null : () => unawaited(_play(share.track!, share.progress)),
+                child: Text(tr('播放')),
+              ),
+              TextButton(
+                onPressed: () => _openSharePage(share.token),
+                child: Text(tr('查看分享')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _play(Track track, SocialProgress? progress) async {
     await widget.player.play([track], 0);
@@ -691,6 +714,110 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
+String activityVerb(String type) => switch (type) {
+  'favorite' => tr('收藏了'),
+  'comment' => tr('评论了'),
+  _ => tr('分享了'),
+};
+
+List<(String, String)> visibilityChoices() => [
+  ('none', tr('仅自己')),
+  ('mutual', tr('互相关注')),
+  ('followers', tr('关注我的人')),
+  ('everyone', tr('所有人')),
+];
+
+/// 一首歌：封面、歌名、歌手和可选的说明。
+class _SongLine extends StatelessWidget {
+  const _SongLine({required this.song, this.track, this.detail, this.trailing, this.size = 44});
+  final Map<String, dynamic> song;
+  final Track? track;
+  final String? detail;
+  final Widget? trailing;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      if (track != null) Artwork(track: track, size: size) else SizedBox(width: size, height: size),
+      const SizedBox(width: NekoSpace.md),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              song['nm']?.toString() ?? tr('未知歌曲'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            Text(
+              [song['ar']?.toString() ?? tr('未知歌手'), ?detail].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      ?trailing,
+    ],
+  );
+}
+
+/// 关注的人正在听的歌，点一下一起听。
+class ListeningCard extends StatelessWidget {
+  const ListeningCard({super.key, required this.social, required this.entry});
+  final SocialController social;
+  final SocialListening entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.surfaceContainerHigh,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(NekoSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              onTap: entry.user == null ? null : () => unawaited(social.loadProfile(entry.user!.id)),
+              child: Row(
+                children: [
+                  _Avatar(profile: entry.user, size: 24),
+                  const SizedBox(width: NekoSpace.sm),
+                  Flexible(
+                    child: Text(
+                      entry.user?.displayName ?? tr('用户'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: NekoSpace.sm),
+            _SongLine(song: entry.song, track: entry.track),
+            const SizedBox(height: NekoSpace.sm),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: entry.track == null ? null : () => unawaited(social.listenTogether(entry)),
+                icon: const Icon(Icons.headphones_rounded, size: 18),
+                label: Text(tr('一起听')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 用户主页：资料、正在听、最近在听、听得最多、动态；自己的主页还能改公开范围。
 class _ProfileDialog extends StatelessWidget {
   const _ProfileDialog({required this.social});
   final SocialController social;
@@ -710,72 +837,119 @@ class _ProfileDialog extends StatelessWidget {
         );
       }
       final colors = Theme.of(context).colorScheme;
+      final text = Theme.of(context).textTheme;
+      final relation = profile.isFollowing && profile.followsYou
+          ? tr('互相关注')
+          : profile.followsYou
+          ? tr('关注了你')
+          : null;
+      Widget section(String title) => Padding(
+        padding: const EdgeInsets.only(top: NekoSpace.lg, bottom: NekoSpace.sm),
+        child: Align(alignment: Alignment.centerLeft, child: Text(title, style: text.titleSmall)),
+      );
+      Widget note(String value) => Padding(
+        padding: const EdgeInsets.only(top: NekoSpace.lg),
+        child: Text(value, style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+      );
+      Widget play(Map<String, dynamic> song, Track? track, String detail) => Padding(
+        padding: const EdgeInsets.only(bottom: NekoSpace.sm),
+        child: _SongLine(
+          song: song,
+          track: track,
+          detail: detail,
+          trailing: TextButton(
+            onPressed: track == null ? null : () => unawaited(social.playTrack(track)),
+            child: Text(tr('播放')),
+          ),
+        ),
+      );
+      final listening = profile.listening;
       return AlertDialog(
         content: SizedBox(
-          width: 340,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _Avatar(profile: profile, size: 76),
-              const SizedBox(height: NekoSpace.md),
-              Text(profile.displayName, style: Theme.of(context).textTheme.titleLarge),
-              Text('@${profile.username}', style: Theme.of(context).textTheme.bodySmall),
-              if (profile.bio.isNotEmpty) ...[
-                const SizedBox(height: NekoSpace.sm),
-                Text(profile.bio, textAlign: TextAlign.center),
-              ],
-              const SizedBox(height: NekoSpace.md),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(tr('{count} 粉丝', {'count': profile.followers})),
-                  const SizedBox(width: NekoSpace.xl),
-                  Text(tr('{count} 关注', {'count': profile.following})),
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Avatar(profile: profile, size: 76),
+                const SizedBox(height: NekoSpace.md),
+                Text(profile.displayName, style: text.titleLarge),
+                Text(['@${profile.username}', ?relation].join(' · '), style: text.bodySmall),
+                if (profile.bio.isNotEmpty) ...[
+                  const SizedBox(height: NekoSpace.sm),
+                  Text(profile.bio, textAlign: TextAlign.center),
                 ],
-              ),
-              const SizedBox(height: NekoSpace.lg),
-              if (profile.isSelf)
-                Column(
+                const SizedBox(height: NekoSpace.md),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                          Text(tr('私信接收范围')),
-                    const SizedBox(height: NekoSpace.sm),
-                    SegmentedButton<String>(
-                      segments:       [
-                        ButtonSegment(value: 'everyone', label: Text(tr('所有人'))),
-                        ButtonSegment(value: 'following', label: Text(tr('我关注的人'))),
-                      ],
-                      selected: {social.preferences.dmPolicy},
-                      onSelectionChanged: (value) =>
-                          unawaited(social.savePreferences(value.first)),
-                    ),
-                  ],
-                )
-              else
-                Wrap(
-                  spacing: NekoSpace.sm,
-                  runSpacing: NekoSpace.sm,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    FilledButton(
-                      onPressed: () => unawaited(social.toggleFollow(profile)),
-                      child: Text(profile.isFollowing ? tr('已关注') : tr('关注')),
-                    ),
-                    OutlinedButton(
-                      onPressed: () {
-                        social.closeProfile();
-                        Navigator.of(context).pop();
-                        unawaited(social.openChat(profile.id));
-                      },
-                      child:       Text(tr('私信')),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => unawaited(social.toggleBlock(profile)),
-                      style: OutlinedButton.styleFrom(foregroundColor: colors.error),
-                      child: Text(profile.blocked ? tr('取消拉黑') : tr('拉黑')),
-                    ),
+                    Text(tr('{count} 粉丝', {'count': profile.followers})),
+                    const SizedBox(width: NekoSpace.xl),
+                    Text(tr('{count} 关注', {'count': profile.following})),
                   ],
                 ),
-            ],
+                if (!profile.isSelf) ...[
+                  const SizedBox(height: NekoSpace.lg),
+                  Wrap(
+                    spacing: NekoSpace.sm,
+                    runSpacing: NekoSpace.sm,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton(
+                        onPressed: () => unawaited(social.toggleFollow(profile)),
+                        child: Text(profile.isFollowing ? tr('已关注') : tr('关注')),
+                      ),
+                      OutlinedButton(
+                        onPressed: () {
+                          social.closeProfile();
+                          Navigator.of(context).pop();
+                          unawaited(social.openChat(profile.id));
+                        },
+                        child: Text(tr('私信')),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => unawaited(social.toggleBlock(profile)),
+                        style: OutlinedButton.styleFrom(foregroundColor: colors.error),
+                        child: Text(profile.blocked ? tr('取消拉黑') : tr('拉黑')),
+                      ),
+                    ],
+                  ),
+                ],
+                if (listening != null) ...[
+                  section(tr('正在听')),
+                  if (profile.isSelf)
+                    _SongLine(song: listening.song, track: listening.track)
+                  else
+                    ListeningCard(social: social, entry: listening),
+                ],
+                if (profile.listeningHidden)
+                  note(tr('对方没有向你公开听歌记录'))
+                else ...[
+                  if (profile.recentSongs.isNotEmpty) section(tr('最近在听')),
+                  for (final item in profile.recentSongs.take(5))
+                    play(item.song, item.track, _shortTime(item.lastAt)),
+                  if (profile.topSongs.isNotEmpty) section(tr('听得最多')),
+                  for (final item in profile.topSongs.take(5))
+                    play(item.song, item.track, tr('{count} 次', {'count': item.count})),
+                  if (profile.recentSongs.isEmpty && listening == null) note(tr('还没有听歌记录')),
+                ],
+                if (!profile.activityHidden && profile.activities.isNotEmpty) ...[
+                  section(tr('动态')),
+                  for (final item in profile.activities.take(10)) ...[
+                    play(item.anySong, item.track, '${activityVerb(item.type)} · ${_shortTime(item.createdAt)}'),
+                    if (item.text.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 56, bottom: NekoSpace.sm),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(item.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+                        ),
+                      ),
+                  ],
+                ],
+                if (profile.isSelf) _PrivacySettings(social: social),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -784,12 +958,70 @@ class _ProfileDialog extends StatelessWidget {
               social.closeProfile();
               Navigator.of(context).pop();
             },
-            child:       Text(tr('关闭')),
+            child: Text(tr('关闭')),
           ),
         ],
       );
     },
   );
+}
+
+/// 自己主页底部：私信、听歌记录、动态分别给谁看。
+class _PrivacySettings extends StatelessWidget {
+  const _PrivacySettings({required this.social});
+  final SocialController social;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = social.preferences;
+    final text = Theme.of(context).textTheme;
+    Widget choice(String title, List<(String, String)> options, String selected, void Function(String) onSelect) =>
+        Padding(
+          padding: const EdgeInsets.only(top: NekoSpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: text.bodyMedium),
+              const SizedBox(height: NekoSpace.xs),
+              Wrap(
+                spacing: NekoSpace.sm,
+                runSpacing: NekoSpace.xs,
+                children: [
+                  for (final (value, label) in options)
+                    ChoiceChip(label: Text(label), selected: selected == value, onSelected: (_) => onSelect(value)),
+                ],
+              ),
+            ],
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: NekoSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr('隐私'), style: text.titleMedium),
+          choice(
+            tr('私信接收范围'),
+            [('everyone', tr('所有人')), ('following', tr('我关注的人'))],
+            prefs.dmPolicy,
+            (value) => unawaited(social.savePreferences(prefs.copyWith(dmPolicy: value))),
+          ),
+          choice(
+            tr('正在听和听歌记录给谁看'),
+            visibilityChoices(),
+            prefs.listening,
+            (value) => unawaited(social.savePreferences(prefs.copyWith(listening: value))),
+          ),
+          choice(
+            tr('收藏和评论动态给谁看'),
+            visibilityChoices(),
+            prefs.activity,
+            (value) => unawaited(social.savePreferences(prefs.copyWith(activity: value))),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 Future<void> showSocialProfileDialog(BuildContext context, SocialController social) =>

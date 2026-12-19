@@ -683,9 +683,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       return EmptyState(
         icon: Icons.cloud_upload_outlined,
         title: tr('还没有上传任何文件'),
-        description: state == null || state.tier.free
-            ? tr('视频最多 50MB，图片 5MB，音乐 25MB，自定义文件 1GB')
-            : tr('文件数量和大小都不限'),
+        description: state == null ? '' : fileLimitText(state.tier) ?? '',
         action: FilledButton.icon(
           onPressed: _pickAndUpload,
           icon: const Icon(Icons.cloud_upload_outlined),
@@ -1384,4 +1382,20 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
       ],
     );
   }
+}
+
+/// 上传前的说明，数字按服务器后台的设置来。
+String? fileLimitText(CloudTier tier) {
+  if (!tier.free) return tr('文件数量和大小都不限');
+  final limits = tier.fileLimits;
+  if (limits == null) return null;
+  String size(int bytes) => bytes > 0 ? formatCloudBytes(bytes) : tr('不限');
+  if (limits.every((limit) => limit == 0)) return tr('单个文件大小不限');
+  if (limits.toSet().length == 1) return tr('每个文件最多 {size}', {'size': size(limits.first)});
+  return tr('视频最多 {video}，图片 {image}，音乐 {audio}，自定义文件 {custom}', {
+    'video': size(limits[0]),
+    'image': size(limits[1]),
+    'audio': size(limits[2]),
+    'custom': size(limits[3]),
+  });
 }

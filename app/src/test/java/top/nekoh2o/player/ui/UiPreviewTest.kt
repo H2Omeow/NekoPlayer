@@ -118,6 +118,10 @@ import top.nekoh2o.player.data.social.SocialConversation
 import top.nekoh2o.player.data.social.SocialMessage
 import top.nekoh2o.player.data.social.SocialProfile
 import top.nekoh2o.player.data.social.SocialSong
+import top.nekoh2o.player.data.social.SocialFeedItem
+import top.nekoh2o.player.data.social.SocialListening
+import top.nekoh2o.player.data.social.SocialPlay
+import top.nekoh2o.player.data.social.SocialShare
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
 import top.nekoh2o.player.data.store.WatchEntry
@@ -352,6 +356,15 @@ class UiPreviewTest {
             }
             shoot("$size-social-$v") {
                 AppFrame(variant, NavTab.SOCIAL, s) { SocialMessages(Fake.social()) }
+            }
+            shoot("$size-social-feed-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) { SocialFeed(Fake.socialFeed()) }
+            }
+            shoot("$size-social-profile-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) {
+                    val state = Fake.socialFeed()
+                    CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "ProfileContent", null, state, state.profile, {})
+                }
             }
             shoot("$size-mine-$v") {
                 AppFrame(variant, NavTab.MINE, s) {
@@ -600,6 +613,20 @@ class UiPreviewTest {
                 Tab(selected = false, onClick = {}, text = { Text("发现") })
             }
             CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "MessagesTab", null, state)
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun SocialFeed(state: SocialUiState) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("社区")
+            PrimaryTabRow(selectedTabIndex = 1, containerColor = Color.Transparent) {
+                Tab(selected = false, onClick = {}, text = { Text("消息") })
+                Tab(selected = true, onClick = {}, text = { Text("关注动态") })
+                Tab(selected = false, onClick = {}, text = { Text("发现") })
+            }
+            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "FeedTab", null, state, null)
         }
     }
 
@@ -1105,6 +1132,39 @@ class UiPreviewTest {
                 SocialConversation("c6", peer("6", "深夜电台主播"), "6", text(peer("6", "深夜电台主播"), "下周的节目想放你分享的那首"), updatedAt = now - 6 * 86_400_000L)
             )
             return SocialUiState(started = true, conversations = conversations, unread = 3, online = setOf("1", "3"), sseConnected = true)
+        }
+
+        /** 关注动态和别人的主页：正在听、收藏、评论、分享，听歌记录。 */
+        fun socialFeed(): SocialUiState {
+            val now = System.currentTimeMillis()
+            fun peer(id: String, name: String) =
+                SocialProfile(id = id, username = "user$id", nickname = name, avatar = img("social-$id"))
+            fun song(id: Long, name: String, artist: String) = SocialSong(id = id, nm = name, ar = artist, pc = img("cover-$id"))
+            val fish = peer("1", "小鱼干")
+            val orange = peer("2", "阿橘")
+            val night = song(1, "夜曲", "周杰伦")
+            val sunny = song(2, "晴天", "周杰伦")
+            val listening = listOf(
+                SocialListening(fish, night, "网易云音乐", 80_000, 226_000, now - 600_000, now - 30_000),
+                SocialListening(orange, song(3, "后来", "刘若英"), "酷狗音乐", 12_000, 341_000, now - 60_000, now - 10_000)
+            )
+            val feed = listOf(
+                SocialFeedItem("comment", "a1", orange, song = sunny, text = "高中每天放学都在听，现在听还是会想起那个夏天", createdAt = now - 20 * 60_000L),
+                SocialFeedItem("favorite", "a2", fish, song = song(4, "稻香", "周杰伦"), createdAt = now - 2 * 3_600_000L),
+                SocialFeedItem(
+                    "share", "s1", fish,
+                    share = SocialShare(token = "t1", platform = "网易云音乐", song = song(5, "七里香", "周杰伦"), message = "这首前奏一响就是夏天", sharer = fish, createdAt = now - 5 * 3_600_000L),
+                    createdAt = now - 5 * 3_600_000L
+                )
+            )
+            val profile = fish.copy(
+                bio = "白天上班，晚上听歌", followers = 12, following = 8, isFollowing = true, followsYou = true,
+                listening = listening[0],
+                recentSongs = listOf(SocialPlay(night, "网易云音乐", 3, now - 60_000), SocialPlay(song(4, "稻香", "周杰伦"), "网易云音乐", 1, now - 3_600_000)),
+                topSongs = listOf(SocialPlay(sunny, "网易云音乐", 27, now - 86_400_000), SocialPlay(night, "网易云音乐", 3, now - 60_000)),
+                activities = feed.take(2).map { it.copy(user = fish) }
+            )
+            return SocialUiState(started = true, feed = feed, listening = listening, profile = profile)
         }
 
         fun watchHistory(): List<WatchEntry> {

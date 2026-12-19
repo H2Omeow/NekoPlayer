@@ -26,17 +26,7 @@ class UserRepository : SyncRemote {
     private val api = ApiFactory.user
     private val errorJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
-    suspend fun fetchMe(): User? =
-        runCatching {
-            val resp = api.me()
-            android.util.Log.d("UserRepository", "fetchMe() - response code: ${resp.code}, user: ${resp.user}")
-            if (resp.code == 0) resp.user else {
-                android.util.Log.w("UserRepository", "fetchMe() - non-zero code: ${resp.code}")
-                null
-            }
-        }.onFailure { e ->
-            android.util.Log.e("UserRepository", "fetchMe() - network/parse error: ${e.message}", e)
-        }.getOrNull()
+    suspend fun checkMe(): LoginCheck = checkLogin { api.me() }
 
     // ==================== 云同步（见 data/sync）====================
 

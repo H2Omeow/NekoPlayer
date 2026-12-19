@@ -78,6 +78,8 @@ export function createCommentStore(filename, { now = () => Date.now() } = {}) {
         return { code: 200 };
       });
     },
+    /** 社区核对评论动态用。 */
+    find(id) { return get(id) || null; },
     close() { db.close(); },
   };
 }

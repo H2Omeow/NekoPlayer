@@ -11355,11 +11355,6 @@
       "ja": "森空島を連携",
       "zh-TW": "綁定森空島"
     },
-    "视频最多 50MB，图片 5MB，音乐 25MB，自定义文件 1GB": {
-      "en": "Videos up to 50 MB, images 5 MB, audio 25 MB, custom files 1 GB",
-      "ja": "動画50MB・画像5MB・音声25MB・カスタムファイル1GBまで",
-      "zh-TW": "影片最多 50MB，圖片 5MB，音樂 25MB，自訂檔案 1GB"
-    },
     "请先登录 NekoPlayer 账号": {
       "en": "Please sign in to your NekoPlayer account first",
       "ja": "先にNekoPlayerアカウントへログインしてください",
@@ -15089,6 +15084,126 @@
       "en": "You can't invite each other",
       "ja": "お互いに招待することはできません",
       "zh-TW": "不能互相邀請"
+    },
+    "每个文件最多 {size}": {
+      "en": "Each file can be up to {size}",
+      "ja": "1 ファイル最大 {size}",
+      "zh-TW": "每個檔案最多 {size}"
+    },
+    "单个文件大小不限": {
+      "en": "No size limit per file",
+      "ja": "ファイルサイズの上限なし",
+      "zh-TW": "單個檔案大小不限"
+    },
+    "视频最多 {video}，图片 {image}，音乐 {audio}，自定义文件 {custom}": {
+      "en": "Videos up to {video}, images {image}, audio {audio}, custom files {custom}",
+      "ja": "動画{video}・画像{image}・音声{audio}・カスタムファイル{custom}まで",
+      "zh-TW": "影片最多 {video}，圖片 {image}，音樂 {audio}，自訂檔案 {custom}"
+    },
+    "网络异常，暂时无法获取账号信息": {
+      "en": "Network error. Couldn't load your account for now",
+      "ja": "ネットワークエラーのため、アカウント情報を取得できません",
+      "zh-TW": "網路異常，暫時無法取得帳號資訊"
+    },
+    "去「发现」关注喜欢的人。他们正在听的歌、分享、收藏和评论都会出现在这里。": {
+      "en": "Follow people you like in Discover. What they're listening to, share, favorite and comment on will show up here.",
+      "ja": "「見つける」で気になる人をフォローしましょう。その人が聴いている曲、共有、お気に入り、コメントがここに表示されます。",
+      "zh-TW": "去「發現」關注喜歡的人。他們正在聽的歌、分享、收藏和評論都會出現在這裡。"
+    },
+    "正在听": {
+      "en": "Listening now",
+      "ja": "再生中",
+      "zh-TW": "正在聽"
+    },
+    "一起听": {
+      "en": "Listen together",
+      "ja": "一緒に聴く",
+      "zh-TW": "一起聽"
+    },
+    "正在和 {name} 一起听": {
+      "en": "Listening together with {name}",
+      "ja": "{name} と一緒に聴いています",
+      "zh-TW": "正在和 {name} 一起聽"
+    },
+    "好友": {
+      "en": "friend",
+      "ja": "友達",
+      "zh-TW": "好友"
+    },
+    "收藏了": {
+      "en": "favorited",
+      "ja": "がお気に入りに追加",
+      "zh-TW": "收藏了"
+    },
+    "评论了": {
+      "en": "commented on",
+      "ja": "がコメント",
+      "zh-TW": "評論了"
+    },
+    "分享了": {
+      "en": "shared",
+      "ja": "が共有",
+      "zh-TW": "分享了"
+    },
+    "对方没有向你公开听歌记录": {
+      "en": "This person doesn't share their listening history with you",
+      "ja": "この人は再生履歴をあなたに公開していません",
+      "zh-TW": "對方沒有向你公開聽歌記錄"
+    },
+    "最近在听": {
+      "en": "Recently played",
+      "ja": "最近聴いた曲",
+      "zh-TW": "最近在聽"
+    },
+    "听得最多": {
+      "en": "Most played",
+      "ja": "よく聴く曲",
+      "zh-TW": "聽得最多"
+    },
+    "还没有听歌记录": {
+      "en": "No listening history yet",
+      "ja": "まだ再生履歴がありません",
+      "zh-TW": "還沒有聽歌記錄"
+    },
+    "互相关注": {
+      "en": "Mutual follow",
+      "ja": "相互フォロー",
+      "zh-TW": "互相關注"
+    },
+    "关注了你": {
+      "en": "Follows you",
+      "ja": "あなたをフォロー中",
+      "zh-TW": "關注了你"
+    },
+    "隐私": {
+      "en": "Privacy",
+      "ja": "プライバシー",
+      "zh-TW": "隱私"
+    },
+    "正在听和听歌记录给谁看": {
+      "en": "Who can see what you're listening to and your history",
+      "ja": "再生中の曲と再生履歴の公開範囲",
+      "zh-TW": "正在聽和聽歌記錄給誰看"
+    },
+    "收藏和评论动态给谁看": {
+      "en": "Who can see your favorites and comments",
+      "ja": "お気に入りとコメントの公開範囲",
+      "zh-TW": "收藏和評論動態給誰看"
+    },
+    "仅自己": {
+      "en": "Only me",
+      "ja": "自分のみ",
+      "zh-TW": "僅自己"
+    },
+    "关注我的人": {
+      "en": "My followers",
+      "ja": "フォロワー",
+      "zh-TW": "關注我的人"
+    },
+    "隐私设置已保存": {
+      "en": "Privacy settings saved",
+      "ja": "プライバシー設定を保存しました",
+      "zh-TW": "隱私設定已儲存"
     }
   },
   "sourceLocale": "zh-CN",

@@ -17,10 +17,83 @@ data class SocialProfile(
     val followers: Int = 0,
     val following: Int = 0,
     val isFollowing: Boolean = false,
+    val followsYou: Boolean = false,
     val isSelf: Boolean = false,
-    val blocked: Boolean = false
+    val blocked: Boolean = false,
+    /** 对方没有对你公开听歌记录 / 动态。 */
+    val listeningHidden: Boolean = false,
+    val activityHidden: Boolean = false,
+    val listening: SocialListening? = null,
+    val recentSongs: List<SocialPlay> = emptyList(),
+    val topSongs: List<SocialPlay> = emptyList(),
+    val activities: List<SocialFeedItem> = emptyList()
 ) {
     val displayName: String get() = nickname.ifBlank { username.ifBlank { tr("用户") } }
+}
+
+/** 某人正在听的歌，[positionMs] 是 [updatedAt] 那一刻的进度。 */
+@Serializable
+data class SocialListening(
+    val user: SocialProfile? = null,
+    val song: SocialSong? = null,
+    val platform: String = "",
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val startedAt: Long = 0,
+    val updatedAt: Long = 0
+) {
+    /** 按报告后过去的时间推算现在放到哪；不知道总长时不推算。 */
+    fun positionAt(now: Long): Long {
+        if (durationMs <= 0) return positionMs
+        return (positionMs + (now - updatedAt).coerceAtLeast(0)).coerceAtMost(durationMs)
+    }
+}
+
+@Serializable
+data class SocialPlay(
+    val song: SocialSong? = null,
+    val platform: String = "",
+    val count: Int = 0,
+    val lastAt: Long = 0
+)
+
+/** 动态里的一条：分享（[share]），或收藏、评论了一首歌（[song]、[text]）。 */
+@Serializable
+data class SocialFeedItem(
+    val type: String = "share",
+    val id: String = "",
+    val user: SocialProfile? = null,
+    val share: SocialShare? = null,
+    val song: SocialSong? = null,
+    val platform: String = "",
+    val text: String = "",
+    val createdAt: Long = 0
+)
+
+@Serializable
+data class ListeningRequest(
+    val song: SocialSong,
+    val platform: String,
+    val positionMs: Long,
+    val durationMs: Long
+)
+
+@Serializable
+data class ActivityRequest(
+    val kind: String,
+    val song: SocialSong,
+    val platform: String,
+    val ref: String = "",
+    val removed: Boolean = false
+)
+
+/** 听歌记录和动态的公开范围。 */
+object SocialVisibility {
+    const val NONE = "none"
+    const val MUTUAL = "mutual"
+    const val FOLLOWERS = "followers"
+    const val EVERYONE = "everyone"
+    val all = listOf(NONE, MUTUAL, FOLLOWERS, EVERYONE)
 }
 
 @Serializable
@@ -178,10 +251,14 @@ data class ReadRequest(val seq: Long)
 data class CreateConversationRequest(val peer: String)
 
 @Serializable
-data class PreferencesRequest(val dmPolicy: String)
+data class PreferencesRequest(val dmPolicy: String, val listening: String, val activity: String)
 
 @Serializable
-data class SocialPreferences(val dmPolicy: String = "everyone")
+data class SocialPreferences(
+    val dmPolicy: String = "everyone",
+    val listening: String = SocialVisibility.MUTUAL,
+    val activity: String = SocialVisibility.MUTUAL
+)
 
 // ==================== 响应包装 ====================
 @Serializable
@@ -264,8 +341,24 @@ data class SocialBlockResp(
 data class SocialFeedResp(
     val code: Int = -1,
     val msg: String = "",
-    val shares: List<SocialShare> = emptyList()
+    val shares: List<SocialShare> = emptyList(),
+    /** 新版服务器才有；旧服务器只给 [shares]。 */
+    val items: List<SocialFeedItem>? = null
+) {
+    fun timeline(): List<SocialFeedItem> = items ?: shares.map {
+        SocialFeedItem("share", "s" + it.token, it.sharer, it, createdAt = it.createdAt)
+    }
+}
+
+@Serializable
+data class SocialListeningResp(
+    val code: Int = -1,
+    val msg: String = "",
+    val listening: List<SocialListening> = emptyList()
 )
+
+@Serializable
+data class SocialOkResp(val code: Int = -1, val msg: String = "")
 
 @Serializable
 data class SocialShareResp(

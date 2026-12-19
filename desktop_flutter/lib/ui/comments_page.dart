@@ -18,8 +18,12 @@ class CommentsPage extends StatefulWidget {
     this.source = CommentSource.site,
     this.parent,
     this.parentPage = const CommentPage(),
+    this.onOpenProfile,
   });
   final CommentsRepository repository;
+
+  /// 打开本站评论者的社区主页。
+  final void Function(String userId)? onOpenProfile;
   final OnlineSong song;
   final CommentSource source;
   final SongComment? parent;
@@ -244,16 +248,32 @@ class _CommentsPageState extends State<CommentsPage> {
     final palette = NekoPalette.of(context);
     final name = comment.user.isEmpty ? tr('音乐爱好者') : comment.user;
     final idle = posting || loading || comment.deleted;
+    // 只有本站评论的用户是 NekoPlayer 账号
+    final openProfile =
+        source == CommentSource.site &&
+            comment.userId.isNotEmpty &&
+            !comment.deleted
+        ? widget.onOpenProfile
+        : null;
+    Widget tappable(Widget child) => openProfile == null
+        ? child
+        : InkWell(
+            borderRadius: BorderRadius.circular(NekoRadius.control),
+            onTap: () => openProfile(comment.userId),
+            child: child,
+          );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: NekoSpace.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: colors.surfaceContainerHighest,
-            foregroundColor: colors.onSurfaceVariant,
-            child: Text(name.characters.first, style: text.labelLarge),
+          tappable(
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: colors.surfaceContainerHighest,
+              foregroundColor: colors.onSurfaceVariant,
+              child: Text(name.characters.first, style: text.labelLarge),
+            ),
           ),
           const SizedBox(width: NekoSpace.md),
           Expanded(
@@ -263,11 +283,13 @@ class _CommentsPageState extends State<CommentsPage> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.titleSmall,
+                      child: tappable(
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleSmall,
+                        ),
                       ),
                     ),
                     const SizedBox(width: NekoSpace.sm),
@@ -345,6 +367,7 @@ class _CommentsPageState extends State<CommentsPage> {
                               source: source,
                               parent: comment,
                               parentPage: page,
+                              onOpenProfile: widget.onOpenProfile,
                             ),
                           ),
                         ),

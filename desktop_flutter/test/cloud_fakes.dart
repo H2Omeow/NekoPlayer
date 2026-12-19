@@ -92,6 +92,7 @@ class FakeCloudClient extends CloudFilesClient {
       storageBytes: 5 * _gb,
       fiveBytes: 500 * _mb,
       weekBytes: 5 * _gb,
+      fileLimits: [_gb, _gb, _gb, _gb],
     ),
     storage: const CloudMeter(395 * _mb, 5 * _gb),
     files: items.length,

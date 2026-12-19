@@ -13,6 +13,7 @@ import '../data/social_repository.dart';
 import '../domain/library.dart';
 import '../domain/online_music.dart';
 import '../domain/social.dart';
+import '../domain/social_listening.dart';
 import '../player_controller.dart';
 
 class SocialController extends ChangeNotifier {
@@ -34,7 +35,10 @@ class SocialController extends ChangeNotifier {
 
   List<SocialConversation> conversations = const [];
   int unread = 0;
-  List<SocialShare> feed = const [];
+  List<SocialFeedItem> feed = const [];
+
+  /// 关注的人里正在听歌的。
+  List<SocialListening> listening = const [];
   List<SocialProfile> searchResults = const [];
   SocialConversation? active;
   List<SocialMessage> messages = const [];
@@ -54,6 +58,8 @@ class SocialController extends ChangeNotifier {
   int _generation = 0;
   Timer? _poll;
   HttpClient? _sseClient;
+  final _listeningReporter = SocialListeningReporter();
+  Timer? _listeningTimer;
 
   void start() {
     if (_started || _disposed || _accounts.siteToken.isEmpty) return;
@@ -66,7 +72,73 @@ class SocialController extends ChangeNotifier {
       if (active != null) unawaited(_loadNewMessages());
     });
     unawaited(_sseLoop(_generation));
+    _player.addListener(_tickListening);
+    _player.engine.addListener(_tickListening);
+    _listeningTimer?.cancel();
+    _listeningTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _tickListening(),
+    );
+    _tickListening();
     _notify();
+  }
+
+  /// 告诉社区正在听什么；什么时候该说由 [SocialListeningReporter] 决定。
+  void _tickListening() {
+    if (!_started || _disposed) return;
+    final track = _player.current;
+    final online = track?.online != null;
+    final action = _listeningReporter.update(
+      DateTime.now(),
+      online ? track!.path : null,
+      online && _player.engine.playing,
+    );
+    if (action == 'report') {
+      final position = _player.position;
+      final duration = _player.duration;
+      unawaited(
+        repository
+            .reportListening(
+              CloudLibrary.encodeSong(track!),
+              platformLabel(track),
+              position,
+              duration,
+            )
+            .catchError((Object _) => _listeningReporter.reset()),
+      );
+    } else if (action == 'stop') {
+      unawaited(repository.stopListening().catchError((Object _) {}));
+    }
+  }
+
+  /// 收藏、取消收藏在线歌曲后调用；关注你的人能在动态里看到（按你的公开设置）。
+  void recordFavorite(Track track, bool favorite) {
+    if (!_started || track.online == null) return;
+    unawaited(
+      repository
+          .recordActivity(
+            'favorite',
+            CloudLibrary.encodeSong(track),
+            platformLabel(track),
+            removed: !favorite,
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// 发了本站评论后调用。
+  void recordComment(Track track, String commentId) {
+    if (!_started || track.online == null || commentId.isEmpty) return;
+    unawaited(
+      repository
+          .recordActivity(
+            'comment',
+            CloudLibrary.encodeSong(track),
+            platformLabel(track),
+            ref: commentId,
+          )
+          .catchError((Object _) {}),
+    );
   }
 
   void stop() {
@@ -75,6 +147,13 @@ class SocialController extends ChangeNotifier {
     _generation += 1;
     _poll?.cancel();
     _poll = null;
+    _listeningTimer?.cancel();
+    _listeningTimer = null;
+    _player.removeListener(_tickListening);
+    _player.engine.removeListener(_tickListening);
+    _listeningReporter.reset();
+    listening = const [];
+    feed = const [];
     _sseClient?.close(force: true);
     _sseClient = null;
     conversations = const [];
@@ -276,11 +355,31 @@ class SocialController extends ChangeNotifier {
     if (loadingFeed) return;
     loadingFeed = true;
     _notify();
+    // 正在听是锦上添花，取不到不影响动态
+    final friends = repository.friendsListening().then<List<SocialListening>?>(
+      (value) => value,
+      onError: (Object _) => null,
+    );
     final result = await _guard(repository.feed);
     if (result != null) feed = result;
+    listening = await friends ?? listening;
     loadingFeed = false;
     _notify();
   }
+
+  /// 一起听：放对方正在听的歌，从对方现在的进度开始。
+  Future<void> listenTogether(SocialListening entry) async {
+    final track = entry.track;
+    if (track == null) return;
+    await _player.play([track], 0);
+    final position = entry.positionAt(DateTime.now().millisecondsSinceEpoch);
+    if (position > Duration.zero) await _player.seek(position);
+    onSnack?.call(
+      tr('正在和 {name} 一起听', {'name': entry.user?.displayName ?? tr('好友')}),
+    );
+  }
+
+  Future<void> playTrack(Track track) => _player.play([track], 0);
 
   Future<void> search(String query) async {
     final clean = query.trim();
@@ -334,6 +433,8 @@ class SocialController extends ChangeNotifier {
     ];
     onSnack?.call(following ? tr('已关注') : tr('已取消关注'));
     _notify();
+    // 关注关系变了，对方公开给你的内容可能也变了
+    if (profile?.id == target.id) unawaited(loadProfile(target.id));
   }
 
   Future<void> toggleBlock(SocialProfile target) async {
@@ -352,13 +453,14 @@ class SocialController extends ChangeNotifier {
     }
   }
 
-  Future<void> savePreferences(String policy) async {
-    final result = await _guard(() => repository.savePreferences(policy));
-    if (result != null) {
-      preferences = result;
-      onSnack?.call(tr('私信设置已保存'));
-      _notify();
-    }
+  Future<void> savePreferences(SocialPreferences next) async {
+    final previous = preferences;
+    preferences = next;
+    _notify();
+    final result = await _guard(() => repository.savePreferences(next));
+    preferences = result ?? previous;
+    if (result != null) onSnack?.call(tr('隐私设置已保存'));
+    _notify();
   }
 
   Future<SocialShare?> createShare(

@@ -37,6 +37,7 @@ import top.nekoh2o.player.ui.components.EmptyState
 import top.nekoh2o.player.ui.components.InlineNotice
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.NekoBottomSheet
+import top.nekoh2o.player.data.social.SocialRepository
 import top.nekoh2o.player.ui.components.songKey
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoRadius
@@ -44,7 +45,7 @@ import top.nekoh2o.player.ui.theme.NekoSpace
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SongCommentsSheet(song: Song, onDismiss: () -> Unit) {
+fun SongCommentsSheet(song: Song, onOpenProfile: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
     val sources = listOf("netease" to tr("网易云"), "kugou" to tr("酷狗"), "site" to tr("本站"))
     var source by remember(song) {
         mutableStateOf(if (song.source == "netease" || song.source == "kugou") song.source else "site")
@@ -87,14 +88,15 @@ fun SongCommentsSheet(song: Song, onDismiss: () -> Unit) {
                 }
             }
             key(song.source, song.id, source, CookieStore.kgPlatformValue()) {
-                CommentContent(song, source, Modifier.weight(1f))
+                // 只有本站评论的用户是 NekoPlayer 账号，能打开主页
+                CommentContent(song, source, Modifier.weight(1f), onOpenProfile.takeIf { source == "site" })
             }
         }
     }
 }
 
 @Composable
-private fun CommentContent(original: Song, source: String, modifier: Modifier) {
+private fun CommentContent(original: Song, source: String, modifier: Modifier, onOpenProfile: ((String) -> Unit)?) {
     val repository = remember { CommentsRepository() }
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<Song?>(if (source == "site" || source == original.source) original else null) }
@@ -272,6 +274,7 @@ private fun CommentContent(original: Song, source: String, modifier: Modifier) {
                     CommentCard(
                         comment = comment,
                         source = source,
+                        onOpenProfile = onOpenProfile,
                         canInteract = account.isNotBlank() && !busy && !loading && !comment.deleted,
                         canOpenThread = comment.replies > 0 && thread == null && !busy,
                         onLike = { mutate { repository.like(source, target!!, comment, rootPage ?: page) } },
@@ -376,9 +379,14 @@ private fun CommentContent(original: Song, source: String, modifier: Modifier) {
                     enabled = account.isNotBlank() && draft.isNotBlank() && !busy && !loading,
                     onClick = {
                         mutate {
-                            repository.send(source, target!!, draft, reply ?: thread, rootPage ?: page)
+                            val track = target!!
+                            val id = repository.send(source, track, draft, reply ?: thread, rootPage ?: page)
                             draft = ""
                             reply = null
+                            // 本站评论同时出现在关注你的人的动态里（按你的公开设置）
+                            if (id != null) scope.launch {
+                                runCatching { SocialRepository().recordActivity("comment", track, ref = id) }
+                            }
                         }
                     }
                 ) {
@@ -415,6 +423,7 @@ private fun CommentContent(original: Song, source: String, modifier: Modifier) {
 private fun CommentCard(
     comment: SongComment,
     source: String,
+    onOpenProfile: ((String) -> Unit)?,
     canInteract: Boolean,
     canOpenThread: Boolean,
     onLike: () -> Unit,
@@ -433,12 +442,14 @@ private fun CommentCard(
             horizontalArrangement = Arrangement.spacedBy(NekoSpace.md),
             verticalAlignment = Alignment.Top
         ) {
+            val openProfile = onOpenProfile?.takeIf { comment.userId.isNotBlank() && !comment.deleted }
             Artwork(
                 url = comment.avatar.takeIf { it.isNotBlank() },
                 size = 36.dp,
                 shape = CircleShape,
                 thumbnail = 100,
-                placeholder = Icons.Filled.Person
+                placeholder = Icons.Filled.Person,
+                modifier = if (openProfile != null) Modifier.clip(CircleShape).clickable { openProfile(comment.userId) } else Modifier
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NekoSpace.xs)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -448,7 +459,9 @@ private fun CommentCard(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).then(
+                            if (openProfile != null) Modifier.clickable { openProfile(comment.userId) } else Modifier
+                        )
                     )
                     Text(
                         displayCommentTime(comment.time),

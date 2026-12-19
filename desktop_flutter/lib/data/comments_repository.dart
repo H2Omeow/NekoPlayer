@@ -9,10 +9,13 @@ import 'native_music_catalog.dart';
 import 'site_client.dart';
 
 class CommentsRepository {
-  CommentsRepository(this.catalog, {SiteClient? site})
+  CommentsRepository(this.catalog, {SiteClient? site, this.onSiteComment})
     : site = site ?? SiteClient();
   final NativeMusicCatalog catalog;
   final SiteClient site;
+
+  /// 发了本站评论（社区动态用），带上新评论的 ID。
+  final void Function(OnlineSong song, String commentId)? onSiteComment;
   static const commentCode = 'fc4be23b4e972707f36b8a828a93ba8a';
 
   static String text(Object? value) => value?.toString() ?? '';
@@ -264,7 +267,7 @@ class CommentsRepository {
       throw       MusicSearchException(tr('评论需为 1–2000 个字符。'));
     }
     if (source == CommentSource.site) {
-      await site.commentRequest(
+      final body = await site.commentRequest(
         'comments',
         catalog.accounts.siteToken,
         method: 'POST',
@@ -274,6 +277,9 @@ class CommentsRepository {
           if (parent != null) 'parentId': parent.id,
         },
       );
+      final comment = body['comment'];
+      final id = comment is Map ? comment['id']?.toString() ?? '' : '';
+      if (id.isNotEmpty) onSiteComment?.call(song, id);
     } else if (source == CommentSource.netease) {
       _checkNc(
         await catalog.neteaseApi(

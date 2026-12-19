@@ -17,6 +17,9 @@ import top.nekoh2o.player.data.social.SendMessageRequest
 import top.nekoh2o.player.data.social.ShareOptions
 import top.nekoh2o.player.data.social.ShareRequest
 import top.nekoh2o.player.data.social.SocialConversation
+import top.nekoh2o.player.data.social.SocialFeedItem
+import top.nekoh2o.player.data.social.SocialListening
+import top.nekoh2o.player.data.social.SocialPreferences
 import top.nekoh2o.player.data.social.SocialMessage
 import top.nekoh2o.player.data.social.SocialMessageEvent
 import top.nekoh2o.player.data.social.SocialProfile
@@ -33,7 +36,9 @@ data class SocialUiState(
     val loadingConversations: Boolean = false,
     val conversations: List<SocialConversation> = emptyList(),
     val unread: Int = 0,
-    val feed: List<SocialShare> = emptyList(),
+    val feed: List<SocialFeedItem> = emptyList(),
+    /** 关注的人里正在听歌的。 */
+    val listening: List<SocialListening> = emptyList(),
     val feedLoading: Boolean = false,
     val searchResults: List<SocialProfile> = emptyList(),
     val searching: Boolean = false,
@@ -42,7 +47,7 @@ data class SocialUiState(
     val messagesLoading: Boolean = false,
     val profile: SocialProfile? = null,
     val profileLoading: Boolean = false,
-    val dmPolicy: String = "everyone",
+    val preferences: SocialPreferences = SocialPreferences(),
     val shareComposer: Song? = null,
     val shareBusy: Boolean = false,
     val shareResult: SocialShare? = null,
@@ -259,6 +264,11 @@ class SocialViewModel(
     fun loadFeed() {
         viewModelScope.launch {
             _state.value = _state.value.copy(feedLoading = true)
+            // 正在听是锦上添花，取不到不影响动态
+            launch {
+                runCatching { repo.friendsListening() }
+                    .onSuccess { _state.value = _state.value.copy(listening = it) }
+            }
             runCatching { repo.feed() }
                 .onSuccess { _state.value = _state.value.copy(feed = it, feedLoading = false) }
                 .onFailure {
@@ -267,6 +277,15 @@ class SocialViewModel(
                 }
         }
     }
+
+    /** 一起听：放对方正在听的歌，从对方现在的进度开始。 */
+    fun listenTogether(entry: SocialListening) {
+        val song = entry.song ?: return
+        onPlayShared(song.toSong(), entry.positionAt(System.currentTimeMillis()))
+        message(tr("正在和 {name} 一起听", "name" to (entry.user?.displayName ?: tr("好友"))))
+    }
+
+    fun play(song: SocialSong) = onPlayShared(song.toSong(), 0)
 
     fun search(query: String) {
         val clean = query.trim()
@@ -310,6 +329,8 @@ class SocialViewModel(
                         isFollowing = resp.following,
                         followers = resp.followers
                     )
+                    // 关注关系变了，对方公开给你的内容可能也变了
+                    if (_state.value.profile?.id == profile.id) loadProfile(profile.id)
                     _state.value = _state.value.copy(
                         profile = if (_state.value.profile?.id == profile.id) updated else _state.value.profile,
                         searchResults = _state.value.searchResults.map {
@@ -339,18 +360,21 @@ class SocialViewModel(
     fun loadPreferences() {
         viewModelScope.launch {
             runCatching { repo.preferences() }
-                .onSuccess { _state.value = _state.value.copy(dmPolicy = it.dmPolicy) }
+                .onSuccess { _state.value = _state.value.copy(preferences = it) }
                 .onFailure { message(it.message ?: tr("设置加载失败")) }
         }
     }
 
-    fun savePreferences(policy: String) {
+    fun savePreferences(prefs: SocialPreferences) {
+        val previous = _state.value.preferences
+        _state.value = _state.value.copy(preferences = prefs)
         viewModelScope.launch {
-            runCatching { repo.savePreferences(policy) }
-                .onSuccess {
-                    _state.value = _state.value.copy(dmPolicy = it.dmPolicy, toast = tr("私信设置已保存"))
+            runCatching { repo.savePreferences(prefs) }
+                .onSuccess { _state.value = _state.value.copy(preferences = it, toast = tr("隐私设置已保存")) }
+                .onFailure {
+                    _state.value = _state.value.copy(preferences = previous)
+                    message(it.message ?: tr("保存失败"))
                 }
-                .onFailure { message(it.message ?: tr("保存失败")) }
         }
     }
 

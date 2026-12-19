@@ -8,6 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import retrofit2.HttpException
+import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
 import java.io.Closeable
@@ -73,7 +74,22 @@ class SocialRepository {
     suspend fun block(id: String, blocked: Boolean): SocialBlockResp =
         call { (if (blocked) api.block(id) else api.unblock(id)).also { check(it.code) } }
 
-    suspend fun feed(): List<SocialShare> = call { api.feed().also { check(it.code) }.shares }
+    suspend fun feed(): List<SocialFeedItem> = call { api.feed().also { check(it.code) }.timeline() }
+
+    suspend fun friendsListening(): List<SocialListening> = call { api.listening().also { check(it.code) }.listening }
+
+    suspend fun reportListening(song: Song, positionMs: Long, durationMs: Long) = call {
+        api.reportListening(
+            ListeningRequest(SocialSong.from(song), platformLabel(song), positionMs.coerceAtLeast(0), durationMs.coerceAtLeast(0))
+        ).also { check(it.code) }
+    }
+
+    suspend fun stopListening() = call { api.stopListening().also { check(it.code) } }
+
+    /** 收藏（[ref] 为空）或评论（[ref] 是本站评论 ID）。 */
+    suspend fun recordActivity(kind: String, song: Song, ref: String = "", removed: Boolean = false) = call {
+        api.recordActivity(ActivityRequest(kind, SocialSong.from(song), platformLabel(song), ref, removed)).also { check(it.code) }
+    }
 
     suspend fun createShare(request: ShareRequest): SocialShare =
         call { api.createShare(request).also { check(it.code) }.share ?: throw SocialException(tr("分享创建失败")) }
@@ -87,8 +103,8 @@ class SocialRepository {
     suspend fun preferences(): SocialPreferences =
         call { api.preferences().also { check(it.code) }.preferences }
 
-    suspend fun savePreferences(policy: String): SocialPreferences =
-        call { api.savePreferences(PreferencesRequest(policy)).also { check(it.code) }.preferences }
+    suspend fun savePreferences(prefs: SocialPreferences): SocialPreferences =
+        call { api.savePreferences(PreferencesRequest(prefs.dmPolicy, prefs.listening, prefs.activity)).also { check(it.code) }.preferences }
 
     suspend fun unread(): Int = call { api.unread().also { check(it.code) }.unread }
 

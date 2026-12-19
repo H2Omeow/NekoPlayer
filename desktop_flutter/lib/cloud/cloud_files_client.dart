@@ -67,6 +67,7 @@ class CloudTier {
     this.storageNote = '',
     this.trafficNote = '',
     this.expiresAt = 0,
+    this.fileLimits,
   });
   final String id;
   final String label;
@@ -83,7 +84,12 @@ class CloudTier {
   final String trafficNote;
   final int expiresAt;
 
+  /// 单个视频、图片、音乐、自定义文件的大小上限，0 表示不限；服务器没给时为空。
+  final List<int>? fileLimits;
+
   bool get free => id == 'free';
+
+  static const _limitKeys = ['maxVideo', 'maxImage', 'maxAudio', 'maxCustom'];
 
   factory CloudTier.fromJson(String id, Map<String, dynamic> json) {
     final notes = _map(json['notes']);
@@ -98,6 +104,7 @@ class CloudTier {
       storageNote: '${notes['storage'] ?? ''}',
       trafficNote: '${notes['traffic'] ?? ''}',
       expiresAt: _int(json['expiresAt']),
+      fileLimits: _limitKeys.every(json.containsKey) ? [for (final key in _limitKeys) _int(json[key])] : null,
     );
   }
 }

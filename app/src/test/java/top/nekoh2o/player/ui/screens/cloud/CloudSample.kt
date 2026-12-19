@@ -24,7 +24,7 @@ private val files = listOf(
 )
 
 private val state = CloudState(
-    tier = CloudTier("free", "免费", "0", 5 * GB, 500 * MB, 5 * GB),
+    tier = CloudTier("free", "免费", "0", 5 * GB, 500 * MB, 5 * GB, fileLimits = List(4) { 1L shl 30 }),
     storage = CloudMeter(395 * MB, 5 * GB), files = 4, fileLimit = 50,
     five = CloudMeter(500 * MB, 500 * MB, NOW + 2 * HOUR), extra = CloudMeter(0, 500 * MB),
     week = CloudMeter(1700 * MB, 5 * GB, NOW + 100 * HOUR), available = 500 * MB, sitePaused = false,

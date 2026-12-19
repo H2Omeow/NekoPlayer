@@ -40,4 +40,11 @@ class CloudModelsTest {
         assertEquals(1, state.tasks.waiting)
         assertEquals("7KQ2MXRA", state.tasks.inviteCode)
     }
+
+    @Test fun fileLimitsFollowTheServer() {
+        fun tier(extra: String) = CloudTier("free", Json.parseToJsonElement("""{"label":"免费"$extra}""").jsonObject)
+        assertEquals(null, tier("").fileLimits)
+        assertEquals(listOf(50L shl 20, 5L shl 20, 25L shl 20, 1L shl 30),
+            tier(""","maxVideo":52428800,"maxImage":5242880,"maxAudio":26214400,"maxCustom":1073741824""").fileLimits)
+    }
 }

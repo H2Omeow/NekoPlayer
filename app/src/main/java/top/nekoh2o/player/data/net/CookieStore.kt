@@ -28,6 +28,7 @@ object CookieStore {
     private val KEY_GUEST = stringPreferencesKey("nc_guest_cookie")
     private val KEY_LEVEL = stringPreferencesKey("quality_level")
     private val KEY_APP_TOKEN = stringPreferencesKey("app_token")
+    private val KEY_APP_USER = stringPreferencesKey("app_user")
     private val KEY_KG_TOKEN = stringPreferencesKey("kg_token")
     private val KEY_KG_PLATFORM = stringPreferencesKey("kg_platform")
     private val KEY_KG_USERID = stringPreferencesKey("kg_userid")
@@ -40,6 +41,7 @@ object CookieStore {
     @Volatile private var userCookie: String = ""
     @Volatile private var guestCookie: String = ""
     @Volatile private var appToken: String = ""
+    @Volatile private var appUser: String = ""
     @Volatile private var kgPlatform: String = "0"  // 0=原版，1=概念版
     @Volatile var level: String = "exhigh"
         private set
@@ -54,6 +56,7 @@ object CookieStore {
             var user = ""
             var guest = ""
             var token = ""
+            var account = ""
             var platform = "0"
             var quality = "exhigh"
             var kgToken = ""
@@ -64,6 +67,7 @@ object CookieStore {
                 user = prefs[KEY_USER] ?: ""
                 guest = prefs[KEY_GUEST] ?: ""
                 token = prefs[KEY_APP_TOKEN] ?: ""
+                account = prefs[KEY_APP_USER].orEmpty()
                 platform = prefs[KEY_KG_PLATFORM] ?: "0"
                 quality = prefs[KEY_LEVEL] ?: "exhigh"
                 kgToken = prefs[KEY_KG_TOKEN].orEmpty()
@@ -79,6 +83,7 @@ object CookieStore {
             userCookie = user
             guestCookie = guest
             appToken = token
+            appUser = account
             kgPlatform = platform
             level = quality
             runCatching {
@@ -138,14 +143,26 @@ object CookieStore {
         return appToken
     }
 
+    /** 换了令牌，旧的账号信息就不作数了。 */
     suspend fun setAppToken(token: String) {
         appToken = token
-        appContext.dataStore.edit { it[KEY_APP_TOKEN] = token }
+        appUser = ""
+        appContext.dataStore.edit { it[KEY_APP_TOKEN] = token; it.remove(KEY_APP_USER) }
     }
 
     suspend fun clearAppToken() {
         appToken = ""
-        appContext.dataStore.edit { it.remove(KEY_APP_TOKEN) }
+        appUser = ""
+        appContext.dataStore.edit { it.remove(KEY_APP_TOKEN); it.remove(KEY_APP_USER) }
+    }
+
+    /** 上次核对成功时的账号信息（JSON），见 SavedLogin。 */
+    fun appUserValue(): String = appUser
+
+    suspend fun setAppUser(account: String) {
+        if (appToken.isEmpty() || account == appUser) return
+        appUser = account
+        appContext.dataStore.edit { it[KEY_APP_USER] = account }
     }
 
     // KuGou credentials are scoped to a backend platform. Device cookies survive logout.
