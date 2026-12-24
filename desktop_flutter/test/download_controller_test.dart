@@ -282,6 +282,39 @@ void main() {
     },
   );
 
+  test('取消正在下的任务：停下、清掉没下完的文件、移除记录', () async {
+    downloader.hold = true;
+    await controller.enqueue(song, directory.path, 'standard');
+    await waitFor(() => downloader.active == 1);
+    final task = controller.tasks.single;
+    await File(task.partialPath).writeAsBytes([1]);
+    await controller.remove(task);
+    await waitFor(() => controller.tasks.isEmpty);
+    expect(directory.listSync(), isEmpty);
+    // 后面的照常下
+    downloader.hold = false;
+    await controller.enqueue(song, directory.path, 'standard');
+    await waitFor(() => controller.tasks.single.phase == DownloadPhase.completed);
+  });
+
+  test('错误说过就收起，不会一直挂着', () async {
+    await controller.enqueue(song, '${directory.path}/没有这个文件夹', 'standard');
+    expect(controller.error, isNotNull);
+    await controller.enqueue(song, directory.path, 'standard');
+    expect(controller.error, isNull);
+    await waitFor(() => controller.tasks.single.phase == DownloadPhase.completed);
+
+    store.failWrite = true;
+    controller.resume(controller.tasks.single..phase = DownloadPhase.paused);
+    await controller.flushed;
+    expect(controller.error, isNotNull);
+    store.failWrite = false;
+    await waitFor(() => controller.tasks.single.phase == DownloadPhase.completed);
+    await controller.remove(controller.tasks.single);
+    await controller.flushed;
+    expect(controller.error, isNull);
+  });
+
   test('pause and retry resolve a fresh download URL', () async {
     downloader.hold = true;
     await controller.enqueue(song, directory.path, 'standard');

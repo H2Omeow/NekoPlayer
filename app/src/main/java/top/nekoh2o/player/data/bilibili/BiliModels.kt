@@ -82,8 +82,15 @@ data class BiliPageInfo(
     val cid: Long = 0,
     val page: Int = 1,
     val part: String = "",
-    val duration: Int = 0
+    val duration: Int = 0,
+    val dimension: BiliDimension = BiliDimension()
 )
+
+/** 画面尺寸；[rotate] 为 1 时宽高要对换。 */
+@Serializable
+data class BiliDimension(val width: Int = 0, val height: Int = 0, val rotate: Int = 0) {
+    val portrait: Boolean get() = if (rotate == 1) width > height else height > width
+}
 
 @Serializable
 data class BiliViewData(
@@ -175,9 +182,15 @@ data class BiliDashStream(
     val width: Int = 0,
     val height: Int = 0
 ) {
-    val url: String get() = baseUrlSnake.ifEmpty { baseUrlCamel }
-    val backups: List<String> get() = backupSnake.ifEmpty { backupCamel }
+    private val urls: List<String>
+        get() = steadyFirst(listOf(baseUrlSnake.ifEmpty { baseUrlCamel }) + backupSnake.ifEmpty { backupCamel })
+    val url: String get() = urls.firstOrNull().orEmpty()
+    val backups: List<String> get() = urls.drop(1)
 }
+
+/** 去重、去空。`mcdn` 是别的用户分享带宽的节点，常常连不上，排到最后。 */
+internal fun steadyFirst(urls: List<String>): List<String> = urls.filter { it.isNotEmpty() }.distinct()
+    .sortedBy { ".mcdn.bilivideo." in it.substringAfter("://").substringBefore('/') }
 
 @Serializable
 data class BiliRelatedData(

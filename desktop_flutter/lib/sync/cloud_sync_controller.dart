@@ -54,6 +54,7 @@ class CloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
     int Function()? clock,
     this.debounce = const Duration(seconds: 3),
     this.focusThrottle = const Duration(seconds: 60),
+    this.retry = const Duration(seconds: 30),
   }) : _store = SyncStateStore(store),
        deviceName = deviceName ?? defaultDeviceName,
        _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -64,6 +65,9 @@ class CloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
   final String Function() deviceName;
   final Duration debounce;
   final Duration focusThrottle;
+
+  /// 没网时启动，隔多久再试；一直没网就越隔越久，最多约五分钟。
+  final Duration retry;
   final SyncStateStore _store;
   final int Function() _clock;
 
@@ -73,6 +77,7 @@ class CloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
   bool busy = false;
   String? error;
   Timer? _timer;
+  late Duration _retryIn = retry;
   bool _started = false;
   bool _disposed = false;
   int _applyingCredentials = 0;
@@ -293,9 +298,16 @@ class CloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
         throw       MusicSearchException(tr('本地音乐库读取失败，已暂停云同步以保护数据。'));
       }
       await _ensureUser(token);
+      _retryIn = retry;
       await work(token);
     } catch (failure) {
       error = _describe(failure);
+      // 没网时启动：账号资料还没取到，隔一会儿自己再试，不用等用户切回窗口
+      if (failure is SiteUnreachableException && site.user == null && !_disposed) {
+        _timer?.cancel();
+        _timer = Timer(_retryIn, () => unawaited(autoSync()));
+        if (_retryIn < const Duration(minutes: 5)) _retryIn *= 2;
+      }
     } finally {
       busy = false;
       _notify();

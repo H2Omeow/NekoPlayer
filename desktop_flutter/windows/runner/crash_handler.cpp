@@ -95,6 +95,37 @@ std::wstring Hex(ULONG_PTR value) {
   return text;
 }
 
+// The report is written on its own thread, so the stack has to be walked from
+// the context saved with the exception.
+USHORT FaultingStack(const EXCEPTION_POINTERS* pointers, void** frames, USHORT limit) {
+  USHORT count = 0;
+#if defined(_M_X64)
+  if (pointers == nullptr || pointers->ContextRecord == nullptr) return 0;
+  CONTEXT context = *pointers->ContextRecord;
+  __try {
+    while (count < limit && context.Rip != 0) {
+      frames[count++] = reinterpret_cast<void*>(context.Rip);
+      DWORD64 image = 0;
+      const auto function = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
+      if (function == nullptr) {
+        // A leaf function, or a jump to a bad address: the return address is
+        // on top of the stack.
+        context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+        context.Rsp += sizeof(DWORD64);
+      } else {
+        void* handler = nullptr;
+        DWORD64 frame = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, context.Rip, function, &context, &handler,
+                         &frame, nullptr);
+      }
+    }
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    // A damaged stack ends the list early.
+  }
+#endif
+  return count;
+}
+
 void WriteSidecar(const std::wstring& path, const ReportRequest& request) {
   const HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -127,7 +158,7 @@ void WriteSidecar(const std::wstring& path, const ReportRequest& request) {
     }
   }
   void* frames[48];
-  const USHORT count = CaptureStackBackTrace(0, 48, frames, nullptr);
+  const USHORT count = FaultingStack(request.pointers, frames, 48);
   AppendLine(file, L"--- stack (module+offset) ---\r\n");
   for (USHORT index = 0; index < count; index++) {
     ULONG_PTR offset = 0;

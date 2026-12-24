@@ -1985,11 +1985,6 @@
       "ja": "内蔵プラグインサービスがリクエストを拒否したか、リクエストが多すぎます。しばらくしてから再試行してください。",
       "zh-TW": "內建外掛服務拒絕請求或請求過於頻繁，請稍後重試。"
     },
-    "内置插件未返回 MV 搜索结果，请稍后重试。": {
-      "en": "The built-in plugin did not return MV search results. Try again later.",
-      "ja": "内蔵プラグインが MV の検索結果を返しませんでした。しばらくしてから再試行してください。",
-      "zh-TW": "內建外掛未傳回 MV 搜尋結果，請稍後重試。"
-    },
     "内置插件歌词读取失败。": {
       "en": "Failed to read lyrics from the built-in plugin.",
       "ja": "内蔵プラグインの歌詞を読み取れませんでした。",
@@ -4094,11 +4089,6 @@
       "en": "Start chatting",
       "ja": "チャットを始める",
       "zh-TW": "開始聊天"
-    },
-    "开源许可": {
-      "en": "Open source licenses",
-      "ja": "オープンソースライセンス",
-      "zh-TW": "開源授權"
     },
     "张专辑": {
       "en": "albums",
@@ -7460,11 +7450,6 @@
       "ja": "ユーザーが存在しません。",
       "zh-TW": "使用者不存在。"
     },
-    "由内置 Animemusic 插件提供，无需登录本站。播放视频时会暂停音乐。": {
-      "en": "Provided by the built-in Animemusic plugin. No sign-in to this site is required. Music pauses while a video plays.",
-      "ja": "内蔵の Animemusic プラグインにより提供されます。当サイトへのログインは不要です。動画の再生中は音楽が一時停止します。",
-      "zh-TW": "由內建 Animemusic 外掛提供，無需登入本站。播放影片時會暫停音樂。"
-    },
     "申请电池优化豁免": {
       "en": "Request battery optimization exemption",
       "ja": "バッテリー最適化の除外をリクエスト",
@@ -7954,11 +7939,6 @@
       "en": "简体中文",
       "ja": "简体中文",
       "zh-TW": "简体中文"
-    },
-    "管理内置音源，导入订阅或单个脚本": {
-      "en": "Manage built-in audio sources, import subscriptions or individual scripts",
-      "ja": "内蔵音源の管理、サブスクリプションまたは個別スクリプトのインポート",
-      "zh-TW": "管理內建音源，匯入訂閱或單一指令碼"
     },
     "管理已缓存音乐": {
       "en": "Manage cached music",
@@ -8459,11 +8439,6 @@
       "en": "Automatic mode chooses from physical resolution, display scaling, refresh rate, and GPU. Manual modes can override it at any time.",
       "ja": "自動モードは物理解像度・表示スケール・リフレッシュレート・GPU から選択します。手動モードでいつでも上書きできます。",
       "zh-TW": "自動模式會依實體解析度、顯示縮放、螢幕更新率與顯示卡選擇；手動模式可隨時覆蓋。"
-    },
-    "自动模式会在 4K 或高显示缩放下限制模糊半径并关闭页面转场，降低 GPU 峰值占用；1080p 普通显示器保持原有效果。": {
-      "en": "Automatically limits blur radius and disables page transitions at 4K or high display scaling to reduce GPU peaks. Standard 1080p monitors keep the full effects.",
-      "ja": "4K や高い表示スケールではぼかし半径を制限してページ遷移を無効にし、GPU のピーク負荷を抑えます。通常の 1080p モニターでは従来の効果を維持します。",
-      "zh-TW": "自動模式會在 4K 或高顯示縮放下限制模糊半徑並關閉頁面轉場，降低 GPU 峰值佔用；1080p 一般螢幕維持原有視覺效果。"
     },
     "自动缓存播放过的音乐，可查看、播放或批量清理": {
       "en": "Automatically cache played music; view, play, or clear it in bulk",
@@ -12360,16 +12335,6 @@
       "ja": "グラフィックレンダラー",
       "zh-TW": "圖形渲染器"
     },
-    "Impeller（默认）": {
-      "en": "Impeller (default)",
-      "ja": "Impeller（既定）",
-      "zh-TW": "Impeller（預設）"
-    },
-    "Skia（实验性，显卡负担通常更小）": {
-      "en": "Skia (experimental, usually lighter on the GPU)",
-      "ja": "Skia（試験的、通常は GPU の負荷が軽い）",
-      "zh-TW": "Skia（實驗性，顯示卡負擔通常更小）"
-    },
     "重启后生效": {
       "en": "Takes effect after restart",
       "ja": "再起動後に反映",
@@ -14460,11 +14425,6 @@
       "ja": "共有を停止",
       "zh-TW": "取消分享"
     },
-    "赞赏后文件数量和单个文件大小都不限，文件永不清理，每周还会送 1 张 5 小时重置卡。付款后上传截图，人工核对后开通。": {
-      "en": "Supporters get unlimited file count and size, files that are never cleaned up, and a 5-hour reset card every week. Pay, upload a screenshot, and we turn it on after a manual check.",
-      "ja": "支援するとファイル数とサイズが無制限になり、ファイルは削除されず、毎週 5 時間リセットカードを 1 枚もらえます。支払い後にスクリーンショットをアップロードすると、手動で確認して有効にします。",
-      "zh-TW": "贊助後檔案數量和單個檔案大小都不限，檔案永不清理，每週還會送 1 張 5 小時重置卡。付款後上傳截圖，人工核對後開通。"
-    },
     "{count} 个月": {
       "en": "{count} month(s)",
       "ja": "{count} か月",
@@ -15204,6 +15164,1343 @@
       "en": "Privacy settings saved",
       "ja": "プライバシー設定を保存しました",
       "zh-TW": "隱私設定已儲存"
+    },
+    "字幕": {
+      "en": "Subtitles",
+      "ja": "字幕",
+      "zh-TW": "字幕"
+    },
+    "关闭字幕": {
+      "en": "Subtitles off",
+      "ja": "字幕オフ",
+      "zh-TW": "關閉字幕"
+    },
+    "没取到字幕，点击重试": {
+      "en": "Couldn't load subtitles. Tap to retry",
+      "ja": "字幕を取得できませんでした。タップして再試行",
+      "zh-TW": "沒取到字幕，點擊重試"
+    },
+    "字幕没有加载成功，请再选一次": {
+      "en": "The subtitles didn't load. Please choose them again",
+      "ja": "字幕を読み込めませんでした。もう一度選んでください",
+      "zh-TW": "字幕沒有載入成功，請再選一次"
+    },
+    "章节": {
+      "en": "Chapters",
+      "ja": "チャプター",
+      "zh-TW": "章節"
+    },
+    "音源没有及时响应，请稍后再试": {
+      "en": "The music source took too long to respond. Please try again later.",
+      "ja": "音源から応答がありません。しばらくしてからもう一度お試しください",
+      "zh-TW": "音源沒有及時回應，請稍後再試"
+    },
+    "歌单没有取到，请稍后再试": {
+      "en": "Couldn't load the playlist. Please try again later.",
+      "ja": "プレイリストを取得できませんでした。しばらくしてからもう一度お試しください",
+      "zh-TW": "歌單沒有取到，請稍後再試"
+    },
+    "歌曲信息没有取到，请稍后再试": {
+      "en": "Couldn't load the song info. Please try again later.",
+      "ja": "曲の情報を取得できませんでした。しばらくしてからもう一度お試しください",
+      "zh-TW": "歌曲資訊沒有取到，請稍後再試"
+    },
+    "没有存储权限，存不到手机里。请在系统设置里允许，或在「下载与存储」里另选一个文件夹。": {
+      "en": "NekoPlayer can't save to your phone without storage permission. Allow it in system settings, or choose another folder under Downloads & storage.",
+      "ja": "ストレージの権限がないため、端末に保存できません。システム設定で許可するか、「ダウンロードとストレージ」で別のフォルダーを選んでください。",
+      "zh-TW": "沒有儲存權限，存不到手機裡。請在系統設定裡允許，或在「下載與儲存」裡另選一個資料夾。"
+    },
+    "「{title}」放不了，已换到下一首": {
+      "en": "Can't play “{title}”. Skipped to the next song.",
+      "ja": "「{title}」を再生できないため、次の曲に進みました",
+      "zh-TW": "「{title}」放不了，已換到下一首"
+    },
+    "删除歌单「{name}」？": {
+      "en": "Delete the playlist “{name}”?",
+      "ja": "プレイリスト「{name}」を削除しますか？",
+      "zh-TW": "刪除歌單「{name}」？"
+    },
+    "里面有 {count} 首歌，删除后不能恢复。": {
+      "en": "It has {count} songs. This can't be undone.",
+      "ja": "{count} 曲入っています。削除すると元に戻せません。",
+      "zh-TW": "裡面有 {count} 首歌，刪除後不能復原。"
+    },
+    "没有搜到相关内容": {
+      "en": "No results found",
+      "ja": "見つかりませんでした",
+      "zh-TW": "沒有搜尋到相關內容"
+    },
+    "换个关键词，或者换一个音源再试试。": {
+      "en": "Try different keywords or another music source.",
+      "ja": "別のキーワードか、別の音源でお試しください。",
+      "zh-TW": "換個關鍵字，或者換一個音源再試試。"
+    },
+    "搜索没有成功": {
+      "en": "The search didn't go through",
+      "ja": "検索できませんでした",
+      "zh-TW": "搜尋沒有成功"
+    },
+    "二维码已失效": {
+      "en": "The QR code has expired",
+      "ja": "QR コードの有効期限が切れました",
+      "zh-TW": "QR 碼已失效"
+    },
+    "下载失败": {
+      "en": "Download failed",
+      "ja": "ダウンロードに失敗しました",
+      "zh-TW": "下載失敗"
+    },
+    "离开软件时用小窗播放": {
+      "en": "Keep playing in a small window when you leave the app",
+      "ja": "アプリを離れたら小窓で再生",
+      "zh-TW": "離開軟體時用小視窗播放"
+    },
+    "这首歌正在下载": {
+      "en": "This song is already downloading",
+      "ja": "この曲はダウンロード中です",
+      "zh-TW": "這首歌正在下載"
+    },
+    "「{title}」等 {count} 首放不了，已跳过": {
+      "en": "Skipped {count} songs that can’t be played, starting with “{title}”",
+      "ja": "「{title}」など{count}曲を再生できないためスキップしました",
+      "zh-TW": "「{title}」等 {count} 首無法播放，已跳過"
+    },
+    "「{title}」放不了：{reason}": {
+      "en": "Can’t play “{title}”: {reason}",
+      "ja": "「{title}」を再生できません：{reason}",
+      "zh-TW": "「{title}」無法播放：{reason}"
+    },
+    "音源一直没有回应，请稍后重试。": {
+      "en": "The source isn’t responding. Try again later.",
+      "ja": "音源から応答がありません。しばらくしてからもう一度お試しください。",
+      "zh-TW": "音源一直沒有回應，請稍後重試。"
+    },
+    "NekoPlayer 好像已经开着了": {
+      "en": "NekoPlayer seems to be running already",
+      "ja": "NekoPlayer はすでに起動しているようです",
+      "zh-TW": "NekoPlayer 好像已經開著了"
+    },
+    "但是它没有回应。可能是更新前的旧版本还在运行（看看系统托盘），也可能是别的程序占用了端口 {port}。同时开着两个会互相覆盖设置，请先退出旧的再重试。": {
+      "en": "It isn’t responding. An older version from before the update may still be running (check the system tray), or another program is using port {port}. Two running copies overwrite each other’s settings, so quit the old one first and try again.",
+      "ja": "応答がありません。更新前の古いバージョンがまだ動いているか（システムトレイを確認してください）、別のプログラムがポート {port} を使用しています。2つ同時に起動すると設定が上書きされ合うため、先に古いほうを終了してからもう一度お試しください。",
+      "zh-TW": "但是它沒有回應。可能是更新前的舊版本還在執行（看看系統匣），也可能是別的程式佔用了連接埠 {port}。同時開著兩個會互相覆蓋設定，請先結束舊的再重試。"
+    },
+    "仍然打开": {
+      "en": "Open anyway",
+      "ja": "このまま開く",
+      "zh-TW": "仍然開啟"
+    },
+    "播放失败，点击重试": {
+      "en": "Playback failed. Click to retry",
+      "ja": "再生できませんでした。クリックして再試行",
+      "zh-TW": "播放失敗，點擊重試"
+    },
+    "请先登录 NekoPlayer 账号。": {
+      "en": "Sign in to NekoPlayer first.",
+      "ja": "先に NekoPlayer アカウントにログインしてください。",
+      "zh-TW": "請先登入 NekoPlayer 帳號。"
+    },
+    "歌单不存在或没有公开": {
+      "en": "This playlist does not exist or is not public",
+      "ja": "プレイリストが存在しないか、公開されていません",
+      "zh-TW": "歌單不存在或沒有公開"
+    },
+    "已存到我的歌单": {
+      "en": "Saved to your playlists",
+      "ja": "自分のプレイリストに保存しました",
+      "zh-TW": "已存到我的歌單"
+    },
+    "“{name}”将被删除，也不再公开。歌曲文件和收藏不受影响。": {
+      "en": "“{name}” will be deleted and no longer public. Song files and favorites are not affected.",
+      "ja": "「{name}」を削除し、公開も終了します。曲のファイルとお気に入りには影響しません。",
+      "zh-TW": "「{name}」將被刪除，也不再公開。歌曲檔案和收藏不受影響。"
+    },
+    "{count} 首歌曲": {
+      "en": {
+        "one": "{count} song",
+        "other": "{count} songs"
+      },
+      "ja": "{count} 曲",
+      "zh-TW": "{count} 首歌曲"
+    },
+    "已公开的歌单": {
+      "en": "Public playlist",
+      "ja": "公開中のプレイリスト",
+      "zh-TW": "已公開的歌單"
+    },
+    "公开歌单": {
+      "en": "Public playlists",
+      "ja": "公開プレイリスト",
+      "zh-TW": "公開歌單"
+    },
+    "登录后才能公开歌单。": {
+      "en": "Sign in to make playlists public.",
+      "ja": "プレイリストを公開するにはログインしてください。",
+      "zh-TW": "登入後才能公開歌單。"
+    },
+    "「{name}」正在公开，你在歌单里做的改动会自动更新过去。": {
+      "en": "“{name}” is public. Changes you make to it are published automatically.",
+      "ja": "「{name}」は公開中です。プレイリストの変更は自動的に反映されます。",
+      "zh-TW": "「{name}」正在公開，你在歌單裡做的改動會自動更新過去。"
+    },
+    "公开后，「{name}」会出现在你的主页和动态里，看得到的人可以播放，也可以存成自己的歌单。": {
+      "en": "Once public, “{name}” appears on your profile and in the feed. People who can see it can play it or save it as their own playlist.",
+      "ja": "公開すると、「{name}」がプロフィールとフィードに表示されます。見られる人は再生したり、自分のプレイリストとして保存したりできます。",
+      "zh-TW": "公開後，「{name}」會出現在你的主頁和動態裡，看得到的人可以播放，也可以存成自己的歌單。"
+    },
+    "只包含其中 {songs} 首在线歌曲，另外 {left} 首不会公开。": {
+      "en": "Only the online songs are included ({songs}). The other {left} stay private.",
+      "ja": "オンラインの {songs} 曲だけが含まれます。残りの {left} 曲は公開されません。",
+      "zh-TW": "只包含其中 {songs} 首線上歌曲，另外 {left} 首不會公開。"
+    },
+    "介绍一下这个歌单（可选）": {
+      "en": "Describe this playlist (optional)",
+      "ja": "プレイリストの紹介（任意）",
+      "zh-TW": "介紹一下這個歌單（選填）"
+    },
+    "谁能看到": {
+      "en": "Who can see it",
+      "ja": "見られる人",
+      "zh-TW": "誰能看到"
+    },
+    "对你公开的所有歌单都生效": {
+      "en": "Applies to all your public playlists",
+      "ja": "公開中のすべてのプレイリストに適用されます",
+      "zh-TW": "對你公開的所有歌單都生效"
+    },
+    "已取消公开": {
+      "en": "No longer public",
+      "ja": "公開を終了しました",
+      "zh-TW": "已取消公開"
+    },
+    "取消公开": {
+      "en": "Make private",
+      "ja": "公開をやめる",
+      "zh-TW": "取消公開"
+    },
+    "歌单已公开": {
+      "en": "Playlist is now public",
+      "ja": "プレイリストを公開しました",
+      "zh-TW": "歌單已公開"
+    },
+    "公开": {
+      "en": "Make public",
+      "ja": "公開する",
+      "zh-TW": "公開"
+    },
+    "我的主页": {
+      "en": "My profile",
+      "ja": "マイプロフィール",
+      "zh-TW": "我的主頁"
+    },
+    "个人主页": {
+      "en": "Profile",
+      "ja": "プロフィール",
+      "zh-TW": "個人主頁"
+    },
+    "隐私设置": {
+      "en": "Privacy settings",
+      "ja": "プライバシー設定",
+      "zh-TW": "隱私設定"
+    },
+    "{name} 的粉丝": {
+      "en": "Followers of {name}",
+      "ja": "{name} のフォロワー",
+      "zh-TW": "{name} 的粉絲"
+    },
+    "{name} 关注的人": {
+      "en": "Followed by {name}",
+      "ja": "{name} がフォロー中",
+      "zh-TW": "{name} 關注的人"
+    },
+    "还没有粉丝": {
+      "en": "No followers yet",
+      "ja": "まだフォロワーがいません",
+      "zh-TW": "還沒有粉絲"
+    },
+    "没读出来，点这里重试": {
+      "en": "Couldn't load. Tap to retry",
+      "ja": "読み込めませんでした。タップして再試行",
+      "zh-TW": "沒讀出來，點這裡重試"
+    },
+    "{time} 更新": {
+      "en": "Updated {time}",
+      "ja": "{time} 更新",
+      "zh-TW": "{time} 更新"
+    },
+    "存到我的歌单": {
+      "en": "Save to my playlists",
+      "ja": "自分のプレイリストに保存",
+      "zh-TW": "存到我的歌單"
+    },
+    "有 {count} 首歌当前版本放不了，没有列出来。": {
+      "en": {
+        "one": "{count} song can't be played in this version and is not listed.",
+        "other": "{count} songs can't be played in this version and are not listed."
+      },
+      "ja": "このバージョンで再生できない {count} 曲は表示していません。",
+      "zh-TW": "有 {count} 首歌目前版本放不了，沒有列出來。"
+    },
+    "公开了歌单": {
+      "en": "published a playlist",
+      "ja": "がプレイリストを公開",
+      "zh-TW": "公開了歌單"
+    },
+    "你此刻在放的歌，看得到的人可以跟你一起听": {
+      "en": "The song you are playing right now. People who can see it can listen along.",
+      "ja": "今再生している曲。見られる人は一緒に聴けます",
+      "zh-TW": "你此刻在放的歌，看得到的人可以跟你一起聽"
+    },
+    "听歌记录": {
+      "en": "Listening history",
+      "ja": "再生履歴",
+      "zh-TW": "聽歌記錄"
+    },
+    "主页上的「最近在听」和「听得最多」": {
+      "en": "“Recently played” and “Most played” on your profile",
+      "ja": "プロフィールの「最近聴いた曲」と「よく聴く曲」",
+      "zh-TW": "主頁上的「最近在聽」和「聽得最多」"
+    },
+    "收藏动态": {
+      "en": "Favorites activity",
+      "ja": "お気に入りのアクティビティ",
+      "zh-TW": "收藏動態"
+    },
+    "你收藏了哪首歌": {
+      "en": "Which songs you add to favorites",
+      "ja": "お気に入りに追加した曲",
+      "zh-TW": "你收藏了哪首歌"
+    },
+    "评论动态": {
+      "en": "Comment activity",
+      "ja": "コメントのアクティビティ",
+      "zh-TW": "評論動態"
+    },
+    "你在哪首歌下发了评论": {
+      "en": "Which songs you comment on",
+      "ja": "コメントした曲",
+      "zh-TW": "你在哪首歌下發了評論"
+    },
+    "你选择公开的那些歌单": {
+      "en": "The playlists you chose to make public",
+      "ja": "公開することにしたプレイリスト",
+      "zh-TW": "你選擇公開的那些歌單"
+    },
+    "最多公开 20 个歌单": {
+      "en": "You can make up to 20 playlists public",
+      "ja": "公開できるプレイリストは 20 個までです",
+      "zh-TW": "最多公開 20 個歌單"
+    },
+    "歌单里没有可以公开的歌曲": {
+      "en": "This playlist has no songs that can be made public",
+      "ja": "公開できる曲がこのプレイリストにありません",
+      "zh-TW": "歌單裡沒有可以公開的歌曲"
+    },
+    "歌单太大了，不能公开": {
+      "en": "This playlist is too large to make public",
+      "ja": "プレイリストが大きすぎて公開できません",
+      "zh-TW": "歌單太大了，不能公開"
+    },
+    "歌单格式无效": {
+      "en": "Invalid playlist format",
+      "ja": "プレイリストの形式が無効です",
+      "zh-TW": "歌單格式無效"
+    },
+    "保持公开": {
+      "en": "Keep public",
+      "ja": "公開したままにする",
+      "zh-TW": "保持公開"
+    },
+    "别人不能再打开它。你自己的歌单不受影响。": {
+      "en": "Others can no longer open it. Your own playlist is not affected.",
+      "ja": "他の人は開けなくなります。自分のプレイリストには影響しません。",
+      "zh-TW": "別人不能再打開它。你自己的歌單不受影響。"
+    },
+    "不再公开「{name}」？": {
+      "en": "Make “{name}” private?",
+      "ja": "「{name}」の公開をやめますか？",
+      "zh-TW": "不再公開「{name}」？"
+    },
+    "里面有 {count} 首歌，删除后不能恢复，也不再公开。": {
+      "en": "It has {count} songs. This can't be undone, and it will no longer be public.",
+      "ja": "{count} 曲入っています。削除すると元に戻せず、公開も終了します。",
+      "zh-TW": "裡面有 {count} 首歌，刪除後不能復原，也不再公開。"
+    },
+    "已公开": {
+      "en": "Public",
+      "ja": "公開中",
+      "zh-TW": "已公開"
+    },
+    "显示器接在 {gpu} 上，每一帧都要先传过去才能显示。": {
+      "en": "Your monitor is connected to {gpu}, so every frame has to be copied there before it is shown.",
+      "ja": "ディスプレイは {gpu} に接続されているため、毎フレームそちらへ転送してから表示します。",
+      "zh-TW": "螢幕接在 {gpu} 上，每一影格都要先傳過去才能顯示。"
+    },
+    "画一帧的时间": {
+      "en": "Time per frame",
+      "ja": "1 フレームの描画時間",
+      "zh-TW": "繪製一影格的時間"
+    },
+    "最近 {count} 帧：界面 {build} ms，绘制 {raster} ms，较慢的 5% 超过 {slow} ms": {
+      "en": "Last {count} frames: layout {build} ms, drawing {raster} ms, slowest 5% over {slow} ms",
+      "ja": "直近 {count} フレーム：レイアウト {build} ms、描画 {raster} ms、遅い 5% は {slow} ms 超",
+      "zh-TW": "最近 {count} 影格：介面 {build} ms，繪製 {raster} ms，較慢的 5% 超過 {slow} ms"
+    },
+    "自动：4K 屏、显示缩放 200% 以上，或者核显带 2K 屏时打开。打开后模糊变弱，唱片不转，没有页面转场和歌词渐隐。": {
+      "en": "Auto turns this on for 4K screens, display scaling of 200% or more, and integrated graphics with a 2K screen. While it is on, blur is weaker, the record does not spin, and page transitions and the lyrics fade are off.",
+      "ja": "自動：4K 画面、200% 以上の表示スケール、または内蔵 GPU で 2K 画面の場合にオンになります。オンの間はぼかしが弱くなり、レコードは回転せず、画面遷移と歌詞のフェードもなくなります。",
+      "zh-TW": "自動：4K 螢幕、顯示縮放 200% 以上，或內顯搭配 2K 螢幕時開啟。開啟後模糊變弱，唱片不轉，沒有頁面轉場和歌詞漸隱。"
+    },
+    "{fold} 折": {
+      "en": "{fold}/10 of the price",
+      "ja": "{fold}割の価格",
+      "zh-TW": "{fold} 折"
+    },
+    "便宜 {off}%": {
+      "en": "{off}% off",
+      "ja": "{off}% オフ",
+      "zh-TW": "便宜 {off}%"
+    },
+    "元旦优惠": {
+      "en": "New Year sale",
+      "ja": "元日セール",
+      "zh-TW": "元旦優惠"
+    },
+    "{time} 截止": {
+      "en": "Ends {time}",
+      "ja": "{time} まで",
+      "zh-TW": "{time} 截止"
+    },
+    "原价 ¥{price}": {
+      "en": "Was ¥{price}",
+      "ja": "通常価格 ¥{price}",
+      "zh-TW": "原價 ¥{price}"
+    },
+    "立刻恢复全部每周额度": {
+      "en": "Refills the full weekly quota right away",
+      "ja": "週間の容量をすぐ全回復",
+      "zh-TW": "立刻恢復全部每週額度"
+    },
+    "新年礼物": {
+      "en": "New Year gift",
+      "ja": "新年の贈り物",
+      "zh-TW": "新年禮物"
+    },
+    "贝克岛": {
+      "en": "Baker Island",
+      "ja": "ベーカー島",
+      "zh-TW": "貝克島"
+    },
+    "帕果帕果": {
+      "en": "Pago Pago",
+      "ja": "パゴパゴ",
+      "zh-TW": "帕果帕果"
+    },
+    "檀香山": {
+      "en": "Honolulu",
+      "ja": "ホノルル",
+      "zh-TW": "檀香山"
+    },
+    "马克萨斯群岛": {
+      "en": "Marquesas Islands",
+      "ja": "マルキーズ諸島",
+      "zh-TW": "馬克薩斯群島"
+    },
+    "安克雷奇": {
+      "en": "Anchorage",
+      "ja": "アンカレジ",
+      "zh-TW": "安克拉治"
+    },
+    "洛杉矶、温哥华": {
+      "en": "Los Angeles, Vancouver",
+      "ja": "ロサンゼルス、バンクーバー",
+      "zh-TW": "洛杉磯、溫哥華"
+    },
+    "丹佛": {
+      "en": "Denver",
+      "ja": "デンバー",
+      "zh-TW": "丹佛"
+    },
+    "芝加哥、墨西哥城": {
+      "en": "Chicago, Mexico City",
+      "ja": "シカゴ、メキシコシティ",
+      "zh-TW": "芝加哥、墨西哥城"
+    },
+    "纽约、多伦多": {
+      "en": "New York, Toronto",
+      "ja": "ニューヨーク、トロント",
+      "zh-TW": "紐約、多倫多"
+    },
+    "加拉加斯、哈利法克斯": {
+      "en": "Caracas, Halifax",
+      "ja": "カラカス、ハリファックス",
+      "zh-TW": "卡拉卡斯、哈利法克斯"
+    },
+    "圣约翰斯": {
+      "en": "St. John's",
+      "ja": "セントジョンズ",
+      "zh-TW": "聖約翰斯"
+    },
+    "圣保罗、布宜诺斯艾利斯、圣地亚哥": {
+      "en": "São Paulo, Buenos Aires, Santiago",
+      "ja": "サンパウロ、ブエノスアイレス、サンティアゴ",
+      "zh-TW": "聖保羅、布宜諾斯艾利斯、聖地牙哥"
+    },
+    "南乔治亚岛": {
+      "en": "South Georgia",
+      "ja": "サウスジョージア島",
+      "zh-TW": "南喬治亞島"
+    },
+    "亚速尔群岛": {
+      "en": "Azores",
+      "ja": "アゾレス諸島",
+      "zh-TW": "亞速群島"
+    },
+    "伦敦": {
+      "en": "London",
+      "ja": "ロンドン",
+      "zh-TW": "倫敦"
+    },
+    "巴黎、柏林": {
+      "en": "Paris, Berlin",
+      "ja": "パリ、ベルリン",
+      "zh-TW": "巴黎、柏林"
+    },
+    "开罗、赫尔辛基": {
+      "en": "Cairo, Helsinki",
+      "ja": "カイロ、ヘルシンキ",
+      "zh-TW": "開羅、赫爾辛基"
+    },
+    "莫斯科、伊斯坦布尔": {
+      "en": "Moscow, Istanbul",
+      "ja": "モスクワ、イスタンブール",
+      "zh-TW": "莫斯科、伊斯坦堡"
+    },
+    "德黑兰": {
+      "en": "Tehran",
+      "ja": "テヘラン",
+      "zh-TW": "德黑蘭"
+    },
+    "迪拜": {
+      "en": "Dubai",
+      "ja": "ドバイ",
+      "zh-TW": "杜拜"
+    },
+    "喀布尔": {
+      "en": "Kabul",
+      "ja": "カブール",
+      "zh-TW": "喀布爾"
+    },
+    "塔什干": {
+      "en": "Tashkent",
+      "ja": "タシケント",
+      "zh-TW": "塔什干"
+    },
+    "新德里": {
+      "en": "New Delhi",
+      "ja": "ニューデリー",
+      "zh-TW": "新德里"
+    },
+    "加德满都": {
+      "en": "Kathmandu",
+      "ja": "カトマンズ",
+      "zh-TW": "加德滿都"
+    },
+    "达卡": {
+      "en": "Dhaka",
+      "ja": "ダッカ",
+      "zh-TW": "達卡"
+    },
+    "仰光": {
+      "en": "Yangon",
+      "ja": "ヤンゴン",
+      "zh-TW": "仰光"
+    },
+    "曼谷、河内": {
+      "en": "Bangkok, Hanoi",
+      "ja": "バンコク、ハノイ",
+      "zh-TW": "曼谷、河內"
+    },
+    "北京、香港、台北、新加坡": {
+      "en": "Beijing, Hong Kong, Taipei, Singapore",
+      "ja": "北京、香港、台北、シンガポール",
+      "zh-TW": "北京、香港、台北、新加坡"
+    },
+    "东京、首尔": {
+      "en": "Tokyo, Seoul",
+      "ja": "東京、ソウル",
+      "zh-TW": "東京、首爾"
+    },
+    "达尔文": {
+      "en": "Darwin",
+      "ja": "ダーウィン",
+      "zh-TW": "達爾文"
+    },
+    "布里斯班": {
+      "en": "Brisbane",
+      "ja": "ブリスベン",
+      "zh-TW": "布里斯本"
+    },
+    "阿德莱德": {
+      "en": "Adelaide",
+      "ja": "アデレード",
+      "zh-TW": "阿德萊德"
+    },
+    "悉尼、墨尔本": {
+      "en": "Sydney, Melbourne",
+      "ja": "シドニー、メルボルン",
+      "zh-TW": "雪梨、墨爾本"
+    },
+    "斐济": {
+      "en": "Fiji",
+      "ja": "フィジー",
+      "zh-TW": "斐濟"
+    },
+    "奥克兰": {
+      "en": "Auckland",
+      "ja": "オークランド",
+      "zh-TW": "奧克蘭"
+    },
+    "查塔姆群岛": {
+      "en": "Chatham Islands",
+      "ja": "チャタム諸島",
+      "zh-TW": "查塔姆群島"
+    },
+    "圣诞岛": {
+      "en": "Kiritimati",
+      "ja": "キリスィマスィ島",
+      "zh-TW": "聖誕島"
+    },
+    "上上签": {
+      "en": "Great luck",
+      "ja": "大吉",
+      "zh-TW": "上上籤"
+    },
+    "上签": {
+      "en": "Good luck",
+      "ja": "中吉",
+      "zh-TW": "上籤"
+    },
+    "中签": {
+      "en": "Fair luck",
+      "ja": "小吉",
+      "zh-TW": "中籤"
+    },
+    "小签": {
+      "en": "A little luck",
+      "ja": "末吉",
+      "zh-TW": "小籤"
+    },
+    "宜单曲循环，忌切歌": {
+      "en": "Put one song on repeat. No skipping.",
+      "ja": "1 曲リピートが吉、スキップは控えめに",
+      "zh-TW": "宜單曲循環，忌切歌"
+    },
+    "今天点的每首歌都好听": {
+      "en": "Every song you pick today is a good one",
+      "ja": "今日選ぶ曲はどれも当たり",
+      "zh-TW": "今天點的每首歌都好聽"
+    },
+    "宜把旧歌重听一遍": {
+      "en": "A good day to revisit old favorites",
+      "ja": "昔の曲を聴き直すと吉",
+      "zh-TW": "宜把舊歌重聽一遍"
+    },
+    "会遇见一首新的心头好": {
+      "en": "You'll find a new favorite song",
+      "ja": "新しいお気に入りの曲に出会える",
+      "zh-TW": "會遇見一首新的心頭好"
+    },
+    "宜开大音量，记得关门": {
+      "en": "Turn it up, but close the door first",
+      "ja": "音量を上げて吉、ドアは閉めて",
+      "zh-TW": "宜開大音量，記得關門"
+    },
+    "宜早睡，睡前只听三首": {
+      "en": "Sleep early. Three songs before bed, no more.",
+      "ja": "早寝が吉、寝る前は 3 曲まで",
+      "zh-TW": "宜早睡，睡前只聽三首"
+    },
+    "歌单该整理了": {
+      "en": "Time to tidy up your playlists",
+      "ja": "プレイリストの整理どき",
+      "zh-TW": "歌單該整理了"
+    },
+    "宜跟着唱，跑调也没关系": {
+      "en": "Sing along, even off-key",
+      "ja": "一緒に歌って吉、音が外れても大丈夫",
+      "zh-TW": "宜跟著唱，走音也沒關係"
+    },
+    "先听完这首再说": {
+      "en": "Finish this song first",
+      "ja": "まずはこの曲を最後まで",
+      "zh-TW": "先聽完這首再說"
+    },
+    "耳机记得充电": {
+      "en": "Remember to charge your earphones",
+      "ja": "イヤホンの充電を忘れずに",
+      "zh-TW": "耳機記得充電"
+    },
+    "{year} 年，新年快乐": {
+      "en": "Happy New Year {year}",
+      "ja": "{year} 年、あけましておめでとう",
+      "zh-TW": "{year} 年，新年快樂"
+    },
+    "距离 {year} 年还有": {
+      "en": "Countdown to {year}",
+      "ja": "{year} 年まであと",
+      "zh-TW": "距離 {year} 年還有"
+    },
+    "新一年的第一首歌，想听什么？": {
+      "en": "What's your first song of the year?",
+      "ja": "新年最初の 1 曲、何を聴きますか？",
+      "zh-TW": "新一年的第一首歌，想聽什麼？"
+    },
+    "愿今年常有好歌作伴": {
+      "en": "May good songs keep you company all year",
+      "ja": "今年も良い曲と過ごせますように",
+      "zh-TW": "願今年常有好歌作伴"
+    },
+    "假期最后一天，也要好好听歌": {
+      "en": "Last day of the holiday. Enjoy some good music.",
+      "ja": "休みの最終日も、いい音楽を",
+      "zh-TW": "假期最後一天，也要好好聽歌"
+    },
+    "一起数": {
+      "en": "Count with us",
+      "ja": "一緒にカウントダウン",
+      "zh-TW": "一起數"
+    },
+    "快到了，先把歌点好": {
+      "en": "Almost there. Line up your song.",
+      "ja": "もうすぐです。曲を選んでおきましょう",
+      "zh-TW": "快到了，先把歌點好"
+    },
+    "今年的最后一天，想用哪首歌收尾？": {
+      "en": "Last day of the year. Which song will you end it with?",
+      "ja": "今年最後の日、どの曲で締めくくりますか？",
+      "zh-TW": "今年的最後一天，想用哪首歌收尾？"
+    },
+    "把今年循环最多的那首，再听一遍吧": {
+      "en": "Play the song you looped most this year, one more time",
+      "ja": "今年いちばん聴いた曲を、もう一度",
+      "zh-TW": "把今年循環最多的那首，再聽一遍吧"
+    },
+    "旧年的最后几天，慢慢听": {
+      "en": "The last days of the year. Take your time and listen.",
+      "ja": "年の瀬は、ゆっくり音楽を",
+      "zh-TW": "舊年的最後幾天，慢慢聽"
+    },
+    "今年喜欢过的歌，明年也还在这里": {
+      "en": "The songs you loved this year will still be here next year",
+      "ja": "今年好きになった曲は、来年もここに",
+      "zh-TW": "今年喜歡過的歌，明年也還在這裡"
+    },
+    "列一张跨年歌单吧，零点前正好放完": {
+      "en": "Make a New Year's Eve playlist that ends right at midnight",
+      "ja": "0 時ちょうどに終わる年越しプレイリストを作りませんか",
+      "zh-TW": "列一張跨年歌單吧，零點前正好放完"
+    },
+    "新年好": {
+      "en": "Happy New Year",
+      "ja": "新年おめでとう",
+      "zh-TW": "新年好"
+    },
+    "头像框已摘下": {
+      "en": "Frame removed",
+      "ja": "フレームを外しました",
+      "zh-TW": "頭像框已摘下"
+    },
+    "头像框已戴上": {
+      "en": "Frame applied",
+      "ja": "フレームを付けました",
+      "zh-TW": "頭像框已戴上"
+    },
+    "头像框": {
+      "en": "Avatar frame",
+      "ja": "アイコンフレーム",
+      "zh-TW": "頭像框"
+    },
+    "不戴": {
+      "en": "None",
+      "ja": "付けない",
+      "zh-TW": "不戴"
+    },
+    "2027 元旦": {
+      "en": "New Year 2027",
+      "ja": "2027 年 元日",
+      "zh-TW": "2027 元旦"
+    },
+    "元旦头像框": {
+      "en": "New Year avatar frame",
+      "ja": "元日のアイコンフレーム",
+      "zh-TW": "元旦頭像框"
+    },
+    "收到一个元旦头像框，已经戴上了": {
+      "en": "You got a New Year avatar frame, and it's already on",
+      "ja": "元日のアイコンフレームが届きました。もう付いています",
+      "zh-TW": "收到一個元旦頭像框，已經戴上了"
+    },
+    "去看看": {
+      "en": "Take a look",
+      "ja": "見てみる",
+      "zh-TW": "去看看"
+    },
+    "节日主题": {
+      "en": "Holiday theme",
+      "ja": "ホリデーテーマ",
+      "zh-TW": "節日主題"
+    },
+    "12 月 24 日到 1 月 3 日换上红金配色，主页显示跨年倒计时": {
+      "en": "Red and gold from December 24 to January 3, with a New Year countdown on Home",
+      "ja": "12 月 24 日から 1 月 3 日まで赤と金の配色になり、ホームに年越しカウントダウンを表示",
+      "zh-TW": "12 月 24 日到 1 月 3 日換上紅金配色，首頁顯示跨年倒數計時"
+    },
+    "一直用红金配色，倒计时只在元旦前后显示": {
+      "en": "Always red and gold. The countdown still shows only around New Year",
+      "ja": "常に赤と金の配色。カウントダウンは年末年始だけ表示",
+      "zh-TW": "一直用紅金配色，倒數計時只在元旦前後顯示"
+    },
+    "元旦前后也不换颜色，不显示倒计时": {
+      "en": "No color change and no countdown, even around New Year",
+      "ja": "年末年始も配色を変えず、カウントダウンも表示しない",
+      "zh-TW": "元旦前後也不換顏色，不顯示倒數計時"
+    },
+    "一直打开": {
+      "en": "Always on",
+      "ja": "常にオン",
+      "zh-TW": "一直開啟"
+    },
+    "{count} 天 {time}": {
+      "en": {
+        "one": "{count} day {time}",
+        "other": "{count} days {time}"
+      },
+      "ja": "{count} 日 {time}",
+      "zh-TW": "{count} 天 {time}"
+    },
+    "拆红包": {
+      "en": "Open red envelope",
+      "ja": "お年玉を開ける",
+      "zh-TW": "拆紅包"
+    },
+    "抽一签": {
+      "en": "Draw a fortune",
+      "ja": "おみくじを引く",
+      "zh-TW": "抽一籤"
+    },
+    "今日歌签：{level}": {
+      "en": "Today's fortune: {level}",
+      "ja": "今日のおみくじ：{level}",
+      "zh-TW": "今日歌籤：{level}"
+    },
+    "今日歌签": {
+      "en": "Today's fortune",
+      "ja": "今日のおみくじ",
+      "zh-TW": "今日歌籤"
+    },
+    "换一首": {
+      "en": "Change song",
+      "ja": "曲を変更",
+      "zh-TW": "換一首"
+    },
+    "零点看{name}": {
+      "en": "Watch {name} at midnight",
+      "ja": "0 時に{name}を見る",
+      "zh-TW": "零點看{name}"
+    },
+    "看{name}": {
+      "en": "Watch {name}",
+      "ja": "{name}を見る",
+      "zh-TW": "看{name}"
+    },
+    "{artist}《{title}》": {
+      "en": "“{title}” by {artist}",
+      "ja": "{artist}「{title}」",
+      "zh-TW": "{artist}《{title}》"
+    },
+    "换成别的歌": {
+      "en": "Pick another song",
+      "ja": "別の曲にする",
+      "zh-TW": "換成別的歌"
+    },
+    "踩点跨年": {
+      "en": "Midnight song",
+      "ja": "年越しの 1 曲",
+      "zh-TW": "踩點跨年"
+    },
+    "到时候让软件开着就行": {
+      "en": "Just keep the app open",
+      "ja": "アプリは開いたままにしておいてください",
+      "zh-TW": "到時候讓軟體開著就行"
+    },
+    "{year}，新年快乐": {
+      "en": "Happy New Year {year}",
+      "ja": "{year} 年、あけましておめでとう",
+      "zh-TW": "{year}，新年快樂"
+    },
+    "零点的视频没能放出来": {
+      "en": "The midnight video couldn't be played",
+      "ja": "0 時の動画を再生できませんでした",
+      "zh-TW": "零點的影片沒能播出來"
+    },
+    "「{title}」放不了，零点就不换歌了": {
+      "en": "“{title}” can't be played, so the music won't change at midnight",
+      "ja": "「{title}」を再生できないため、0 時に曲は切り替わりません",
+      "zh-TW": "「{title}」放不了，零點就不換歌了"
+    },
+    "{time} 开始，和零点正好对上": {
+      "en": "Starts at {time}, timed to midnight",
+      "ja": "{time} に開始、0 時ちょうどに合わせます",
+      "zh-TW": "{time} 開始，和零點正好對上"
+    },
+    "{time} 开始，零点正好唱到「{line}」": {
+      "en": "Starts at {time}, reaching “{line}” right at midnight",
+      "ja": "{time} に開始、0 時ちょうどに「{line}」",
+      "zh-TW": "{time} 開始，零點正好唱到「{line}」"
+    },
+    "选一首歌，让它正好在零点唱到你挑的那一句。到时候让软件开着就行。": {
+      "en": "Pick a song and it will reach the line you choose right at midnight. Just keep the app open.",
+      "ja": "曲を選ぶと、選んだ歌詞がちょうど 0 時に流れます。アプリは開いたままにしておいてください。",
+      "zh-TW": "選一首歌，讓它正好在零點唱到你挑的那一句。到時候讓軟體開著就行。"
+    },
+    "搜索歌名或歌手": {
+      "en": "Search by song or artist",
+      "ja": "曲名またはアーティストを検索",
+      "zh-TW": "搜尋歌名或歌手"
+    },
+    "推荐的视频": {
+      "en": "Recommended video",
+      "ja": "おすすめの動画",
+      "zh-TW": "推薦的影片"
+    },
+    "正在放的这首": {
+      "en": "Now playing",
+      "ja": "再生中の曲",
+      "zh-TW": "正在放的這首"
+    },
+    "这里还没有歌，可以在上面搜索。": {
+      "en": "No songs here yet. You can search above.",
+      "ja": "まだ曲がありません。上から検索できます。",
+      "zh-TW": "這裡還沒有歌，可以在上面搜尋。"
+    },
+    "在线搜索": {
+      "en": "Online search",
+      "ja": "オンライン検索",
+      "zh-TW": "線上搜尋"
+    },
+    "搜索「{words}」": {
+      "en": "Search for “{words}”",
+      "ja": "「{words}」を検索",
+      "zh-TW": "搜尋「{words}」"
+    },
+    "没有找到，换个词试试。": {
+      "en": "Nothing found. Try another word.",
+      "ja": "見つかりませんでした。別の言葉でお試しください。",
+      "zh-TW": "沒有找到，換個詞試試。"
+    },
+    "这首歌没有歌词，拖到想在零点听到的地方。": {
+      "en": "This song has no lyrics. Drag to the part you want to hear at midnight.",
+      "ja": "この曲には歌詞がありません。0 時に聴きたい位置までドラッグしてください。",
+      "zh-TW": "這首歌沒有歌詞，拖到想在零點聽到的地方。"
+    },
+    "点一句，零点正好唱到它。": {
+      "en": "Pick a line to hear it right at midnight.",
+      "ja": "行を選ぶと、0 時ちょうどにその歌詞が流れます。",
+      "zh-TW": "點一句，零點正好唱到它。"
+    },
+    "就这样": {
+      "en": "Set",
+      "ja": "これにする",
+      "zh-TW": "就這樣"
+    },
+    "拆开红包": {
+      "en": "Open the red envelope",
+      "ja": "お年玉を開ける",
+      "zh-TW": "拆開紅包"
+    },
+    "拆": {
+      "en": "Open",
+      "ja": "開",
+      "zh-TW": "拆"
+    },
+    "{year} 年新年红包": {
+      "en": "New Year {year} red envelope",
+      "ja": "{year} 年のお年玉",
+      "zh-TW": "{year} 年新年紅包"
+    },
+    "戴在头像外面，别人也看得到。想换想摘，都在「我的主页」。": {
+      "en": "Worn around your avatar, and others can see it. Change or remove it in My profile.",
+      "ja": "アイコンの周りに付き、ほかの人にも見えます。変更や取り外しは「マイプロフィール」で。",
+      "zh-TW": "戴在頭像外面，別人也看得到。想換想摘，都在「我的主頁」。"
+    },
+    "还没有送到，过一会儿再来看看": {
+      "en": "Not here yet. Check back in a while",
+      "ja": "まだ届いていません。しばらくしてからご確認ください",
+      "zh-TW": "還沒有送到，過一會兒再來看看"
+    },
+    "5 小时重置卡": {
+      "en": "5-hour reset card",
+      "ja": "5 時間リセットカード",
+      "zh-TW": "5 小時重置卡"
+    },
+    "用掉以后，5 小时的下载额度马上回满。在云存储的「额度」里用。": {
+      "en": "Refills the 5-hour download quota right away. Use it under Quota in cloud storage.",
+      "ja": "使うと 5 時間のダウンロード容量がすぐ全回復します。クラウドストレージの「容量」で使えます。",
+      "zh-TW": "用掉以後，5 小時的下載額度馬上回滿。在雲端儲存的「額度」裡用。"
+    },
+    "每周重置卡": {
+      "en": "Weekly reset card",
+      "ja": "週間リセットカード",
+      "zh-TW": "每週重置卡"
+    },
+    "用掉以后，一周的下载额度马上回满。在云存储的「额度」里用。": {
+      "en": "Refills the weekly download quota right away. Use it under Quota in cloud storage.",
+      "ja": "使うと週間のダウンロード容量がすぐ全回復します。クラウドストレージの「容量」で使えます。",
+      "zh-TW": "用掉以後，一週的下載額度馬上回滿。在雲端儲存的「額度」裡用。"
+    },
+    "收下了": {
+      "en": "Got it",
+      "ja": "受け取りました",
+      "zh-TW": "收下了"
+    },
+    "登录后可以领": {
+      "en": "Log in to claim",
+      "ja": "ログインすると受け取れます",
+      "zh-TW": "登入後可以領"
+    },
+    "开通云存储后就有": {
+      "en": "Yours once you set up cloud storage",
+      "ja": "クラウドストレージを使い始めると届きます",
+      "zh-TW": "開通雲端儲存後就有"
+    },
+    "现在看不到有没有送到，过一会儿去云存储里看看": {
+      "en": "Can't check right now. Look in cloud storage in a while",
+      "ja": "今は確認できません。あとでクラウドストレージをご確認ください",
+      "zh-TW": "現在看不到有沒有送到，過一會兒去雲端儲存裡看看"
+    },
+    "已经用掉了，或者还没有送到": {
+      "en": "Already used, or not here yet",
+      "ja": "使用済み、またはまだ届いていません",
+      "zh-TW": "已經用掉了，或者還沒有送到"
+    },
+    "倒计时按哪里的时间": {
+      "en": "Which time the countdown follows",
+      "ja": "カウントダウンに使う時刻",
+      "zh-TW": "倒數計時按哪裡的時間"
+    },
+    "网络时间": {
+      "en": "Network time",
+      "ja": "ネットワーク時刻",
+      "zh-TW": "網路時間"
+    },
+    "本机时间": {
+      "en": "Device time",
+      "ja": "端末の時刻",
+      "zh-TW": "本機時間"
+    },
+    "还没连上网络时间，先按本机时间走。": {
+      "en": "Not connected to network time yet. Using device time for now.",
+      "ja": "まだネットワーク時刻に接続できていないため、端末の時刻を使っています。",
+      "zh-TW": "還沒連上網路時間，先按本機時間走。"
+    },
+    "跟随本机": {
+      "en": "Same as this device",
+      "ja": "この端末に合わせる",
+      "zh-TW": "跟隨本機"
+    },
+    "红心歌曲没有取到": {
+      "en": "Couldn't load your liked songs",
+      "ja": "お気に入りの曲を読み込めませんでした",
+      "zh-TW": "紅心歌曲沒有取到"
+    },
+    "记录已移除，但文件没能删掉，请到下载文件夹里手动删除": {
+      "en": "Removed from the list, but the file couldn't be deleted. Delete it in your downloads folder.",
+      "ja": "リストから削除しましたが、ファイルは削除できませんでした。ダウンロードフォルダーで手動で削除してください。",
+      "zh-TW": "記錄已移除，但檔案沒能刪掉，請到下載資料夾裡手動刪除"
+    },
+    "节日": {
+      "en": "Holidays",
+      "ja": "ホリデー",
+      "zh-TW": "節日"
+    },
+    "时间来源": {
+      "en": "Time source",
+      "ja": "時刻の取得元",
+      "zh-TW": "時間來源"
+    },
+    "时区": {
+      "en": "Time zone",
+      "ja": "タイムゾーン",
+      "zh-TW": "時區"
+    },
+    "手动选": {
+      "en": "Choose",
+      "ja": "手動で選ぶ",
+      "zh-TW": "手動選"
+    },
+    "选这首": {
+      "en": "Pick this song",
+      "ja": "この曲にする",
+      "zh-TW": "選這首"
+    },
+    "这首歌没有歌词。先放着它，再来选零点放到哪里。": {
+      "en": "This song has no lyrics. Play it first, then choose the part you want at midnight.",
+      "ja": "この曲には歌詞がありません。先に再生してから、0 時に流す位置を選んでください。",
+      "zh-TW": "這首歌沒有歌詞。先放著它，再來選零點放到哪裡。"
+    },
+    "{count} 天": {
+      "en": {
+        "one": "{count} day",
+        "other": "{count} days"
+      },
+      "ja": "{count} 日",
+      "zh-TW": "{count} 天"
+    },
+    "账户中心暂时连不上，请稍后再试": {
+      "en": "Can't reach the account center right now. Try again later.",
+      "ja": "アカウントセンターに接続できません。しばらくしてからもう一度お試しください。",
+      "zh-TW": "帳號中心暫時連不上，請稍後再試"
+    },
+    "存储服务暂时没有响应，请稍后再试": {
+      "en": "The storage service isn't responding right now. Try again later.",
+      "ja": "ストレージサービスが応答していません。しばらくしてからもう一度お試しください。",
+      "zh-TW": "儲存服務暫時沒有回應，請稍後再試"
+    },
+    "服务器出错了，请稍后再试": {
+      "en": "Something went wrong on the server. Try again later.",
+      "ja": "サーバーでエラーが発生しました。しばらくしてからもう一度お試しください。",
+      "zh-TW": "伺服器出錯了，請稍後再試"
+    },
+    "文件类型无效": {
+      "en": "Invalid file type",
+      "ja": "ファイルの種類が無効です",
+      "zh-TW": "檔案類型無效"
+    },
+    "下载位置无效": {
+      "en": "Invalid download position",
+      "ja": "ダウンロードの開始位置が無効です",
+      "zh-TW": "下載位置無效"
+    },
+    "传上来的内容和文件大小对不上，请重新选择文件再传": {
+      "en": "The uploaded data doesn't match the file size. Choose the file again and re-upload it.",
+      "ja": "アップロードされた内容がファイルサイズと一致しません。ファイルを選び直してもう一度アップロードしてください。",
+      "zh-TW": "傳上來的內容和檔案大小對不上，請重新選擇檔案再傳"
+    },
+    "有一部分没传好，请重新上传": {
+      "en": "Part of the file didn't upload. Please upload it again.",
+      "ja": "一部がアップロードできていません。もう一度アップロードしてください。",
+      "zh-TW": "有一部分沒傳好，請重新上傳"
+    },
+    "图片太大，最多 6 MB": {
+      "en": "The image is too large. The limit is 6 MB.",
+      "ja": "画像が大きすぎます。上限は 6 MB です。",
+      "zh-TW": "圖片太大，最多 6 MB"
+    },
+    "请求内容太大": {
+      "en": "The request is too large",
+      "ja": "リクエストの内容が大きすぎます",
+      "zh-TW": "請求內容太大"
+    },
+    "请求格式不对": {
+      "en": "Invalid request",
+      "ja": "リクエストの形式が正しくありません",
+      "zh-TW": "請求格式不對"
+    },
+    "订单不存在": {
+      "en": "Order not found",
+      "ja": "注文が見つかりません",
+      "zh-TW": "訂單不存在"
+    },
+    "订单已处理": {
+      "en": "This order has already been reviewed",
+      "ja": "この注文は処理済みです",
+      "zh-TW": "訂單已處理"
+    },
+    "请上传支付凭证图片": {
+      "en": "Upload an image of your payment proof",
+      "ja": "支払いの証拠の画像をアップロードしてください",
+      "zh-TW": "請上傳付款憑證圖片"
+    },
+    "凭证保存失败，请稍后重试": {
+      "en": "Couldn't save your payment proof. Try again later.",
+      "ja": "支払いの証拠を保存できませんでした。しばらくしてからもう一度お試しください。",
+      "zh-TW": "憑證儲存失敗，請稍後再試"
+    },
+    "未知档位": {
+      "en": "Unknown tier",
+      "ja": "不明なプランです",
+      "zh-TW": "未知方案"
+    },
+    "免费用户的直接文件链接不能超过 100 MB，可以改用网页链接": {
+      "en": "On the free tier, direct file links are limited to 100 MB. Use a web page link instead.",
+      "ja": "無料プランの直接ファイルリンクは 100 MB までです。代わりにウェブページのリンクを使えます。",
+      "zh-TW": "免費使用者的直接檔案連結不能超過 100 MB，可以改用網頁連結"
+    },
+    "没有 5 小时重置卡": {
+      "en": "No 5-hour reset cards",
+      "ja": "5 時間リセットカードがありません",
+      "zh-TW": "沒有 5 小時重置卡"
+    },
+    "新年礼物到了": {
+      "en": "Your New Year gift is here",
+      "ja": "新年の贈り物が届きました",
+      "zh-TW": "新年禮物到了"
+    },
+    "送你 5 小时重置卡和每周重置卡各一张，在云存储的「额度」页可以使用，一直有效。": {
+      "en": "Here are a 5-hour reset card and a weekly reset card. Use them on the Quota tab in cloud storage. They never expire.",
+      "ja": "5 時間リセットカードと週間リセットカードを 1 枚ずつプレゼントします。クラウドストレージの「容量」ページで使えます。有効期限はありません。",
+      "zh-TW": "送你 5 小時重置卡和每週重置卡各一張，在雲端儲存的「額度」頁可以使用，一直有效。"
+    },
+    "赞赏已确认，谢谢支持": {
+      "en": "Your support is confirmed. Thank you!",
+      "ja": "支援を確認しました。ありがとうございます",
+      "zh-TW": "贊助已確認，謝謝支持"
+    },
+    "赞赏没有通过审核": {
+      "en": "Your support payment wasn't approved",
+      "ja": "支援の支払いを確認できませんでした",
+      "zh-TW": "贊助沒有通過審核"
+    },
+    "有文件被管理员删除": {
+      "en": "An administrator removed some of your files",
+      "ja": "管理者があなたのファイルを削除しました",
+      "zh-TW": "有檔案被管理員刪除"
+    },
+    "收到 1 张 5 小时重置卡": {
+      "en": "You received a 5-hour reset card",
+      "ja": "5 時間リセットカードを 1 枚受け取りました",
+      "zh-TW": "收到 1 張 5 小時重置卡"
+    },
+    "收到 1 张每周重置卡": {
+      "en": "You received a weekly reset card",
+      "ja": "週間リセットカードを 1 枚受け取りました",
+      "zh-TW": "收到 1 張每週重置卡"
+    },
+    "在云存储的「额度」页可以使用。": {
+      "en": "Use it on the Quota tab in cloud storage.",
+      "ja": "クラウドストレージの「容量」ページで使えます。",
+      "zh-TW": "在雲端儲存的「額度」頁可以使用。"
+    },
+    "感谢赞赏，在云存储的「额度」页可以使用。": {
+      "en": "Thanks for your support. Use it on the Quota tab in cloud storage.",
+      "ja": "ご支援ありがとうございます。クラウドストレージの「容量」ページで使えます。",
+      "zh-TW": "感謝贊助，在雲端儲存的「額度」頁可以使用。"
+    },
+    "邀请成功，本周任务已完成": {
+      "en": "Your invite worked. This week's tasks are done",
+      "ja": "招待に成功しました。今週のタスクは達成済みです",
+      "zh-TW": "邀請成功，本週任務已完成"
+    },
+    "收到 1 张 5 小时重置卡，接下来的点数算在下一周。": {
+      "en": "You received a 5-hour reset card. Points from now on count toward next week.",
+      "ja": "5 時間リセットカードを 1 枚受け取りました。これからのポイントは翌週分になります。",
+      "zh-TW": "收到 1 張 5 小時重置卡，接下來的點數算在下一週。"
+    },
+    "你共享的歌词已经满了": {
+      "en": "You've reached your limit for shared lyrics",
+      "ja": "共有できる歌詞の上限に達しました",
+      "zh-TW": "你分享的歌詞已經滿了"
+    },
+    "服务器上存歌词的地方满了，暂时不能保存": {
+      "en": "The server is out of space for lyrics, so they can't be saved right now",
+      "ja": "サーバーの歌詞用の容量がいっぱいのため、今は保存できません",
+      "zh-TW": "伺服器上存歌詞的地方滿了，暫時不能儲存"
+    },
+    "内置音源的服务已经停了，这首歌暂时放不了。可以换个来源搜一下。": {
+      "en": "The built-in source has shut down, so this song can’t be played for now. Try searching another source.",
+      "ja": "内蔵音源のサービスが終了したため、この曲は現在再生できません。別の音源で検索してみてください。",
+      "zh-TW": "內建音源的服務已經停了，這首歌暫時無法播放。可以換個來源搜尋看看。"
+    },
+    "网易云、酷狗和 B站 的 MV 都能搜，播放时会暂停音乐。": {
+      "en": "Search music videos from NetEase, Kugou and Bilibili. Music pauses while one plays.",
+      "ja": "NetEase、Kugou、Bilibili の MV を検索できます。再生中は音楽が一時停止します。",
+      "zh-TW": "網易雲、酷狗和 B站 的 MV 都能搜尋，播放時會暫停音樂。"
+    },
+    "这个服务已经停了，先帮你关着。等它恢复了再打开。": {
+      "en": "This service has shut down, so it is off for now. Turn it on if it comes back.",
+      "ja": "このサービスは終了したため、オフにしてあります。復旧したらオンにしてください。",
+      "zh-TW": "這個服務已經停了，先幫你關著。等它恢復了再打開。"
+    },
+    "导入音源订阅或单个脚本": {
+      "en": "Import source subscriptions or single scripts",
+      "ja": "音源の購読やスクリプトを取り込む",
+      "zh-TW": "匯入音源訂閱或單一腳本"
+    },
+    "B 站没有及时响应，请稍后再试": {
+      "en": "Bilibili did not respond in time. Try again later.",
+      "ja": "Bilibili から応答がありません。しばらくしてからもう一度お試しください。",
+      "zh-TW": "B 站沒有及時回應，請稍後再試"
+    },
+    "许可证": {
+      "en": "Licenses",
+      "ja": "ライセンス",
+      "zh-TW": "授權條款"
+    },
+    "软件的使用条款，和用到的开源组件": {
+      "en": "Terms of use and open-source components",
+      "ja": "利用条件と使用しているオープンソース",
+      "zh-TW": "軟體的使用條款，和用到的開源元件"
+    },
+    "已经用掉了": {
+      "en": "Already used",
+      "ja": "使用済みです",
+      "zh-TW": "已經用掉了"
+    },
+    "赞赏后存储空间和下载额度更多，文件永不清理，每周还会送 1 张 5 小时重置卡。付款后上传截图，人工核对后开通。": {
+      "en": "Supporters get more storage and download quota, files that are never cleaned up, and a 5-hour reset card every week. Pay, upload a screenshot, and we turn it on after a manual check.",
+      "ja": "支援するとストレージとダウンロード容量が増え、ファイルは削除されず、毎週 5 時間リセットカードを 1 枚もらえます。支払い後にスクリーンショットをアップロードすると、手動で確認して有効にします。",
+      "zh-TW": "贊助後儲存空間和下載額度更多，檔案永不清理，每週還會送 1 張 5 小時重置卡。付款後上傳截圖，人工核對後開通。"
+    },
+    "MV 搜索没有成功，请稍后再试": {
+      "en": "Couldn’t search music videos. Try again later.",
+      "ja": "MV を検索できませんでした。しばらくしてからもう一度お試しください",
+      "zh-TW": "MV 搜尋沒有成功，請稍後再試"
+    },
+    "支持 Animemusic、MusicFree / Baka CommonJS 和 LX。LX 脚本只负责播放，搜歌用网易云和酷狗的。": {
+      "en": "Supports Animemusic, MusicFree / Baka CommonJS, and LX. LX scripts only play songs; searching goes through NetEase Cloud and Kugou.",
+      "ja": "Animemusic、MusicFree / Baka CommonJS、LX に対応しています。LX スクリプトは再生だけを行い、曲の検索には NetEase Cloud と Kugou を使います。",
+      "zh-TW": "支援 Animemusic、MusicFree / Baka CommonJS 和 LX。LX 腳本只負責播放，搜歌用網易雲和酷狗的。"
+    },
+    "这个平台暂时搜不了歌，可以先在网易云或酷狗里搜": {
+      "en": "Search isn’t available for this platform right now. Try NetEase Cloud or Kugou.",
+      "ja": "このプラットフォームでは今は曲を検索できません。NetEase Cloud か Kugou で検索してください",
+      "zh-TW": "這個平台暫時搜不了歌，可以先在網易雲或酷狗裡搜"
+    },
+    "Impeller（显卡负担更大）": {
+      "en": "Impeller (heavier on the GPU)",
+      "ja": "Impeller（GPU の負荷が大きい）",
+      "zh-TW": "Impeller（顯示卡負擔更大）"
+    },
+    "Skia（默认）": {
+      "en": "Skia (default)",
+      "ja": "Skia（既定）",
+      "zh-TW": "Skia（預設）"
+    },
+    "跟随本机；本机时间不准时看网络位置": {
+      "en": "Same as this device, or your network location if its clock is off",
+      "ja": "この端末に合わせます。時計がずれているときはネットワークの位置で判定します",
+      "zh-TW": "跟隨本機；本機時間不準時看網路位置"
+    },
+    "长期未登录，上传的文件已清理": {
+      "en": "Your uploaded files were removed after a long absence",
+      "ja": "長期間ログインがなかったため、アップロードしたファイルを削除しました",
+      "zh-TW": "長期未登入，上傳的檔案已清理"
+    },
+    "文件即将被清理": {
+      "en": "Your files will be removed soon",
+      "ja": "ファイルがまもなく削除されます",
+      "zh-TW": "檔案即將被清理"
+    },
+    "连不上视频服务器，请检查网络后重试。": {
+      "en": "Could not reach the video server. Check your connection and try again.",
+      "ja": "動画サーバーに接続できません。ネットワークを確認して、もう一度お試しください。",
+      "zh-TW": "連不上影片伺服器，請檢查網路後重試。"
+    },
+    "软件免费，源代码公开，不可二次分发。使用 PolyForm Strict 1.0.0 许可证，全文在 GitHub 项目页的 LICENSE 文件里。": {
+      "en": "Free to use, and the source code is public. Redistribution is not allowed. Licensed under PolyForm Strict 1.0.0; the full text is in the LICENSE file on GitHub.",
+      "ja": "無料で使え、ソースコードも公開しています。再配布はできません。ライセンスは PolyForm Strict 1.0.0 で、全文は GitHub の LICENSE ファイルにあります。",
+      "zh-TW": "軟體免費，原始碼公開，不可二次散布。使用 PolyForm Strict 1.0.0 授權條款，全文在 GitHub 專案頁的 LICENSE 檔案裡。"
     }
   },
   "sourceLocale": "zh-CN",

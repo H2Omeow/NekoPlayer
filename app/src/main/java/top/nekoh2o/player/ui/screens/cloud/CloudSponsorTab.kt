@@ -3,6 +3,8 @@ package top.nekoh2o.player.ui.screens.cloud
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,18 +28,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import java.math.BigDecimal
 import top.nekoh2o.player.data.cloud.CloudOrder
+import top.nekoh2o.player.data.cloud.CloudPricing
 import top.nekoh2o.player.data.cloud.CloudTier
 import top.nekoh2o.player.data.cloud.cloudDate
+import top.nekoh2o.player.data.cloud.cloudTime
 import top.nekoh2o.player.data.cloud.formatLimit
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.NekoBottomSheet
 import top.nekoh2o.player.ui.components.NekoChip
 import top.nekoh2o.player.ui.components.SectionHeader
+import top.nekoh2o.player.ui.components.StatusBadge
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSolid
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -46,9 +54,10 @@ import top.nekoh2o.player.ui.theme.NekoSpace
 internal fun orderTotal(price: String, months: Int): String =
     (price.toBigDecimalOrNull() ?: BigDecimal.ZERO).multiply(BigDecimal(months)).stripTrailingZeros().toPlainString()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CloudSponsorContent(
-    tiers: List<CloudTier>,
+    pricing: CloudPricing,
     orders: List<CloudOrder>,
     current: String?,
     onOrder: (CloudTier, Int) -> Unit,
@@ -57,14 +66,24 @@ internal fun CloudSponsorContent(
 ) {
     var months by rememberSaveable { mutableIntStateOf(1) }
     val colors = MaterialTheme.colorScheme
+    val tiers = pricing.tiers
     Column(verticalArrangement = Arrangement.spacedBy(NekoSpace.md)) {
         Text(tr("赞赏 NekoPlayer"), style = MaterialTheme.typography.titleLarge)
         Text(
-            tr("赞赏后文件数量和单个文件大小都不限，文件永不清理，每周还会送 1 张 5 小时重置卡。付款后上传截图，人工核对后开通。"),
+            tr("赞赏后存储空间和下载额度更多，文件永不清理，每周还会送 1 张 5 小时重置卡。付款后上传截图，人工核对后开通。"),
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
             listOf(1, 3, 6, 12).forEach { NekoChip(tr("{count} 个月", "count" to it), months == it, { months = it }) }
+        }
+        pricing.discount?.let { discount ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+                StatusBadge(tr(discount.name) + " " + discount.label, colors.primary)
+                if (discount.until > 0) Text(
+                    tr("{time} 截止", "time" to cloudTime(discount.until)),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
+                )
+            }
         }
         tiers.forEach { tier ->
             CloudCard {
@@ -75,7 +94,21 @@ internal fun CloudSponsorContent(
                                 if (tier.id == current) tier.label + " · " + tr("当前") else tier.label,
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            MemeText(tr("¥{price} / 月", "price" to tier.price), onMeme, style = MaterialTheme.typography.headlineSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+                                MemeText(
+                                    tr("¥{price} / 月", "price" to tier.price), onMeme, Modifier.alignByBaseline(),
+                                    style = MaterialTheme.typography.headlineSmall
+                                )
+                                if (tier.originalPrice.isNotEmpty()) {
+                                    val before = tr("原价 ¥{price}", "price" to tier.originalPrice)
+                                    Text(
+                                        "¥" + tier.originalPrice,
+                                        Modifier.alignByBaseline().semantics { contentDescription = before },
+                                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                                        textDecoration = TextDecoration.LineThrough
+                                    )
+                                }
+                            }
                         }
                         Button(onClick = { onOrder(tier, months) }) {
                             Text(if (months == 1) tr("去赞赏") else tr("去赞赏 ¥{total}", "total" to orderTotal(tier.price, months)))

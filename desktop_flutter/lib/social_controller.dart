@@ -1,85 +1,190 @@
-import './i18n/app_language.dart';
 import './i18n/tr.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/account_store.dart';
 import '../data/cloud_library.dart';
 import '../data/site_client.dart';
+import '../data/social_events.dart';
 import '../data/social_repository.dart';
 import '../domain/library.dart';
 import '../domain/online_music.dart';
 import '../domain/social.dart';
 import '../domain/social_listening.dart';
 import '../player_controller.dart';
+import '../playlist_publisher.dart';
 
+/// 社区请求失败时给用户看的原因。
+String socialFailure(Object error) =>
+    error is MusicSearchException ? error.message : tr('操作未完成，请稍后重试。');
+
+/// 社区：私信、动态、关注关系和隐私设置。
+///
+/// 用户自己点的操作失败了，用 [onSnack] 说一声；列表读不出来，原因留在列表的位置上；
+/// 后台定时刷新失败不出声。
 class SocialController extends ChangeNotifier {
   SocialController({
     required AccountStore accounts,
     required SiteClient client,
     required PlayerController player,
+    SocialEventSource? events,
+    PublishedStore? published,
     this.onSnack,
     this.onNotify,
   }) : repository = SocialRepository(client: client, accounts: accounts),
        _accounts = accounts,
-       _player = player;
+       _player = player {
+    _events = SocialEvents(source: events, onEvent: _onEvent, onConnection: _onConnection);
+    playlists = PlaylistPublisher(
+      repository: repository,
+      player: player,
+      store: published ?? PreferencesPublishedStore(SharedPreferencesAsync()),
+    );
+  }
 
   final AccountStore _accounts;
   final PlayerController _player;
   final SocialRepository repository;
   final void Function(String message)? onSnack;
   final void Function(String title, String body, String uri)? onNotify;
+  late final SocialEvents _events;
+
+  /// 自己公开的歌单。
+  late final PlaylistPublisher playlists;
 
   List<SocialConversation> conversations = const [];
+  bool conversationsLoaded = false;
+  String? conversationsError;
   int unread = 0;
+
   List<SocialFeedItem> feed = const [];
+  bool loadingFeed = false;
+  String? feedError;
 
   /// 关注的人里正在听歌的。
   List<SocialListening> listening = const [];
+
   List<SocialProfile> searchResults = const [];
+  bool searching = false;
+
+  /// 没有搜索结果时要说的话。
+  String? searchNote;
+
   SocialConversation? active;
   List<SocialMessage> messages = const [];
-  SocialProfile? profile;
-  bool profileLoading = false;
-  SocialPreferences preferences = const SocialPreferences();
-  bool busy = false;
-  bool loadingFeed = false;
-  bool searching = false;
   bool loadingMessages = false;
-  bool sseConnected = false;
+  String? chatError;
+
+  /// 自己的隐私设置；读到之前是 null，不能拿默认值充数。
+  SocialPreferences? preferences;
+  String? preferencesError;
+  bool savingPreferences = false;
+
+  /// 自己戴着的头像框，没戴是空；[frames] 是已经有的，一个也没有时不显示选择。
+  String frame = '';
+  List<String> frames = const [];
+
+  /// 刚送到、还没告诉用户的头像框。
+  String? newFrame;
+  bool savingFrame = false;
+
   Set<String> online = <String>{};
-  String? error;
+
+  /// 实时推送连着没有。
+  bool get live => _events.connected;
+
+  /// 登录着的人，没登录是空。
+  String get userId => _started ? _userId : '';
 
   bool _started = false;
   bool _disposed = false;
+  String _userId = '';
   int _generation = 0;
+  int _listRequest = 0;
+  int _chatRequest = 0;
+  int _searchRequest = 0;
+  int _readSeq = 0;
+  bool _pageVisible = false;
+
+  /// 已知的关注关系：同一个人会出现在好几个列表里，在哪里关注都一起变。
+  final _follows = <String, bool>{};
+
+  /// 没发出去的私信（内容 → 编号）。原样再发时用同一个编号，上次其实送到了也不会变成两条。
+  final _unsent = <String, String>{};
+
   Timer? _poll;
-  HttpClient? _sseClient;
   final _listeningReporter = SocialListeningReporter();
   Timer? _listeningTimer;
 
-  void start() {
-    if (_started || _disposed || _accounts.siteToken.isEmpty) return;
+  /// [userId] 是登录的人；换了人就从头来。
+  void start([String userId = '']) {
+    if (_disposed || _accounts.siteToken.isEmpty) return;
+    if (_started && userId == _userId) return;
+    stop();
     _started = true;
+    _userId = userId;
     _generation += 1;
-    unawaited(refreshConversations(silent: true));
-    _poll?.cancel();
+    unawaited(refreshConversations());
+    var ticks = 0;
     _poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      unawaited(refreshConversations(silent: true));
-      if (active != null) unawaited(_loadNewMessages());
+      // 推送连着的时候，一分钟对一次就够了
+      if (live && ++ticks % 6 != 0) return;
+      unawaited(refreshConversations());
+      unawaited(_loadNewMessages());
     });
-    unawaited(_sseLoop(_generation));
+    _events.start(() => _accounts.siteToken);
+    unawaited(playlists.start(userId).catchError((Object _) {}));
+    unawaited(_loadFrames());
     _player.addListener(_tickListening);
-    _player.engine.addListener(_tickListening);
-    _listeningTimer?.cancel();
+    _player.engine.status.addListener(_tickListening);
     _listeningTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => _tickListening(),
     );
     _tickListening();
+    _notify();
+  }
+
+  void stop() {
+    if (!_started) return;
+    _started = false;
+    _generation += 1;
+    _chatRequest += 1;
+    _searchRequest += 1;
+    _poll?.cancel();
+    _poll = null;
+    _listeningTimer?.cancel();
+    _listeningTimer = null;
+    _player.removeListener(_tickListening);
+    _player.engine.status.removeListener(_tickListening);
+    _listeningReporter.reset();
+    _events.stop();
+    playlists.stop();
+    conversations = const [];
+    conversationsLoaded = false;
+    conversationsError = null;
+    unread = 0;
+    feed = const [];
+    feedError = null;
+    listening = const [];
+    searchResults = const [];
+    searching = false;
+    searchNote = null;
+    active = null;
+    messages = const [];
+    loadingMessages = false;
+    chatError = null;
+    preferences = null;
+    preferencesError = null;
+    frame = '';
+    frames = const [];
+    newFrame = null;
+    online = <String>{};
+    _follows.clear();
+    _unsent.clear();
     _notify();
   }
 
@@ -91,7 +196,7 @@ class SocialController extends ChangeNotifier {
     final action = _listeningReporter.update(
       DateTime.now(),
       online ? track!.path : null,
-      online && _player.engine.playing,
+      online && _player.playing && !_player.engine.loading,
     );
     if (action == 'report') {
       final position = _player.position;
@@ -111,7 +216,7 @@ class SocialController extends ChangeNotifier {
     }
   }
 
-  /// 收藏、取消收藏在线歌曲后调用；关注你的人能在动态里看到（按你的公开设置）。
+  /// 收藏、取消收藏在线歌曲后调用；别人能不能在动态里看到，按你的公开设置。
   void recordFavorite(Track track, bool favorite) {
     if (!_started || track.online == null) return;
     unawaited(
@@ -141,115 +246,122 @@ class SocialController extends ChangeNotifier {
     );
   }
 
-  void stop() {
-    if (!_started) return;
-    _started = false;
-    _generation += 1;
-    _poll?.cancel();
-    _poll = null;
-    _listeningTimer?.cancel();
-    _listeningTimer = null;
-    _player.removeListener(_tickListening);
-    _player.engine.removeListener(_tickListening);
-    _listeningReporter.reset();
-    listening = const [];
-    feed = const [];
-    _sseClient?.close(force: true);
-    _sseClient = null;
-    conversations = const [];
-    unread = 0;
-    active = null;
-    messages = const [];
-    profile = null;
-    sseConnected = false;
-    _notify();
-  }
-
-  Future<T?> _guard<T>(Future<T> Function() work) async {
+  /// 做一次请求，失败时返回 null 并把原因交给 [onError]。
+  /// 等的时候退出了登录或换了人，结果和原因都不要了。
+  Future<T?> _ask<T>(Future<T> Function() work, {void Function(String reason)? onError}) async {
+    final generation = _generation;
     try {
-      return await work();
-    } on MusicSearchException catch (failure) {
-      error = failure.message;
-    } on HandshakeException {
-      error = tr('本站 TLS 证书验证失败。');
-    } on IOException {
-      error = tr('无法连接本站，请检查网络。');
-    } on FormatException {
-      error = tr('本站响应格式异常。');
-    } catch (_) {
-      error = tr('操作未完成，请稍后重试。');
+      final result = await work();
+      return generation == _generation && !_disposed ? result : null;
+    } catch (error) {
+      if (generation == _generation && !_disposed) onError?.call(socialFailure(error));
+      return null;
     }
-    return null;
   }
 
-  Future<void> refreshConversations({bool silent = false}) async {
+  /// 用户点出来的操作：成了返回真，没成就告诉用户为什么。
+  Future<bool> _act(Future<void> Function() work) async =>
+      await _ask(() async {
+        await work();
+        return true;
+      }, onError: onSnack) ??
+      false;
+
+  void _setConversations(List<SocialConversation> next) {
+    conversations = next;
+    unread = next.fold(0, (sum, item) => sum + item.unread);
+    active = next.where((item) => item.id == active?.id).firstOrNull ?? active;
+  }
+
+  Future<void> refreshConversations() async {
     if (!_started) return;
-    final result = await _guard(repository.conversations);
-    if (result == null || _disposed) return;
-    final activeId = active?.id;
-    conversations = result;
-    unread = result.fold(0, (sum, item) => sum + item.unread);
-    if (activeId != null) {
-      final updated = result.where((item) => item.id == activeId).firstOrNull;
-      if (updated != null) active = updated;
-    }
-    if (!silent) error = null;
+    final request = ++_listRequest;
+    final result = await _ask(
+      repository.conversations,
+      onError: (reason) {
+        conversationsError = reason;
+        _notify();
+      },
+    );
+    // 等的时候推送来了新消息：那边更新，这份旧的不要了
+    if (result == null || request != _listRequest) return;
+    conversationsLoaded = true;
+    conversationsError = null;
+    _setConversations(result);
     _notify();
-    await refreshPresence(result.map((item) => item.peerId).toList());
+    final present = await _ask(
+      () => repository.presence(result.map((item) => item.peerId).toList()),
+    );
+    if (present == null) return;
+    online = present;
+    _notify();
   }
 
-  Future<void> refreshPresence(List<String> ids) async {
-    if (!_started || ids.isEmpty) return;
-    final result = await _guard(() => repository.presence(ids));
-    if (result == null || _disposed) return;
-    online = result;
-    _notify();
+  /// 聊天正摆在用户眼前，这时收到的消息才算看过了。
+  bool get _watching => active != null && _pageVisible;
+
+  /// 社区页面是不是看得见（没被别的页面盖住，窗口也没收起来），由页面自己报告。
+  set pageVisible(bool value) {
+    if (_pageVisible == value) return;
+    _pageVisible = value;
+    if (value) unawaited(_loadNewMessages());
   }
 
   Future<void> openChat(String peerId, {SocialConversation? conversation}) async {
     if (peerId.isEmpty && conversation == null) return;
-    active = conversation ??
-        conversations.where((item) => item.peerId == peerId).firstOrNull;
+    final request = ++_chatRequest;
+    final known = conversation ?? conversations.where((item) => item.peerId == peerId).firstOrNull;
+    active = known;
     messages = const [];
+    chatError = null;
     loadingMessages = true;
+    _readSeq = 0;
     _notify();
-    final opened = await _guard(() async {
-      final target = conversation ??
-          conversations.where((item) => item.peerId == peerId).firstOrNull ??
-          await repository.openConversation(peerId);
-      final rows = await repository.messages(target.id);
-      return (target, rows);
-    });
-    if (opened == null || _disposed) {
-      loadingMessages = false;
+    String? failure;
+    final opened = await _ask(() async {
+      final target = known ?? await repository.openConversation(peerId);
+      return (target, await repository.messages(target.id));
+    }, onError: (reason) => failure = reason);
+    // 等的时候又打开了别的聊天，或者已经返回了
+    if (_disposed || request != _chatRequest) return;
+    loadingMessages = false;
+    if (opened == null) {
+      if (known != null) {
+        chatError = failure;
+      } else if (failure != null) {
+        onSnack?.call(failure!);
+      }
       _notify();
       return;
     }
     active = opened.$1;
-    messages = opened.$2;
-    loadingMessages = false;
-    await _markRead();
+    _mergeMessages(opened.$2);
     _notify();
-    unawaited(refreshConversations(silent: true));
+    await _markRead();
   }
 
   void closeChat() {
+    _chatRequest += 1;
     active = null;
     messages = const [];
+    chatError = null;
     loadingMessages = false;
     _notify();
   }
 
-  Future<void> _loadNewMessages() async {
+  /// 补上打开的聊天里还没有的消息。[all] 为真时重新取最近一页，用来填断线期间的空缺。
+  Future<void> _loadNewMessages({bool all = false}) async {
     final current = active;
-    if (current == null) return;
-    final after = messages.isEmpty ? 0 : messages.last.seq;
-    final rows = await _guard(() => repository.messages(current.id, afterSeq: after));
-    if (rows == null || _disposed || active?.id != current.id) return;
-    if (rows.isEmpty) return;
-    _mergeMessages(rows);
+    if (current == null || loadingMessages) return;
+    final after = all || messages.isEmpty ? 0 : messages.last.seq;
+    final rows = await _ask(() => repository.messages(current.id, afterSeq: after));
+    if (rows == null || active?.id != current.id) return;
+    if (rows.isNotEmpty || chatError != null) {
+      chatError = null;
+      _mergeMessages(rows);
+      _notify();
+    }
     await _markRead();
-    _notify();
   }
 
   void _mergeMessages(List<SocialMessage> rows) {
@@ -262,108 +374,91 @@ class SocialController extends ChangeNotifier {
 
   Future<void> _markRead() async {
     final current = active;
-    if (current == null || messages.isEmpty) return;
+    if (current == null || messages.isEmpty || !_watching) return;
     final seq = messages.last.seq;
-    final remaining = await _guard(() => repository.markRead(current.id, seq));
+    if (seq <= _readSeq) return;
+    _readSeq = seq;
+    final remaining = await _ask(
+      () => repository.markRead(current.id, seq),
+      onError: (_) {
+        if (_readSeq == seq) _readSeq = 0;
+      },
+    );
     if (remaining == null) return;
-    final updated = conversations
-        .where((item) => item.id == current.id)
-        .firstOrNull;
-    if (updated != null) {
-      conversations = [
-        for (final item in conversations)
-          if (item.id == current.id)
-            SocialConversation(
-              id: item.id,
-              peer: item.peer,
-              peerId: item.peerId,
-              lastMessage: item.lastMessage,
-              unread: remaining,
-              updatedAt: item.updatedAt,
-              createdAt: item.createdAt,
-            )
-          else
-            item,
-      ];
-      unread = conversations.fold(0, (sum, item) => sum + item.unread);
-    }
+    _setConversations([
+      for (final item in conversations) item.id == current.id ? item.withUnread(remaining) : item,
+    ]);
+    _notify();
   }
 
   Future<bool> sendText(String text) async {
-    final current = active;
     final body = text.trim();
-    if (current == null || body.isEmpty) return false;
-    final sent = await _guard(
-      () => repository.sendMessage(
-        to: current.peerId,
-        kind: 'text',
-        text: body,
-        clientId: _clientId(),
-      ),
+    if (body.isEmpty) return false;
+    return _send(
+      body,
+      (to, clientId) => repository.sendMessage(to: to, kind: 'text', text: body, clientId: clientId),
     );
-    if (sent == null) return false;
-    _mergeMessages([sent]);
-    _notify();
-    unawaited(refreshConversations(silent: true));
-    return true;
   }
 
   Future<bool> sendSong(Track track) async {
-    final current = active;
-    if (current == null || track.online == null) return false;
-    final sent = await _guard(
-      () => repository.sendMessage(
-        to: current.peerId,
+    if (track.online == null) return false;
+    return _send(
+      track.path,
+      (to, clientId) => repository.sendMessage(
+        to: to,
         kind: 'song',
         song: CloudLibrary.encodeSong(track),
         platform: platformLabel(track),
-        clientId: _clientId(),
+        clientId: clientId,
       ),
     );
-    if (sent == null) return false;
-    _mergeMessages([sent]);
+  }
+
+  Future<bool> _send(
+    String content,
+    Future<SocialMessage> Function(String to, String clientId) send,
+  ) async {
+    final current = active;
+    if (current == null) return false;
+    final key = '${current.peerId}\n$content';
+    final clientId = _unsent.remove(key) ?? _clientId();
+    final done = await _act(() async {
+      final sent = await send(current.peerId, clientId);
+      // 发送途中可能已经换到别的聊天
+      if (active?.id == current.id) _mergeMessages([sent]);
+    });
+    if (!done) {
+      _unsent[key] = clientId;
+      return false;
+    }
     _notify();
-    unawaited(refreshConversations(silent: true));
+    unawaited(refreshConversations());
     return true;
   }
 
   Future<void> deleteMessage(SocialMessage message) async {
     if (!message.owned) return;
-    await _guard(() => repository.deleteMessage(message.id));
-    messages = [
-      for (final item in messages)
-        if (item.id == message.id)
-          SocialMessage(
-            id: item.id,
-            conversationId: item.conversationId,
-            seq: item.seq,
-            sender: item.sender,
-            senderId: item.senderId,
-            kind: item.kind,
-            text: '',
-            createdAt: item.createdAt,
-            deleted: true,
-            owned: true,
-          )
-        else
-          item,
-    ];
+    if (await _act(() => repository.deleteMessage(message.id))) _withdraw(message.id);
+  }
+
+  void _withdraw(String id) {
+    messages = [for (final item in messages) item.id == id ? item.withdrawn : item];
     _notify();
+    unawaited(refreshConversations());
   }
 
   Future<void> loadFeed() async {
     if (loadingFeed) return;
     loadingFeed = true;
+    feedError = null;
     _notify();
     // 正在听是锦上添花，取不到不影响动态
-    final friends = repository.friendsListening().then<List<SocialListening>?>(
-      (value) => value,
-      onError: (Object _) => null,
-    );
-    final result = await _guard(repository.feed);
-    if (result != null) feed = result;
+    final friends = _ask(repository.friendsListening);
+    final result = await _ask(repository.feed, onError: (reason) => feedError = reason);
     listening = await friends ?? listening;
+    if (result != null) feed = result;
     loadingFeed = false;
+    if (feedError != null && feed.isNotEmpty) onSnack?.call(feedError!);
     _notify();
   }
 
@@ -371,252 +466,236 @@ class SocialController extends ChangeNotifier {
   Future<void> listenTogether(SocialListening entry) async {
     final track = entry.track;
     if (track == null) return;
-    await _player.play([track], 0);
-    final position = entry.positionAt(DateTime.now().millisecondsSinceEpoch);
-    if (position > Duration.zero) await _player.seek(position);
+    var position = entry.positionAt(DateTime.now().millisecondsSinceEpoch);
+    // 对方这首快放完了，跳到末尾等于没放，不如从头听
+    if (entry.durationMs > 0 && position.inMilliseconds > entry.durationMs - 3000) position = Duration.zero;
+    await _player.playFrom([track], 0, position);
+    if (_player.current?.path != track.path || _player.error != null) return;
     onSnack?.call(
       tr('正在和 {name} 一起听', {'name': entry.user?.displayName ?? tr('好友')}),
     );
   }
 
-  Future<void> playTrack(Track track) => _player.play([track], 0);
+  Future<void> playTrack(Track track, {SocialProgress? progress}) =>
+      _player.playFrom([track], 0, progress?.position ?? Duration.zero);
+
+  /// 从 [index] 开始放一串歌；不给就从头放，放不了的跳过。
+  Future<void> playAll(List<Track> tracks, [int? index]) =>
+      _player.play(tracks, index ?? 0, skip: index == null);
+
+  /// 把别人公开的歌单存一份到自己的歌单里，以后和原来的互不影响。
+  void keepPlaylist(SocialPlaylist playlist) {
+    _player.createPlaylist(playlist.name, songs: playlist.tracks);
+    onSnack?.call(tr('已存到我的歌单'));
+  }
+
+  /// 从自己的公开歌单页取消公开。
+  Future<bool> unpublish(SocialPlaylist playlist) async {
+    final done = await _act(() => playlists.unpublish(playlist.localId));
+    if (done) onSnack?.call(tr('已取消公开'));
+    return done;
+  }
 
   Future<void> search(String query) async {
     final clean = query.trim();
-    if (clean.length < 2) {
-      error = tr('至少输入 2 个字符。');
-      _notify();
-      return;
-    }
-    searching = true;
+    final request = ++_searchRequest;
+    searchResults = const [];
+    searching = clean.length >= 2;
+    searchNote = searching ? null : tr('至少输入 2 个字符。');
     _notify();
-    final result = await _guard(() => repository.search(clean));
-    if (result != null) searchResults = result;
+    if (!searching) return;
+    String? failure;
+    final result = await _ask(() => repository.search(clean), onError: (reason) => failure = reason);
+    if (_disposed || request != _searchRequest) return;
     searching = false;
+    searchResults = result ?? const [];
+    searchNote = failure ?? (searchResults.isEmpty ? tr('没有找到用户') : null);
+    _learn(searchResults);
     _notify();
   }
 
-  Future<void> loadProfile(String id) async {
-    profileLoading = true;
-    _notify();
-    final result = await _guard(() => repository.profile(id));
-    if (_disposed) return;
-    profile = result;
-    profileLoading = false;
-    if (result != null) {
-      unawaited(_loadPreferences());
+  /// 刚从服务器拿到的关注关系最准，各处都照它显示。
+  void _learn(Iterable<SocialProfile> people) {
+    for (final person in people) {
+      _follows[person.id] = person.isFollowing;
     }
-    _notify();
   }
 
-  void closeProfile() {
-    profile = null;
-    _notify();
+  bool isFollowing(SocialProfile person) => _follows[person.id] ?? person.isFollowing;
+
+  Future<SocialProfile> loadProfile(String id) async {
+    final result = await repository.profile(id);
+    _learn([result]);
+    return result;
+  }
+
+  /// [id] 的粉丝或关注的人，从第 [offset] 个开始的一页。
+  Future<({List<SocialProfile> users, bool more})> loadPeople(
+    String id, {
+    required bool followers,
+    int offset = 0,
+  }) async {
+    final result = await repository.people(id, followers: followers, offset: offset);
+    _learn(result.users);
+    return result;
   }
 
   Future<void> toggleFollow(SocialProfile target) async {
-    final following = await _guard(
-      () => repository.follow(target.id, !target.isFollowing),
-    );
-    if (following == null) {
-      _notify();
-      return;
-    }
-    final updated = target.copyWith(
-      isFollowing: following,
-      followers: (target.followers + (following ? 1 : -1)).clamp(0, 1 << 30),
-    );
-    if (profile?.id == target.id) profile = updated;
-    searchResults = [
-      for (final item in searchResults)
-        if (item.id == target.id) updated else item,
-    ];
-    onSnack?.call(following ? tr('已关注') : tr('已取消关注'));
+    final done = await _act(() async {
+      _follows[target.id] = await repository.follow(target.id, !isFollowing(target));
+    });
+    if (!done) return;
+    onSnack?.call(isFollowing(target) ? tr('已关注') : tr('已取消关注'));
     _notify();
-    // 关注关系变了，对方公开给你的内容可能也变了
-    if (profile?.id == target.id) unawaited(loadProfile(target.id));
   }
 
   Future<void> toggleBlock(SocialProfile target) async {
-    final blocked = !target.blocked;
-    await _guard(() => repository.block(target.id, blocked));
-    if (profile?.id == target.id) profile = target.copyWith(blocked: blocked);
+    final blocked = !target.blockedByMe;
+    if (!await _act(() => repository.block(target.id, blocked))) return;
+    // 拉黑会同时解除双方的关注
+    _follows[target.id] = false;
     onSnack?.call(blocked ? tr('已拉黑') : tr('已取消拉黑'));
     _notify();
   }
 
-  Future<void> _loadPreferences() async {
-    final result = await _guard(repository.preferences);
-    if (result != null) {
-      preferences = result;
-      _notify();
-    }
+  /// 启动时问一次：节日里登录过就会送头像框。
+  Future<void> _loadFrames() async {
+    final result = await _askPreferences();
+    if (result != null) _notify();
   }
 
-  Future<void> savePreferences(SocialPreferences next) async {
-    final previous = preferences;
-    preferences = next;
+  Future<SocialPreferences?> _askPreferences({void Function(String reason)? onError}) async {
+    String? fresh;
+    final result = await _ask(
+      () => repository.preferences(onFrame: (frame) => fresh = frame),
+      onError: onError,
+    );
+    if (result == null) return null;
+    _keepFrames(result);
+    newFrame = fresh ?? newFrame;
+    return result;
+  }
+
+  void _keepFrames(SocialPreferences value) {
+    frame = value.frame;
+    frames = value.frames;
+  }
+
+  /// 换一个头像框，空的是摘下。
+  Future<void> wearFrame(String name) async {
+    if (savingFrame || name == frame) return;
+    savingFrame = true;
     _notify();
-    final result = await _guard(() => repository.savePreferences(next));
-    preferences = result ?? previous;
-    if (result != null) onSnack?.call(tr('隐私设置已保存'));
+    final done = await _act(() async => _keepFrames(await repository.savePreference('frame', name)));
+    savingFrame = false;
+    if (done) onSnack?.call(name.isEmpty ? tr('头像框已摘下') : tr('头像框已戴上'));
     _notify();
   }
 
-  Future<SocialShare?> createShare(
+  Future<void> loadPreferences() async {
+    preferencesError = null;
+    final result = await _askPreferences(onError: (reason) => preferencesError = reason);
+    if (result != null) preferences = result;
+    _notify();
+  }
+
+  /// 改一项隐私设置：[key] 是 `dmPolicy` 或 [socialScopes] 里的一类。
+  Future<void> setPreference(String key, String value) async {
+    if (savingPreferences) return;
+    savingPreferences = true;
+    _notify();
+    final done = await _act(() async {
+      preferences = await repository.savePreference(key, value);
+    });
+    savingPreferences = false;
+    if (done) onSnack?.call(tr('隐私设置已保存'));
+    _notify();
+  }
+
+  /// 生成分享链接，不成功就抛出原因（分享窗口自己显示）。
+  Future<SocialShare> createShare(
     Track track, {
     required String message,
     required ShareOptions options,
     required String lyric,
     SocialProgress? progress,
-  }) async {
-    if (track.online == null) return null;
-    final result = await _guard(
-      () => repository.createShare(
-        song: CloudLibrary.encodeSong(track),
-        platform: platformLabel(track),
-        message: message,
-        options: options,
-        lyric: options.lyric ? lyric : '',
-        progress: options.progress ? progress : null,
-      ),
-    );
-    if (result == null) _notify();
-    return result;
-  }
+  }) => repository.createShare(
+    song: CloudLibrary.encodeSong(track),
+    platform: platformLabel(track),
+    message: message,
+    options: options,
+    lyric: options.lyric ? lyric : '',
+    progress: options.progress ? progress : null,
+  );
 
-  Future<void> openShareToken(String token) async {
-    final result = await _guard(() => repository.share(token));
-    if (result == null) {
-      _notify();
-      return;
-    }
-    if (result.revoked) {
-      error = tr('分享已失效。');
-      _notify();
-      return;
-    }
+  Future<void> openShareToken(String token) => _act(() async {
+    final result = await repository.share(token);
+    if (result.revoked) throw MusicSearchException(tr('分享已失效。'));
     final track = result.track;
-    if (track == null) {
-      error = tr('分享中的歌曲无法在当前版本播放。');
-      _notify();
-      return;
-    }
-    await _player.play([track], 0);
-    if (result.progress != null && result.progress!.positionMs > 0) {
-      await _player.seek(result.progress!.position);
-    }
-  }
-
-  void clearError() {
-    error = null;
-    _notify();
-  }
+    if (track == null) throw MusicSearchException(tr('分享中的歌曲无法在当前版本播放。'));
+    await playTrack(track, progress: result.progress);
+  });
 
   String _clientId() =>
       '${DateTime.now().microsecondsSinceEpoch}-${_player.hashCode}-$_generation';
 
-  Future<void> _sseLoop(int generation) async {
-    var attempt = 0;
-    while (_started && !_disposed && generation == _generation) {
-      final token = _accounts.siteToken;
-      if (token.isEmpty) break;
-      final client = HttpClient()..idleTimeout = const Duration(minutes: 10);
-      _sseClient = client;
-      try {
-        final request = await client.getUrl(
-          Uri.https('player.nekoh2o.top', '/social/events'),
-        );
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        request.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-        request.headers.set(
-          HttpHeaders.acceptLanguageHeader,
-          AppLanguage.currentTag,
-        );
-        final response = await request.close();
-        if (response.statusCode == 401) {
-          client.close(force: true);
-          return;
-        }
-        if (response.statusCode != 200) {
-          throw       MusicSearchException(tr('实时连接失败。'));
-        }
-        var event = 'message';
-        final data = <String>[];
-        await for (final line in response
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())) {
-          if (!_started || generation != _generation) break;
-          if (line.isEmpty) {
-            if (data.isNotEmpty) {
-              _handleSse(event, data.join('\n'));
-              event = 'message';
-              data.clear();
-            }
-            continue;
-          }
-          if (line.startsWith(':')) continue;
-          final colon = line.indexOf(':');
-          final field = colon < 0 ? line : line.substring(0, colon);
-          final value = colon < 0 ? '' : line.substring(colon + 1).replaceFirst(RegExp(r'^ '), '');
-          if (field == 'event') event = value;
-          if (field == 'data') data.add(value);
-        }
-      } catch (_) {
-        // 断线后重连
-      } finally {
-        client.close(force: true);
-        if (identical(_sseClient, client)) _sseClient = null;
-      }
-      if (!_started || generation != _generation) break;
-      sseConnected = false;
-      attempt += 1;
-      await Future<void>.delayed(
-        Duration(seconds: (1 << attempt.clamp(0, 5)).clamp(1, 60)),
-      );
+  void _onConnection(bool connected) {
+    if (_disposed || !_started) return;
+    _notify();
+    if (!connected) return;
+    // 断线期间错过的都补上
+    unawaited(refreshConversations());
+    unawaited(_loadNewMessages(all: true));
+    if (playlists.published == null) unawaited(playlists.reload().catchError((Object _) {}));
+  }
+
+  void _onEvent(String event, String data) {
+    if (_disposed || !_started) return;
+    final Object? body;
+    try {
+      body = jsonDecode(data);
+    } on FormatException {
+      return;
+    }
+    if (body is! Map<String, dynamic>) return;
+    switch (event) {
+      case 'follow':
+        onSnack?.call(tr('有新粉丝关注了你'));
+      case 'message':
+        _onMessage(body);
+      case 'messageDeleted':
+        _withdraw(body['messageId']?.toString() ?? '');
     }
   }
 
-  void _handleSse(String event, String data) {
-    if (event == 'ready') {
-      sseConnected = true;
-      _notify();
-      return;
-    }
-    if (event == 'follow') {
-      onSnack?.call(tr('有新粉丝关注了你'));
-      return;
-    }
-    if (event != 'message') return;
-    final decoded = jsonDecode(data);
-    if (decoded is! Map<String, dynamic>) return;
-    final messageJson = decoded['message'];
-    if (messageJson is! Map<String, dynamic>) return;
-    final message = SocialMessage.fromJson(messageJson);
-    final current = active;
-    if (current != null && current.id == message.conversationId) {
-      _mergeMessages([message]);
-      if (!message.owned) unawaited(_markRead());
-      _notify();
+  void _onMessage(Map<String, dynamic> body) {
+    if (body['message'] is! Map<String, dynamic>) return;
+    final message = SocialMessage.fromJson(body['message'] as Map<String, dynamic>);
+    if (body['conversation'] case final Map<String, dynamic> row) {
+      final updated = SocialConversation.fromJson(row);
+      _listRequest += 1;
+      _setConversations([updated, ...conversations.where((item) => item.id != updated.id)]);
     } else {
-      unawaited(refreshConversations(silent: true));
-      if (!message.owned) {
-        final sender = message.sender?.displayName ?? tr('新消息');
-        final body = message.deleted
-            ? ''
-            : message.kind == 'song'
-            ? tr('[歌曲] {title}', {
-                'title': message.song['nm'] ?? tr('分享'),
-              })
-            : message.text;
-        onSnack?.call('$sender：$body');
-        onNotify?.call(
-          sender,
-          body.isEmpty ? tr('发来一条消息') : body,
-          'nekoplayer://chat?peer=${Uri.encodeComponent(decoded['peerId']?.toString() ?? message.senderId)}',
-        );
-      }
+      unawaited(refreshConversations());
     }
+    final open = active?.id == message.conversationId;
+    if (open) _mergeMessages([message]);
+    _notify();
+    if (message.owned) return;
+    if (open && _watching) {
+      unawaited(_markRead());
+      return;
+    }
+    final sender = message.sender?.displayName ?? tr('新消息');
+    final text = message.kind == 'song'
+        ? tr('[歌曲] {title}', {'title': message.song['nm'] ?? tr('分享')})
+        : message.text;
+    onSnack?.call('$sender：$text');
+    onNotify?.call(
+      sender,
+      text.isEmpty ? tr('发来一条消息') : text,
+      'nekoplayer://chat?peer=${Uri.encodeComponent(body['peerId']?.toString() ?? message.senderId)}',
+    );
   }
 
   void _notify() {
@@ -627,6 +706,7 @@ class SocialController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     stop();
+    playlists.dispose();
     super.dispose();
   }
 }

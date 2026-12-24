@@ -35,6 +35,7 @@ class DevicePerformance {
     required this.devicePixelRatio,
     required this.refreshRate,
     this.gpu = '',
+    this.displayGpu = '',
     this.dedicatedVideoMemoryMb = 0,
     this.integrated = true,
   });
@@ -43,7 +44,12 @@ class DevicePerformance {
   final int physicalHeight;
   final double devicePixelRatio;
   final double refreshRate;
+
+  /// 界面实际在哪块显卡上画。
   final String gpu;
+
+  /// 窗口所在的显示器接在哪块显卡上；和 [gpu] 不同时，每一帧都要跨显卡传一次。
+  final String displayGpu;
   final int dedicatedVideoMemoryMb;
   final bool integrated;
 
@@ -55,7 +61,10 @@ class DevicePerformance {
 
   /// Large 4K/300% surfaces are especially expensive because Flutter's blur
   /// radius is logical, so the physical kernel grows with the DPR.
-  bool get shouldReduceUiEffects => highResolution || veryHighDpi;
+  ///
+  /// 核显带 2K 屏也吃力；不知道是什么显卡（Linux）时不算。
+  bool get shouldReduceUiEffects =>
+      highResolution || veryHighDpi || (integrated && gpu.isNotEmpty && physicalPixels >= 3500000);
 
   String get resolutionLabel =>
       physicalWidth > 0 && physicalHeight > 0
@@ -89,6 +98,7 @@ class DevicePerformance {
     }
 
     var gpu = '';
+    var displayGpu = '';
     var dedicated = 0;
     try {
       final info = await const MethodChannel('top.nekoh2o/desktop')
@@ -96,6 +106,7 @@ class DevicePerformance {
           .timeout(const Duration(milliseconds: 1500));
       if (info != null) {
         gpu = '${info['gpu'] ?? ''}'.trim();
+        displayGpu = '${info['displayGpu'] ?? ''}'.trim();
         dedicated = (info['dedicatedVideoMemoryMb'] as num?)?.toInt() ?? 0;
       }
     } catch (_) {
@@ -108,6 +119,7 @@ class DevicePerformance {
       devicePixelRatio: dpr.isFinite && dpr > 0 ? dpr : 1,
       refreshRate: refreshRate.isFinite && refreshRate > 0 ? refreshRate : 60,
       gpu: gpu,
+      displayGpu: displayGpu,
       dedicatedVideoMemoryMb: dedicated,
       integrated: integrated,
     );

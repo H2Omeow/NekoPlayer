@@ -39,6 +39,22 @@ class SongComment {
   final String parentId;
   final String quotedUser;
   final String quotedContent;
+
+  SongComment copyWith({int? likes, bool? liked, int? replies, bool? deleted}) => SongComment(
+    id: id,
+    user: user,
+    content: content,
+    userId: userId,
+    time: time,
+    likes: likes ?? this.likes,
+    liked: liked ?? this.liked,
+    replies: replies ?? this.replies,
+    owned: owned,
+    deleted: deleted ?? this.deleted,
+    parentId: parentId,
+    quotedUser: quotedUser,
+    quotedContent: quotedContent,
+  );
 }
 
 class CommentPage {

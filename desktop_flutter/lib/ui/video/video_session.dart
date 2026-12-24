@@ -7,13 +7,17 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../diagnostics/crash_log.dart';
 import '../../diagnostics/mpv_logging.dart';
+import '../../domain/lyric_aligner.dart' show SubtitleCue;
 import '../../i18n/tr.dart';
 import '../../playback/buffer_speed.dart';
 import '../../playback/desktop_video_controller.dart';
+import '../../playback/sound_handoff.dart';
 import '../../video/bili_client.dart';
 import '../../video/bili_episodes.dart';
 import '../../video/bili_playback.dart';
+import '../../video/bili_player_api.dart';
 import '../../video/bili_story.dart';
+import '../../video/bili_subtitles.dart';
 import '../../video/video_settings.dart';
 import 'video_surface.dart';
 
@@ -39,7 +43,10 @@ class VideoSession extends ChangeNotifier {
     this.createSurface = createVideoSurface,
     this.probe = probeBiliStream,
     math.Random? random,
-  }) : _random = random;
+  }) : _random = random {
+    _member = client.session.account.isLogin;
+    _accounts = client.session.changes.listen((account) => unawaited(_onAccount(account)));
+  }
 
   final BiliClient client;
   final VideoSettingsStore store;
@@ -62,6 +69,15 @@ class VideoSession extends ChangeNotifier {
   int cid = 0;
   BiliPlaySource? source;
   List<BiliDanmaku> danmaku = const [];
+
+  /// 这一段的字幕；[subtitlesFailed] 是没取到，不是没有。
+  List<BiliSubtitle> subtitles = const [];
+  bool subtitlesFailed = false;
+
+  /// 正在显示的那一份，没开时是 null。
+  BiliSubtitle? subtitle;
+  List<SubtitleCue> _cues = const [];
+  List<BiliChapter> chapters = const [];
   String? error;
   bool loading = false;
 
@@ -74,11 +90,22 @@ class VideoSession extends ChangeNotifier {
   bool playing = false;
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
+  final _clock = PositionClock();
+
+  /// 比 [position] 更准的当前位置，和音乐换声音时对齐用。
+  Duration get livePosition => _clock.read(moving: playing && !buffering, rate: settings.rate);
+
+  /// 正在把声音交给音乐：这时放完了也不接着放下一个。
+  bool leaving = false;
 
   /// 播放进度每帧都会变。只让弹幕层和进度条跟着它重建，其他界面听 [ChangeNotifier] 的通知。
   final positionTick = ValueNotifier<Duration>(Duration.zero);
   final bufferTick = ValueNotifier<Duration>(Duration.zero);
   final resume = ValueNotifier<ResumeNotice?>(null);
+
+  /// 画面上此刻该显示的字幕，和正放到第几段（-1 是没分段）。
+  final subtitleText = ValueNotifier<String>('');
+  final chapterIndex = ValueNotifier<int>(-1);
   Timer? _resumeTimer;
 
   /// 要在界面上提示一下的话（切清晰度失败之类）。
@@ -105,6 +132,19 @@ class VideoSession extends ChangeNotifier {
   /// 本次播放源是否已经换过备用地址：只换一轮，地址都失效时不会来回重试。
   bool _backupTried = false;
   bool _switchingBackup = false;
+
+  late final StreamSubscription<BiliAccount> _accounts;
+  late bool _member;
+
+  /// 上一次打开时要的是哪里，重试时再要一遍。
+  ({int? cid, int? page, Duration? start}) _asked = (cid: null, page: null, start: null);
+  Duration? _partStart;
+
+  /// 上次断在哪里。接上以后又断在同一处，说明不是网络的问题。
+  Duration? _cutAt;
+
+  /// 报错时放到了哪里。播放器报的错不一定要紧，之后还在往前走就是自己好了。
+  Duration? _troubleAt;
 
   /// 新打开的文件是否已经加载出时长；换备用地址时据此决定从哪里续播。
   bool _streamLoaded = false;
@@ -168,10 +208,12 @@ class VideoSession extends ChangeNotifier {
       return;
     }
     _leavePart();
+    _asked = (cid: cid, page: page, start: start);
     final token = ++_videoToken;
     _partToken++;
     video = next;
     detail = null;
+    _info = null;
     parts = const [];
     this.cid = 0;
     _resetPart();
@@ -186,6 +228,7 @@ class VideoSession extends ChangeNotifier {
       await current.ready;
     } catch (failure) {
       CrashLog.error('mpv-video', 'Could not initialize video output', error: failure);
+      if (token == _videoToken) unawaited(_detachSurface()?.player.dispose());
       _fail(token, tr('视频解码失败，请检查视频地址与播放依赖。'));
       return;
     }
@@ -247,13 +290,22 @@ class VideoSession extends ChangeNotifier {
     await playPart(target ?? parts.first, start: at ?? Duration.zero, notice: notice);
   }
 
+  /// 上次进度、剧情图、分段都在同一个接口里，同一段只问一次；失败的不留。
+  (int, Future<BiliPlayerInfo>)? _info;
+
+  Future<BiliPlayerInfo> _playerInfo(BiliDetail loaded, int cid) {
+    if (_info case final known? when known.$1 == cid) return known.$2;
+    final asked = client.player.info(bvid: loaded.video.bvid, aid: loaded.video.aid, cid: cid);
+    _info = (cid, asked);
+    asked.then((_) {}, onError: (_) => _info = null).ignore();
+    return asked;
+  }
+
   /// 上次看到哪里：登录时问 B 站，没登录或问不到时用本机记录。
   Future<({int cid, Duration position})?> _lastPosition(BiliDetail loaded, int? cid) async {
     if (client.session.account.isLogin) {
       try {
-        final info = await client.player
-            .info(bvid: loaded.video.bvid, aid: loaded.video.aid, cid: cid ?? loaded.cid)
-            .timeout(const Duration(seconds: 4));
+        final info = await _playerInfo(loaded, cid ?? loaded.cid).timeout(const Duration(seconds: 4));
         if (info.lastPlayMs > 0 && info.lastPlayCid > 0) {
           return (cid: info.lastPlayCid, position: Duration(milliseconds: info.lastPlayMs));
         }
@@ -289,7 +341,14 @@ class VideoSession extends ChangeNotifier {
       attachMpvLog(player, 'mpv-video'),
       player.stream.position.listen((value) {
         position = value;
+        _clock.update(value);
         positionTick.value = value;
+        if (_troubleAt case final at? when value - at > const Duration(seconds: 1)) {
+          _troubleAt = null;
+          error = null;
+          _notify();
+        }
+        _followPosition();
         _checkStory();
       }),
       player.stream.buffer.listen((value) => bufferTick.value = value),
@@ -317,9 +376,7 @@ class VideoSession extends ChangeNotifier {
         if (done && _streamLoaded) unawaited(_onCompleted());
       }),
       player.stream.error.listen((message) {
-        if (_tryBackupStreams(message)) return;
-        error = message;
-        _notify();
+        if (!_tryBackupStreams(message)) _showTrouble(message);
       }),
     ]);
     _autosave = Timer.periodic(const Duration(seconds: 5), (_) => _save());
@@ -334,6 +391,7 @@ class VideoSession extends ChangeNotifier {
 
   Future<void> _close({required bool afterFrame}) async {
     if (!active && surface == null) return;
+    leaving = false;
     _leavePart();
     _videoToken++;
     _partToken++;
@@ -346,17 +404,7 @@ class VideoSession extends ChangeNotifier {
     playing = false;
     story = null;
     _resetPart();
-    final closing = surface;
-    surface = null;
-    buffering = false;
-    bufferSpeed?.dispose();
-    bufferSpeed = null;
-    _autosave?.cancel();
-    _reportTimer?.cancel();
-    for (final subscription in _subscriptions) {
-      unawaited(subscription.cancel());
-    }
-    _subscriptions.clear();
+    final closing = _detachSurface();
     _notify();
     if (closing == null) return;
     if (afterFrame) {
@@ -367,9 +415,26 @@ class VideoSession extends ChangeNotifier {
     await closing.player.dispose();
   }
 
+  /// 不再用现在的播放器；交出来由调用的人释放。
+  VideoSurface? _detachSurface() {
+    final leaving = surface;
+    surface = null;
+    buffering = false;
+    bufferSpeed?.dispose();
+    bufferSpeed = null;
+    _autosave?.cancel();
+    _reportTimer?.cancel();
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _subscriptions.clear();
+    return leaving;
+  }
+
   @override
   void dispose() {
     if (_disposed) return;
+    unawaited(_accounts.cancel());
     unawaited(_close(afterFrame: false));
     _disposed = true;
     _resumeTimer?.cancel();
@@ -377,18 +442,27 @@ class VideoSession extends ChangeNotifier {
     positionTick.dispose();
     bufferTick.dispose();
     resume.dispose();
+    subtitleText.dispose();
+    chapterIndex.dispose();
     super.dispose();
   }
 
   void _resetPart() {
     source = null;
     danmaku = const [];
+    subtitles = const [];
+    subtitlesFailed = false;
+    subtitle = null;
+    _cues = const [];
+    chapters = const [];
     error = null;
+    _troubleAt = null;
     position = Duration.zero;
     duration = Duration.zero;
     _streamLoaded = false;
     positionTick.value = Duration.zero;
     bufferTick.value = Duration.zero;
+    _followPosition();
     dismissResume();
     _hideChoices();
     storyEnded = false;
@@ -414,6 +488,8 @@ class VideoSession extends ChangeNotifier {
     if (current == null) return;
     final token = ++_partToken;
     cid = next;
+    _partStart = start;
+    _cutAt = null;
     // 取新地址要一点时间，这期间不能还放着上一段
     if (playing) unawaited(_player?.pause());
     _resetPart();
@@ -435,6 +511,8 @@ class VideoSession extends ChangeNotifier {
       if (notice != null) _showResume(notice);
       unawaited(_logDecoder());
       unawaited(_loadDanmaku(next, current, danmakuSeconds > 0 ? danmakuSeconds : current.video.durationSec, token));
+      unawaited(loadSubtitles());
+      if (!interactive) unawaited(_loadChapters(next, current, token));
     } catch (failure) {
       if (_disposed || token != _partToken) return;
       error = failure.toString();
@@ -450,6 +528,68 @@ class VideoSession extends ChangeNotifier {
       _notify();
     } catch (_) {
       // 弹幕取不到不影响播放
+    }
+  }
+
+  // ==================== 字幕与分段 ====================
+
+  void _followPosition() {
+    subtitleText.value = subtitleAt(_cues, position.inMilliseconds / 1000);
+    chapterIndex.value = chapters.lastIndexWhere((chapter) => chapter.start <= position);
+  }
+
+  Future<void> loadSubtitles() async {
+    final current = detail;
+    if (current == null || cid == 0) return;
+    final token = _partToken;
+    try {
+      final found = await biliSubtitles(client, bvid: current.video.bvid, aid: current.video.aid, cid: cid);
+      if (_disposed || token != _partToken) return;
+      subtitles = found;
+      subtitlesFailed = false;
+      if (settings.subtitles) unawaited(_showSubtitle(pickSubtitle(found, settings.subtitleLanguage)));
+    } catch (_) {
+      if (_disposed || token != _partToken) return;
+      subtitlesFailed = true;
+    }
+    _notify();
+  }
+
+  /// 换一种字幕，null 是不显示。之后的视频也照这次选的来。
+  Future<void> selectSubtitle(BiliSubtitle? track) {
+    store.updateSettings(settings.copyWith(subtitles: track != null, subtitleLanguage: track?.family));
+    return _showSubtitle(track);
+  }
+
+  Future<void> _showSubtitle(BiliSubtitle? track) async {
+    final token = _partToken;
+    subtitle = track;
+    _cues = const [];
+    _followPosition();
+    _notify();
+    if (track == null) return;
+    try {
+      final cues = await biliSubtitleCues(client, track);
+      if (_disposed || token != _partToken || subtitle != track) return;
+      _cues = cues;
+      _followPosition();
+    } catch (_) {
+      if (_disposed || token != _partToken || subtitle != track) return;
+      subtitle = null;
+      _say(tr('字幕没有加载成功，请再选一次'));
+      _notify();
+    }
+  }
+
+  Future<void> _loadChapters(int target, BiliDetail current, int token) async {
+    try {
+      final info = await _playerInfo(current, target);
+      if (_disposed || token != _partToken || info.chapters.isEmpty) return;
+      chapters = info.chapters;
+      _followPosition();
+      _notify();
+    } catch (_) {
+      // 分段取不到不影响播放
     }
   }
 
@@ -491,14 +631,51 @@ class VideoSession extends ChangeNotifier {
     start: start,
   );
 
+  /// 断网时播放器重连几次就说「放完了」：离结尾还远就是断了。
+  bool get _cutShort {
+    if (duration - position < const Duration(seconds: 5)) return false;
+    final last = _cutAt;
+    return last == null || (position - last).abs() > const Duration(seconds: 1);
+  }
+
+  /// 打不开或者放到一半断了：再试一次，接着原来的位置。
+  Future<void> retry() async {
+    final current = video;
+    if (current == null) return;
+    if (detail == null || cid == 0) {
+      await open(current, cid: _asked.cid, page: _asked.page, start: _asked.start);
+    } else {
+      await _playCid(cid, start: position > Duration.zero ? position : _partStart, danmakuSeconds: partSeconds);
+    }
+  }
+
+  /// 登录、退出以后能看的清晰度和字幕都不一样：重新问一次，有更合适的就从现在的位置换过去。
+  Future<void> _onAccount(BiliAccount account) async {
+    if (account.isLogin == _member) return;
+    _member = account.isLogin;
+    _info = null;
+    if (video == null) return;
+    if (error != null) return retry();
+    if (source == null) return;
+    unawaited(loadSubtitles());
+    await _changeSource(settings.quality, always: false);
+  }
+
   Future<void> _onCompleted() async {
     _save();
     _report();
+    if (_cutShort && !leaving) {
+      // 换个新地址从断的地方接着放
+      final at = position;
+      await _playCid(cid, start: at, danmakuSeconds: partSeconds);
+      _cutAt = at;
+      return;
+    }
     if (story != null) {
       await _onStoryEnd();
       return;
     }
-    if (settings.autoplayNext) await playNext();
+    if (settings.autoplayNext && !leaving) await playNext();
   }
 
   // ==================== 接着看与观看记录 ====================
@@ -569,7 +746,7 @@ class VideoSession extends ChangeNotifier {
   /// 返回 false 表示拿不到剧情图，按普通视频放第一段。
   Future<bool> _startStory(BiliDetail loaded, int token) async {
     try {
-      final info = await client.player.info(bvid: loaded.video.bvid, aid: loaded.video.aid, cid: loaded.cid);
+      final info = await _playerInfo(loaded, loaded.cid);
       if (token != _videoToken) return true;
       if (info.graphVersion <= 0) return false;
       _graphVersion = info.graphVersion;
@@ -671,10 +848,14 @@ class VideoSession extends ChangeNotifier {
 
   // ==================== 播放控制 ====================
 
-  Future<void> toggle() async => _player?.playOrPause();
+  Future<void> toggle() async => error != null && !playing ? retry() : _player?.playOrPause();
 
   Future<void> pause() async {
     if (playing) await _player?.pause();
+  }
+
+  Future<void> play() async {
+    if (!playing) await toggle();
   }
 
   Future<void> seek(Duration target) async {
@@ -696,10 +877,21 @@ class VideoSession extends ChangeNotifier {
 
   Future<void> _applyVolume() async => _player?.setVolume(volume);
 
+  /// 换声音时用：在现在的音量上再乘 0 到 1。
+  Future<void> setGain(double gain) async => _player?.setVolume(volumeForGain(volume, gain));
+
+  double? _heldVolume;
+
+  /// 开始和结束拖音量滑块。拖到头变成静音时，要记住的是拖之前的音量，不是快到头时的那一点点。
+  void holdVolume() => _heldVolume = settings.muted ? null : settings.volume;
+  void releaseVolume() => _heldVolume = null;
+
   void setVolume(double value) {
     final next = value.clamp(0, 100).toDouble();
     // 拖到 0 等于静音；再次取消静音时回到最后一次听得见的音量
-    store.updateSettings(next == 0 ? settings.copyWith(muted: true) : settings.copyWith(volume: next, muted: false));
+    store.updateSettings(
+      next == 0 ? settings.copyWith(volume: _heldVolume, muted: true) : settings.copyWith(volume: next, muted: false),
+    );
     unawaited(_applyVolume());
     _notify();
   }
@@ -724,21 +916,27 @@ class VideoSession extends ChangeNotifier {
   Future<void> selectQuality(int choice) async {
     store.updateSettings(settings.copyWith(quality: choice));
     _notify();
-    final current = detail;
-    if (current == null) return;
     // 已经在放这一档就不用重新打开；播放出错时再选一次当前档位等于重试
     if (choice == source?.quality && error == null) return;
+    await _changeSource(choice);
+  }
+
+  /// 从现在的位置换一档清晰度。[always] 为 false 时，拿到的还是现在这一档就不重新打开。
+  Future<void> _changeSource(int choice, {bool always = true}) async {
+    final current = detail;
+    if (current == null) return;
     final token = _partToken;
     try {
-      // open 会先把进度重置成 0，所以要在它之前记下当前位置，并作为起播位置传进去
-      final resumeAt = position;
-      final wasPlaying = playing;
       final next = await client.playUrl(current.video.bvid, cid, qn: choice);
       if (token != _partToken) return;
+      final same = next.quality == source?.quality;
       source = next;
       error = null;
+      _troubleAt = null;
       _notify();
-      await _openSource(next, start: resumeAt > Duration.zero ? resumeAt : null, play: wasPlaying);
+      if (same && !always) return;
+      // open 会先把进度重置成 0，所以要在它之前记下当前位置，并作为起播位置传进去
+      await _openSource(next, start: position > Duration.zero ? position : _partStart, play: playing || !_streamLoaded);
     } catch (failure) {
       _say(failure.toString());
     }
@@ -776,6 +974,21 @@ class VideoSession extends ChangeNotifier {
     await openBiliStreams(player, videoUrl: videoUrl, audioUrl: audioUrl, start: start, play: play);
   }
 
+  void _showTrouble(String message) {
+    _troubleAt = position;
+    error = readableTrouble(message);
+    // 一个画面都没出来就是真的放不了，播放器自己却会一直说在放
+    if (!_streamLoaded) unawaited(_player?.pause());
+    _notify();
+  }
+
+  /// mpv 的原话里带着整条播放地址，用户看不懂，也不该露出来。
+  @visibleForTesting
+  static String readableTrouble(String message) =>
+      message.startsWith('Failed to open') || message.startsWith('Can not open external file')
+      ? tr('连不上视频服务器，请检查网络后重试。')
+      : message.replaceAll(RegExp(r'https?://\S+'), '').trim();
+
   /// 播放器报错时先试 `backup_url`。返回 true 表示这条错误已经接手处理，不用显示。
   ///
   /// 每个播放源只换一轮：探测出能用的视频/音频地址后从当前位置重新打开；
@@ -796,14 +1009,17 @@ class VideoSession extends ChangeNotifier {
     final resumeAt = _streamLoaded && position > Duration.zero ? position : _openStart;
     final resumePlay = _streamLoaded ? playing : _openPlay;
     void fail() {
-      if (generation != _openGeneration) return;
-      error = message;
-      _notify();
+      if (generation == _openGeneration) _showTrouble(message);
     }
 
     try {
-      final picture = await firstReachableUrl(current.videoUrls, probe);
-      final sound = current.audioUrls.isEmpty ? '' : await firstReachableUrl(current.audioUrls, probe);
+      // 播放器点名打不开的那个放到最后：时好时坏的节点，探测时可能又是通的
+      List<String> others(List<String> urls, String active) =>
+          active.isNotEmpty && message.contains(active) ? [...urls.where((url) => url != active), active] : urls;
+      final picture = await firstReachableUrl(others(current.videoUrls, _activeVideoUrl), probe);
+      final sound = current.audioUrls.isEmpty
+          ? ''
+          : await firstReachableUrl(others(current.audioUrls, _activeAudioUrl), probe);
       if (_disposed || generation != _openGeneration) return;
       if (picture == null || sound == null || (picture == _activeVideoUrl && sound == _activeAudioUrl)) {
         fail();

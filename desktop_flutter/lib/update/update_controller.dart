@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/library_store.dart';
+import '../data/preferences_file.dart';
 import '../diagnostics/app_info.dart';
 import '../diagnostics/crash_guard.dart';
 import '../diagnostics/crash_log.dart';
@@ -24,6 +25,7 @@ Future<void> _quitForUpdate() async {
   CrashGuard.shutdown();
   // 正常退出卡住时兜底，否则安装程序会一直等
   Timer(const Duration(seconds: 3), () => exit(0));
+  await PreferencesFile.flush();
   await ServicesBinding.instance.exitApplication(AppExitType.required);
 }
 

@@ -1,14 +1,16 @@
 import '../../i18n/tr.dart';
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
 import '../../appearance_controller.dart';
 import '../../domain/library.dart';
 import '../../player_controller.dart';
+import '../festival/countdown_card.dart';
+import '../festival/lantern.dart';
 import '../neko_theme.dart';
 import '../widgets/artwork.dart';
+import '../widgets/blurred_image.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/page_layout.dart';
 import '../widgets/horizontal_shelf.dart';
@@ -45,19 +47,34 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([player, player.engine]),
+    // 播放引擎每秒随进度通知十几次；这一页不显示进度，只看播放状态和换歌
+    listenable: Listenable.merge([
+      player,
+      player.engine.status,
+      AppearanceScope.maybeOf(context)?.festival,
+    ]),
     builder: (context, _) {
       final recent = player.recent.take(12).toList();
       final empty = player.tracks.isEmpty && player.queue.isEmpty;
+      final appearance = AppearanceScope.maybeOf(context);
+      final newYear = appearance?.newYear;
       return PanelPage(
         children: [
           PageHeader(
-            title: greeting(DateTime.now()),
+            title: newYear?.arrived ?? false ? tr('新年好') : greeting(DateTime.now()),
             subtitle: empty ? tr('从导入音乐或搜索一首歌开始。') : tr('接着听，或者找点新的。'),
             bottom: NekoSpace.lg,
+            // 没有倒计时卡片时，灯笼挂在标题这边
+            actions: [
+              if (newYear == null && NekoPalette.of(context).festive) const Lantern(size: 30),
+            ],
           ),
+          if (newYear != null) ...[
+            CountdownCard(clock: appearance!.festival),
+            const SizedBox(height: NekoSpace.lg),
+          ],
           if (player.current != null)
-            _ContinueCard(player: player, onOpenPlayer: onOpenPlayer)
+            RepaintBoundary(child: _ContinueCard(player: player, onOpenPlayer: onOpenPlayer))
           else
             _WelcomeCard(onImport: onImport, onDiscover: onDiscover),
           const SizedBox(height: NekoSpace.lg),
@@ -116,14 +133,17 @@ class HomePage extends StatelessWidget {
               runSpacing: NekoSpace.lg,
               children: [
                 for (final playlist in player.playlists)
-                  MediaCard(
-                    title: playlist.name,
-                    subtitle: tr('{count} 首', {
-                      'count': playlist.paths.length,
-                    }),
-                    artwork: _coverOf(player, playlist),
-                    icon: Icons.queue_music_rounded,
-                    onTap: () => onOpenPlaylist(playlist.id),
+                  // 鼠标移上去有淡入动画，别让整页跟着重画
+                  RepaintBoundary(
+                    child: MediaCard(
+                      title: playlist.name,
+                      subtitle: tr('{count} 首', {
+                        'count': playlist.paths.length,
+                      }),
+                      artwork: _coverOf(player, playlist),
+                      icon: Icons.queue_music_rounded,
+                      onTap: () => onOpenPlaylist(playlist.id),
+                    ),
                   ),
               ],
             ),
@@ -247,6 +267,7 @@ class _ContinueCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final uri = Artwork.safeUri(track.online?.artwork);
     final compact = MediaQuery.sizeOf(context).width < 720;
+    final palette = NekoPalette.of(context);
     final appearance = AppearanceScope.maybeOf(context);
     final blur = appearance?.effectiveBlur(
           40,
@@ -260,18 +281,14 @@ class _ContinueCard extends StatelessWidget {
           Positioned.fill(
             child: uri == null
                 ? Artwork(size: 1000, track: track, radius: 0, icon: null)
-                : ImageFiltered(
-                    imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                    child: Image.network(
-                      uri.toString(),
-                      fit: BoxFit.cover,
-                      cacheWidth: 200,
-                      errorBuilder: (_, _, _) => Artwork(
-                        size: 1000,
-                        track: track,
-                        radius: 0,
-                        icon: null,
-                      ),
+                : BlurredImage(
+                    image: ResizeImage(NetworkImage(uri.toString()), width: 200),
+                    sigma: blur,
+                    fallback: Artwork(
+                      size: 1000,
+                      track: track,
+                      radius: 0,
+                      icon: null,
                     ),
                   ),
           ),
@@ -293,7 +310,7 @@ class _ContinueCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              player.engine.playing ? tr('正在播放') : tr('继续播放'),
+                              player.playing ? tr('正在播放') : tr('继续播放'),
                               style: text.labelLarge?.copyWith(
                                 color: Colors.white70,
                               ),
@@ -325,17 +342,17 @@ class _ContinueCard extends StatelessWidget {
                               children: [
                                 FilledButton.icon(
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.white,
-                                    foregroundColor: Colors.black,
+                                    backgroundColor: palette.festive ? palette.play : Colors.white,
+                                    foregroundColor: palette.festive ? palette.onPlay : Colors.black,
                                   ),
                                   onPressed: player.toggle,
                                   icon: Icon(
-                                    player.engine.playing
+                                    player.playing
                                         ? Icons.pause_rounded
                                         : Icons.play_arrow_rounded,
                                   ),
                                   label: Text(
-                                    player.engine.playing ? tr('暂停') : tr('播放'),
+                                    player.playing ? tr('暂停') : tr('播放'),
                                   ),
                                 ),
                                 OutlinedButton(

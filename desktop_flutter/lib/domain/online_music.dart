@@ -13,6 +13,10 @@ enum MusicProvider {
   pluginQishui('内置 · 汽水', gateway: 'qishui');
 
   const MusicProvider(this.rawLabel, {this.gateway});
+
+  /// 直接连平台自己接口的来源，不靠音源订阅。
+  static const official = [netease, kugou, gatewayBilibili];
+
   final String rawLabel;
   String get label => tr(rawLabel);
   final String? gateway;

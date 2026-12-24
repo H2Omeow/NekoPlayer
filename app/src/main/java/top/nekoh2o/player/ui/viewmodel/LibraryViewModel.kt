@@ -53,30 +53,28 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 创建新歌单
      */
-    fun createPlaylist(name: String) {
-        local.createPlaylist(name)
+    fun createPlaylist(name: String, songs: List<Song> = emptyList()) {
+        local.createPlaylist(name, songs)
     }
 
     /**
      * 删除歌单
      */
-    fun deletePlaylist(index: Int) {
-        local.deletePlaylist(index)
+    fun deletePlaylist(id: String) {
+        local.deletePlaylist(id)
     }
 
     /**
      * 添加歌曲到歌单
      * @return 是否成功（false 表示歌曲已在歌单中）
      */
-    fun addToPlaylist(playlistIndex: Int, song: Song): Boolean {
-        return local.addToPlaylist(playlistIndex, song)
+    fun addToPlaylist(playlistId: String, song: Song): Boolean {
+        return local.addToPlaylist(playlistId, song)
     }
 
-    /**
-     * 从歌单移除歌曲
-     */
-    fun removeFromPlaylist(playlistIndex: Int, songIndex: Int) {
-        local.removeFromPlaylist(playlistIndex, songIndex)
+    /** 从歌单移除歌曲；那个位置已经不是 [song]（刚移除过、云端刚同步过）就不动。 */
+    fun removeFromPlaylist(playlistId: String, songIndex: Int, song: Song) {
+        local.removeFromPlaylist(playlistId, songIndex, song)
     }
 
     /**

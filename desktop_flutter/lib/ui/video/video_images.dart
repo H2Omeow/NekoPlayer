@@ -41,8 +41,8 @@ class ImageThumbs extends StatelessWidget {
                   child: SizedBox(
                     width: width,
                     height: height,
-                    // CDN 支持在地址后面要小图，网格里不用把几兆的原图全下载下来
-                    child: VideoCoverImage(url: thumbnailUrl(url, (width * 2).round())),
+                    // 横图裁成方格时比格子宽，所以多取一倍
+                    child: VideoCoverImage(url: url, width: width * 2),
                   ),
                 ),
               ),
@@ -52,10 +52,6 @@ class ImageThumbs extends StatelessWidget {
     );
   }
 }
-
-/// B 站图片 CDN 的缩略图地址；别的网站或已经带参数的原样返回。
-String thumbnailUrl(String url, int width) =>
-    url.contains('.hdslb.com/') && !url.contains('@') && !url.endsWith('.gif') ? '$url@${width}w.webp' : url;
 
 Future<void> showImageViewer(BuildContext context, List<String> urls, int index) => showDialog<void>(
   context: context,

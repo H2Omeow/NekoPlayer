@@ -27,6 +27,11 @@ class FakeCloudClient extends CloudFilesClient {
 
   final calls = <String>[];
   int cards = 2;
+  int weekCards = 0;
+  Set<String> gifts = const {};
+  Set<String>? received;
+  bool sale = false;
+  num? orderAmount;
   bool checkedIn = false;
   int borrowed = 0;
 
@@ -107,7 +112,9 @@ class FakeCloudClient extends CloudFilesClient {
     borrowHours: 10,
     borrowDays: 1,
     fiveCards: cards,
-    weekCards: 0,
+    weekCards: weekCards,
+    gifts: gifts,
+    received: received,
     tasks: CloudTasks(
       checkedIn: checkedIn,
       transferred: true,
@@ -230,7 +237,30 @@ class FakeCloudClient extends CloudFilesClient {
   @override
   Future<void> markNoticesRead() async {}
   @override
-  Future<List<CloudTier>> pricing() async => tiers;
+  Future<CloudPricing> pricing() async => sale
+      ? CloudPricing([
+          for (final tier in tiers)
+            CloudTier(
+              id: tier.id,
+              label: tier.label,
+              price: (tier.price * 80).round() / 100,
+              originalPrice: tier.price,
+              storageBytes: tier.storageBytes,
+              fiveBytes: tier.fiveBytes,
+              weekBytes: tier.weekBytes,
+              weekCardDays: tier.weekCardDays,
+              storageNote: tier.storageNote,
+              trafficNote: tier.trafficNote,
+            ),
+        ], CloudDiscount('元旦优惠', 80, DateTime(2027, 1, 4).millisecondsSinceEpoch))
+      : const CloudPricing(tiers);
+  @override
+  Future<({String id, num? amount})> createOrder(String tier, int months) async {
+    calls.add('order $tier $months');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    return (id: 'NP20270101-000001', amount: orderAmount);
+  }
+
   @override
   Future<List<CloudOrder>> myOrders() async => [
     CloudOrder(

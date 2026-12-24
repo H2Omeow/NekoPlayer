@@ -1,9 +1,9 @@
 package top.nekoh2o.player.data.bilibili
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.AnimemusicRepository
@@ -29,15 +29,21 @@ class BiliLyrics(
     /** 直接用视频的字幕当歌词；没有字幕时是空的，连不上时抛出原因。 */
     suspend fun subtitles(song: Song): List<LyricLine> {
         val place = locate(song) ?: return emptyList()
-        return api.subtitles(place.aid, place.cid).firstNotNullOfOrNull { track ->
-            subtitleLyrics(track).takeIf { it.isNotEmpty() }
-        }.orEmpty()
+        var failure: Throwable? = null
+        for (track in api.subtitles(place.bvid, place.aid, place.cid)) {
+            attempt { subtitleLyrics(api.subtitleCues(track)) }
+                .onSuccess { if (it.isNotEmpty()) return it }
+                .onFailure { failure = failure ?: it }
+        }
+        // 一份取不到就换下一份；全都没有时，没取到的不能说成没有
+        failure?.let { throw it }
+        return emptyList()
     }
 
     suspend fun find(song: Song): FoundLyrics = coroutineScope {
         val startedAt = System.currentTimeMillis()
         val place = orNull { locate(song) }
-        val cues = async { place?.let { orNull { api.subtitles(it.aid, it.cid) } }.orEmpty() }
+        val cues = async { place?.let { orNull { cuesOf(it) } }.orEmpty() }
         val music = place?.let { orNull { api.backgroundMusic(song.hash, it.aid, it.cid) } }
         val title = BiliAudio.songTitle(song.nm)
         // 合集里一个视频好几首歌，识别出的背景音乐不一定是这一 P 的
@@ -62,13 +68,20 @@ class BiliLyrics(
         best?.let { FoundLyrics(it.lines, aligned = true) } ?: FoundLyrics(plain, aligned = false)
     }
 
-    private class Place(val aid: Long, val cid: Long, val single: Boolean)
+    /** 用来对时间的字幕：最好的三份，取不到的跳过。 */
+    private suspend fun cuesOf(place: Place): List<List<SubtitleCue>> = coroutineScope {
+        api.subtitles(place.bvid, place.aid, place.cid).take(3)
+            .map { async { attempt { api.subtitleCues(it) }.getOrDefault(emptyList()) } }
+            .awaitAll().filter { it.isNotEmpty() }
+    }
+
+    private class Place(val bvid: String, val aid: Long, val cid: Long, val single: Boolean)
 
     private suspend fun locate(song: Song): Place? {
         val (bvid, page) = BiliMusic.parse(song) ?: return null
         val detail = api.view(bvid)
         val cid = detail.pages.firstOrNull { it.page == page }?.cid ?: return null
-        return Place(detail.item.aid, cid, detail.pages.size <= 1)
+        return Place(bvid, detail.item.aid, cid, detail.pages.size <= 1)
     }
 
     private suspend fun ranked(known: BackgroundMusic?, title: String): List<Song> {
@@ -88,13 +101,7 @@ class BiliLyrics(
         return found.values.sortedByDescending { it.second }.map { it.first }.take(MAX_CANDIDATES)
     }
 
-    private suspend fun <T> orNull(action: suspend () -> T): T? = try {
-        action()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
+    private suspend fun <T> orNull(action: suspend () -> T): T? = attempt(action).getOrNull()
 
     private companion object {
         const val MAX_CANDIDATES = 4
@@ -112,27 +119,4 @@ internal suspend fun BiliClient.backgroundMusic(mediaId: String, aid: Long, cid:
     val id = info.text("music_id").takeIf { it.matches(Regex("[A-Za-z0-9]{1,40}")) } ?: return null
     val detail = data("https://api.bilibili.com/x/copyright-music-publicity/bgm/detail?music_id=$id")
     return BackgroundMusic(detail.text("music_title"), detail.text("origin_artist")).takeIf { it.title.isNotBlank() }
-}
-
-/** 这个视频的字幕，每种语言一份：人工的在前，其次是自动生成的，机器翻译的最后；一样时中文在前。 */
-internal suspend fun BiliClient.subtitles(aid: Long, cid: Long): List<List<SubtitleCue>> =
-    data("https://api.bilibili.com/x/v2/dm/view?type=1&oid=$cid&pid=$aid").list("subtitle", "subtitles")
-        .sortedBy { subtitleRank(it.text("lan"), translated = it.text("ai_type") == "1") }
-        .mapNotNull { subtitleUrl(it.text("subtitle_url")) }.take(3)
-        .map { url ->
-            json.parseToJsonElement(getJson(url, withLogin = false)).list("body").mapNotNull { cue ->
-                val start = cue.text("from").toDoubleOrNull() ?: return@mapNotNull null
-                val end = cue.text("to").toDoubleOrNull() ?: return@mapNotNull null
-                SubtitleCue(start, maxOf(start, end), cue.text("content"))
-            }
-        }
-        .filter { it.isNotEmpty() }
-
-private fun subtitleRank(language: String, translated: Boolean): Int =
-    (if (translated) 4 else 0) + (if (language.startsWith("ai-")) 2 else 0) + (if ("zh" in language) 0 else 1)
-
-internal fun subtitleUrl(raw: String): String? {
-    val url = raw.let { if (it.startsWith("//")) "https:$it" else it }.toHttpUrlOrNull() ?: return null
-    if (!url.host.endsWith(".hdslb.com") && !url.host.endsWith(".bilibili.com")) return null
-    return url.newBuilder().scheme("https").build().toString()
 }

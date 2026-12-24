@@ -4,12 +4,15 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -27,13 +30,15 @@ import java.io.FileOutputStream
  * 歌曲下载管理器：
  *  - 支持多任务并发（每首歌一个协程）
  *  - 实时推送 [tasks] StateFlow 供 UI 展示进度
- *  - Android 10+ 走 MediaStore；低版本写外部存储
+ *  - 选了文件夹就存进去；没选时 Android 10+ 走 MediaStore，低版本写外部存储（要先经过 [StorageAccess]）
  *  - 下载完成后同时保存 .lrc 歌词文件
- *  - 支持 SAF 自定义目录（通过保存的 tree URI 字符串）
  */
 object Downloader {
 
     private const val DEFAULT_SUB_DIR = "NekoPlayer"
+
+    /** 下载不跟着界面走：退出界面后接着下，下完照样记进列表。 */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks
@@ -71,30 +76,30 @@ object Downloader {
             val lrcFileName   = "$safeName.lrc"
 
             // 流式写入音频（避免OOM）
-            val audioUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                if (!dirUri.isNullOrEmpty()) {
-                    downloadStreamSafQ(context, dirUri, audioFileName, mime, url, headers) { prog ->
-                        updateTask(song) { it.copy(status = DownloadStatus.DOWNLOADING, progress = prog) }
-                    }
-                } else {
-                    downloadStreamMediaStore(context, audioFileName, mime, url, headers) { prog ->
-                        updateTask(song) { it.copy(status = DownloadStatus.DOWNLOADING, progress = prog) }
-                    }
-                }
-            } else {
-                downloadStreamPublicDir(audioFileName, url, headers) { prog ->
-                    updateTask(song) { it.copy(status = DownloadStatus.DOWNLOADING, progress = prog) }
+            var shown = 0
+            val progress: (Float) -> Unit = { done ->
+                // 每读 8 KB 就来一次，进度条走满 1% 才更新
+                val percent = (done * 100).toInt()
+                if (percent != shown) {
+                    shown = percent
+                    updateTask(song) { it.copy(status = DownloadStatus.DOWNLOADING, progress = done) }
                 }
             }
+            updateTask(song) { it.copy(status = DownloadStatus.DOWNLOADING) }
+            val audioUri = when {
+                !dirUri.isNullOrEmpty() -> downloadToFolder(context, dirUri, audioFileName, mime, url, headers, progress)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> downloadStreamMediaStore(context, audioFileName, mime, url, headers, progress)
+                else -> downloadStreamPublicDir(context, audioFileName, url, headers, progress)
+            }
 
-            // 写入 .lrc
+            // 歌词放在歌曲旁边；系统不让放（安卓 10 的音乐文件夹只收音频）就存在软件里，照样能显示
             val lrcPath: String? = if (!lrcContent.isNullOrBlank()) {
                 runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !dirUri.isNullOrEmpty()) {
-                        writeSafQText(context, dirUri, lrcFileName, lrcContent)
-                    } else {
-                        writePublicDirText(lrcFileName, lrcContent)
-                    }
+                    if (!dirUri.isNullOrEmpty()) writeFolderText(context, dirUri, lrcFileName, lrcContent)
+                    else writePublicDirText(lrcFileName, lrcContent)
+                }.recoverCatching {
+                    File(context.filesDir, "lyrics").apply { mkdirs() }.resolve("${song.source}-${song.id}.lrc")
+                        .apply { writeText(lrcContent) }.absolutePath
                 }.getOrNull()
             } else null
 
@@ -159,8 +164,8 @@ object Downloader {
         }
     }
 
-    // 流式下载到 SAF 目录（Android 10+）
-    private fun downloadStreamSafQ(
+    // 流式下载到用户选的文件夹
+    private fun downloadToFolder(
         context: Context,
         treeUriStr: String,
         fileName: String,
@@ -188,6 +193,7 @@ object Downloader {
 
     // 流式下载到公共目录（Android 9 及以下）
     private fun downloadStreamPublicDir(
+        context: Context,
         fileName: String,
         url: String,
         headers: Map<String, String>,
@@ -200,9 +206,15 @@ object Downloader {
         if (!dir.exists()) dir.mkdirs()
         val file = File(dir, fileName)
 
-        FileOutputStream(file).use { outputStream ->
-            downloadToStream(url, headers, outputStream, onProgress)
+        try {
+            FileOutputStream(file).use { outputStream ->
+                downloadToStream(url, headers, outputStream, onProgress)
+            }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         }
+        MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
         return file.absolutePath
     }
 
@@ -237,76 +249,13 @@ object Downloader {
         }
     }
 
-    @Deprecated("使用流式下载方法替代，避免OOM")
-    private fun fetchWithProgress(url: String, onProgress: (Float) -> Unit): ByteArray {
-        val req = Request.Builder().url(url).build()
-        ApiFactory.client().newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val body = resp.body ?: error(tr("空响应"))
-            val total = body.contentLength().takeIf { it > 0 }
-            val buffer = body.source()
-            val out = java.io.ByteArrayOutputStream()
-            var read = 0L
-            val chunk = ByteArray(8192)
-            while (true) {
-                val n = buffer.read(chunk)
-                if (n == -1) break
-                out.write(chunk, 0, n)
-                read += n
-                if (total != null) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
-            }
-            return out.toByteArray()
-        }
-    }
-
-    // MediaStore 写入（已废弃，使用流式下载方法）
-    @Deprecated("使用 downloadStreamMediaStore 替代")
-    private fun writeMediaStore(context: Context, fileName: String, mime: String, bytes: ByteArray): String {
-        val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$DEFAULT_SUB_DIR")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = resolver.insert(collection, values) ?: error(tr("无法创建媒体文件"))
-        resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error(tr("无法写入"))
-        values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-        return uri.toString()
-    }
-
-    // SAF 写入（已废弃，使用流式下载方法）
-    @Deprecated("使用 downloadStreamSafQ 替代")
-    private fun writeSafQ(context: Context, treeUriStr: String, fileName: String, mime: String, bytes: ByteArray): String {
-        val treeUri = Uri.parse(treeUriStr)
-        val dir = DocumentFile.fromTreeUri(context, treeUri) ?: error(tr("无法访问下载目录"))
-        val existing = dir.findFile(fileName)
-        val file = existing ?: dir.createFile(mime, fileName) ?: error(tr("无法在自定义目录创建文件"))
-        context.contentResolver.openOutputStream(file.uri)?.use { it.write(bytes) } ?: error(tr("无法写入"))
-        return file.uri.toString()
-    }
-
-    private fun writeSafQText(context: Context, treeUriStr: String, fileName: String, text: String): String {
+    private fun writeFolderText(context: Context, treeUriStr: String, fileName: String, text: String): String {
         val treeUri = Uri.parse(treeUriStr)
         val dir = DocumentFile.fromTreeUri(context, treeUri) ?: error(tr("无法访问下载目录"))
         val existing = dir.findFile(fileName)
         val file = existing ?: dir.createFile("text/plain", fileName) ?: error(tr("无法创建 lrc 文件"))
         context.contentResolver.openOutputStream(file.uri)?.use { it.write(text.toByteArray()) }
         return file.uri.toString()
-    }
-
-    // 旧版本：写公共 Music 目录
-    private fun writePublicDir(fileName: String, bytes: ByteArray): String {
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-            DEFAULT_SUB_DIR
-        )
-        if (!dir.exists()) dir.mkdirs()
-        val f = File(dir, fileName)
-        FileOutputStream(f).use { it.write(bytes) }
-        return f.absolutePath
     }
 
     private fun writePublicDirText(fileName: String, text: String): String {

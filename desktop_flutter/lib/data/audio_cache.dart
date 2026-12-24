@@ -12,24 +12,30 @@ import 'audio_downloader.dart';
 import 'library_store.dart';
 
 class CachedAudio {
-  const CachedAudio({
+  CachedAudio({
     required this.song,
     required this.file,
     required this.quality,
     required this.size,
     required this.created,
-  });
+    Iterable<String> asked = const [],
+  }) : asked = {...asked};
   final OnlineSong song;
   final String file;
   final String quality;
   final int size;
   final int created;
+
+  /// 想要这些音质时，平台给的也是这一份（这首歌最高只有这么好）。
+  final Set<String> asked;
+  bool suits(String preferred) => quality == preferred || asked.contains(preferred);
   Map<String, dynamic> toJson() => {
     'song': song.toJson(),
     'file': file,
     'quality': quality,
     'size': size,
     'created': created,
+    if (asked.isNotEmpty) 'asked': asked.toList(),
   };
 }
 
@@ -96,6 +102,7 @@ class AudioCache extends ChangeNotifier {
               quality: quality,
               size: size,
               created: item['created'] as int,
+              asked: ((item['asked'] as List?) ?? const []).whereType<String>(),
             ),
           );
         }
@@ -204,18 +211,12 @@ class AudioCache extends ChangeNotifier {
         });
   }
 
-  Future<ResolvedAudio?> find(OnlineSong song, String preferred) async {
+  /// 缓存里 [preferred] 音质的这首歌；[any] 为真时什么音质都行。
+  Future<ResolvedAudio?> find(OnlineSong song, String preferred, {bool any = false}) async {
     if (!enabled || !readable || _disposed) return null;
-    final candidates = entries
-        .where((entry) => entry.song.key == song.key)
-        .toList();
-    candidates.sort(
-      (first, second) => first.quality == preferred
-          ? -1
-          : second.quality == preferred
-          ? 1
-          : second.created.compareTo(first.created),
-    );
+    final candidates =
+        entries.where((entry) => entry.song.key == song.key && (any || entry.suits(preferred))).toList()
+          ..sort((first, second) => second.created.compareTo(first.created));
     for (final entry in candidates) {
       final file = File(paths.join(directory.path, entry.file));
       try {
@@ -232,7 +233,8 @@ class AudioCache extends ChangeNotifier {
     return null;
   }
 
-  void remember(OnlineSong song, ResolvedAudio audio) {
+  /// 存下 [audio]。[preferred] 是当时想要的音质，平台不一定有。
+  void remember(OnlineSong song, ResolvedAudio audio, [String? preferred]) {
     if (!enabled ||
         !readable ||
         _disposed ||
@@ -243,9 +245,13 @@ class AudioCache extends ChangeNotifier {
       return;
     }
     final file = filename(song, audio.quality);
-    if (entries.any((entry) => entry.file == file)) return;
+    final asked = [if (preferred != null && preferred != audio.quality) preferred];
+    if (entries.where((entry) => entry.file == file).firstOrNull case final known?) {
+      if (asked.any(known.asked.add)) unawaited(_persist().catchError((Object _) {}));
+      return;
+    }
     _cancellation = DownloadCancellation();
-    final pending = _save(song, audio, file, _cancellation!).catchError((
+    final pending = _save(song, audio, file, _cancellation!, asked).catchError((
       Object _,
     ) {
       error = tr('缓存未完成，不影响普通播放。');
@@ -266,6 +272,7 @@ class AudioCache extends ChangeNotifier {
     ResolvedAudio audio,
     String name,
     DownloadCancellation cancellation,
+    List<String> asked,
   ) async {
     final partial = File(paths.join(directory.path, '$name.part'));
     final destination = File(paths.join(directory.path, name));
@@ -305,6 +312,7 @@ class AudioCache extends ChangeNotifier {
           quality: audio.quality,
           size: await destination.length(),
           created: DateTime.now().millisecondsSinceEpoch,
+          asked: asked,
         ),
       ];
       entries.sort((first, second) => first.created.compareTo(second.created));

@@ -10,11 +10,24 @@ endif()
 
 set(NEKO_MINIAUDIO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/miniaudio.h" CACHE FILEPATH "Pinned miniaudio header")
 if(NOT EXISTS "${NEKO_MINIAUDIO_HEADER}")
-  file(DOWNLOAD
-    "https://raw.githubusercontent.com/mackron/miniaudio/0.11.24/miniaudio.h"
-    "${NEKO_MINIAUDIO_HEADER}"
-    EXPECTED_HASH SHA256=c029554572ae71a94b7825ef1ab9bd7e646344a79e2e852a03f8b18e428c1443
-    TLS_VERIFY ON)
+  # The server sometimes answers with an error; the checksum is verified below.
+  foreach(NEKO_ATTEMPT RANGE 1 4)
+    file(DOWNLOAD
+      "https://raw.githubusercontent.com/mackron/miniaudio/0.11.24/miniaudio.h"
+      "${NEKO_MINIAUDIO_HEADER}"
+      STATUS NEKO_DOWNLOAD
+      TLS_VERIFY ON)
+    list(GET NEKO_DOWNLOAD 0 NEKO_DOWNLOAD_CODE)
+    if(NEKO_DOWNLOAD_CODE EQUAL 0)
+      break()
+    endif()
+    message(STATUS "miniaudio download failed (attempt ${NEKO_ATTEMPT}): ${NEKO_DOWNLOAD}")
+    file(REMOVE "${NEKO_MINIAUDIO_HEADER}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 5)
+  endforeach()
+endif()
+if(NOT EXISTS "${NEKO_MINIAUDIO_HEADER}")
+  message(FATAL_ERROR "Could not download miniaudio.h")
 endif()
 
 option(NEKO_BUILD_NATIVE_SMOKE "Build the portable native smoke tests" OFF)
@@ -28,6 +41,13 @@ if(NEKO_BUILD_NATIVE_SMOKE)
   add_executable(neko_software_video_smoke "software_video_smoke.cpp")
   target_compile_features(neko_software_video_smoke PRIVATE cxx_std_17)
   add_test(NAME native_software_video COMMAND neko_software_video_smoke)
+
+  add_executable(neko_overlay_layout_smoke "overlay_layout_smoke.cpp")
+  target_compile_features(neko_overlay_layout_smoke PRIVATE cxx_std_17)
+  if(MSVC)
+    target_compile_options(neko_overlay_layout_smoke PRIVATE /utf-8)
+  endif()
+  add_test(NAME native_overlay_layout COMMAND neko_overlay_layout_smoke)
 endif()
 file(SHA256 "${NEKO_MINIAUDIO_HEADER}" NEKO_MINIAUDIO_HASH)
 if(NOT NEKO_MINIAUDIO_HASH STREQUAL "c029554572ae71a94b7825ef1ab9bd7e646344a79e2e852a03f8b18e428c1443")

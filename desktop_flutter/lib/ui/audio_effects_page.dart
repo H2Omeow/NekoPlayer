@@ -32,7 +32,7 @@ class AudioEffectsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: engine,
+    listenable: engine.status,
     builder: (context, _) {
       final settings = engine.effects;
       final mastering = MasteringPreset.find(settings.mastering);

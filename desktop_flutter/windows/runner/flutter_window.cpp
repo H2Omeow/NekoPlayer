@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 #include <optional>
 
@@ -189,7 +190,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(view);
 
-  desktop_integration_ = std::make_unique<DesktopIntegration>(flutter_controller_->engine()->messenger(), GetHandle());
+  desktop_integration_ = std::make_unique<DesktopIntegration>(flutter_controller_->engine(), GetHandle());
   lyrics_view_ = std::make_unique<LyricsView>(flutter_controller_->engine()->messenger(), GetHandle(), view);
   web_login_ = std::make_unique<WebLogin>(flutter_controller_->engine()->messenger(), GetHandle());
 
@@ -206,6 +207,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  // Win32Window::Create() also calls this, before there is anything to close.
+  if (!flutter_controller_) return;
   if (g_create_hook != nullptr) {
     ::UnhookWindowsHookEx(g_create_hook);
     g_create_hook = nullptr;
@@ -216,12 +219,14 @@ void FlutterWindow::OnDestroy() {
   web_login_.reset();
   lyrics_view_.reset();
   desktop_integration_.reset();
-  if (flutter_controller_) {
-    flutter_controller_ = nullptr;
-  }
 
-  Win32Window::OnDestroy();
+  // The window is only destroyed to quit, and the Dart side has already saved
+  // everything. Taking the engine, its plugins and the player threads apart at
+  // this point has no use, takes time and has crashed; until the process is
+  // gone, opening NekoPlayer again only reaches the dying window.
   crash_handler::MarkCleanExit();
+  std::fflush(nullptr);
+  ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
 }
 
 LRESULT

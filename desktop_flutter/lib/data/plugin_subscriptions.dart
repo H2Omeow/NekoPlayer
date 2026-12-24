@@ -77,6 +77,8 @@ class PluginSubscriptions extends ChangeNotifier {
       final builtin = MusicSubscription(
         url: pluginHttpsUri(manifest['subscription'] as String),
         builtin: true,
+        // 它的服务停了，默认关着；万一恢复了，用户自己打开就能用
+        enabled: false,
         sources: [
           for (final meta
               in (manifest['plugins'] as List).cast<Map<String, dynamic>>())
@@ -94,6 +96,8 @@ class PluginSubscriptions extends ChangeNotifier {
         if (body['version'] != 1 || body['subscriptions'] is! List) {
           throw       FormatException(tr('订阅配置格式无效。'));
         }
+        // 服务停掉之前存下的「开着」不算数
+        final builtinChosen = body['gatewayOff'] == true;
         final restored = <MusicSubscription>[];
         for (final item
             in (body['subscriptions'] as List).cast<Map<String, dynamic>>()) {
@@ -102,7 +106,7 @@ class PluginSubscriptions extends ChangeNotifier {
           restored.add(
             MusicSubscription(
               url: url,
-              enabled: item['enabled'] as bool,
+              enabled: item['enabled'] as bool && (builtinChosen || !isBuiltin),
               builtin: isBuiltin,
               sources: [
                 for (final row
@@ -260,6 +264,7 @@ class PluginSubscriptions extends ChangeNotifier {
       await store?.write(
         jsonEncode({
           'version': 1,
+          'gatewayOff': true,
           'subscriptions': next.map((item) => item.toJson()).toList(),
         }),
       );

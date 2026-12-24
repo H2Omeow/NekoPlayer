@@ -37,9 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.QrState
 import top.nekoh2o.player.data.bilibili.QrTicket
 import top.nekoh2o.player.data.repo.VideoRepository
@@ -70,6 +72,7 @@ fun VideoLoginScreen(
     var importing by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     fun finish(raw: String) {
+        if (importing) return
         if (raw.isBlank()) {
             importError = tr("请先填入 Cookie")
             return
@@ -77,7 +80,7 @@ fun VideoLoginScreen(
         scope.launch {
             importing = true
             importError = null
-            val result = runCatching { repo.importCookie(raw) }
+            val result = attempt { repo.importCookie(raw) }
             importing = false
             when {
                 result.getOrDefault(false) -> onLoggedIn()
@@ -87,6 +90,7 @@ fun VideoLoginScreen(
         }
     }
 
+    BackHandler(onBack = onClose)
     Box(
         Modifier
             .fillMaxSize()
@@ -157,7 +161,7 @@ fun VideoLoginScreen(
                         },
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
-                            .clickable { method = item }
+                            .clickable { method = item; importError = null }
                     ) {
                         Text(
                             item.label,
@@ -168,6 +172,16 @@ fun VideoLoginScreen(
                 }
             }
 
+            if (importing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = NekoSpace.sm))
+            importError?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = NekoSpace.sm)
+                )
+            }
             Spacer(Modifier.height(NekoSpace.lg))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (method) {
@@ -205,8 +219,11 @@ private fun ScanPane(repo: VideoRepository, onLoggedIn: () -> Unit) {
     LaunchedEffect(pollKey) {
         status = tr("正在生成二维码…")
         expired = false
+        error = null
+        ticket = null
+        bitmap = null
         countdown = 180
-        runCatching { repo.qrGenerate() }
+        attempt { repo.qrGenerate() }
             .onSuccess { t ->
                 ticket = t
                 bitmap = runCatching {
@@ -215,7 +232,7 @@ private fun ScanPane(repo: VideoRepository, onLoggedIn: () -> Unit) {
                 status = tr("打开哔哩哔哩 App 扫一扫")
             }
             .onFailure {
-                error = it.message
+                error = it.message.orEmpty()
                 status = tr("二维码生成失败，点击重试")
             }
     }
@@ -231,7 +248,7 @@ private fun ScanPane(repo: VideoRepository, onLoggedIn: () -> Unit) {
                 return@LaunchedEffect
             }
             if (countdown % 2 == 0) {
-                val state = runCatching { repo.qrPoll(t.key) }.getOrNull()
+                val state = attempt { repo.qrPoll(t.key) }.getOrNull()
                 when (state) {
                     QrState.Scanned -> status = tr("已扫码，请在手机上确认")
                     is QrState.Success -> {
@@ -270,7 +287,11 @@ private fun ScanPane(repo: VideoRepository, onLoggedIn: () -> Unit) {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            if (expired) tr("二维码已失效\n点击刷新") else tr("生成中…"),
+                            when {
+                                expired -> tr("二维码已失效\n点击刷新")
+                                error != null -> tr("点击重试")
+                                else -> tr("生成中…")
+                            },
                             color = Color(0xFF333333),
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center,
@@ -280,7 +301,7 @@ private fun ScanPane(repo: VideoRepository, onLoggedIn: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = if (expired) tr("点击刷新二维码") else tr("二维码 {seconds} 秒后失效 · 点击刷新", "seconds" to countdown),
+                    text = if (expired || error != null) tr("点击刷新二维码") else tr("二维码 {seconds} 秒后失效 · 点击刷新", "seconds" to countdown),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { pollKey++ }
@@ -317,7 +338,7 @@ private fun WebPane(onCookies: (String) -> Unit) {
     val target = "https://passport.bilibili.com/login"
 
     // 先清掉 WebView 里可能残留的旧登录态，避免把上一次的 Cookie 当成新登录
-    remember { CookieManager.getInstance().removeAllCookies(null) }
+    remember { CookieManager.getInstance().removeAllCookies(null); true }
 
     LaunchedEffect(Unit) {
         while (isActive) {

@@ -233,11 +233,16 @@ void main() {
       expect(find.text('32.6万 粉丝 · 184 个视频'), findsOneWidget);
     });
 
-    testWidgets('推荐取不到不影响播放', (tester) async {
-      await openPage(tester, const Size(1344, 804), client: FakeBiliClient()..relatedFails = true);
+    testWidgets('推荐取不到不影响播放，过几秒再试一次', (tester) async {
+      final client = FakeBiliClient()..relatedFails = true;
+      await openPage(tester, const Size(1344, 804), client: client);
       expect(tester.takeException(), isNull);
       expect(find.byType(RelatedVideoTile), findsNothing);
       expect(player.opened, 1);
+      client.relatedFails = false;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.byType(RelatedVideoTile), findsWidgets);
     });
 
     test('名片接口缺字段时报错，而不是当成 0', () {
@@ -373,6 +378,31 @@ void main() {
       expect(store.settings.quality, 64);
       expect(player.opened, 2);
     });
+  });
+
+  // Windows 上界面每画一次都要重画、拷贝整个窗口，窗口大的时候很贵
+  testWidgets('放着视频不动鼠标时，界面一秒只重画几次', (tester) async {
+    await openPage(tester, const Size(1664, 984));
+    store.updateSettings(store.settings.copyWith(danmaku: store.settings.danmaku.copyWith(enabled: false)));
+    player.emit(playing: true);
+    for (var second = 0; second < 8; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    /// 一段 25 帧的视频放三秒，界面自己排了几帧。
+    Future<int> frames(int from) async {
+      var count = 0;
+      for (var step = 0; step < 75; step++) {
+        player.emit(position: Duration(seconds: from, milliseconds: step * 40));
+        await tester.idle();
+        if (tester.binding.hasScheduledFrame) count++;
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      return count;
+    }
+
+    expect(tester.binding.transientCallbackCount, 0, reason: '没有一直在转的动画');
+    expect(await frames(30), lessThanOrEqualTo(15));
   });
 
   testWidgets('简介默认收起，可以展开再收起', (tester) async {

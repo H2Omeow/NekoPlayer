@@ -126,6 +126,16 @@ void dashTests() {
       expect(stream.backupUrls, ['https://b1.example/a.m4s', 'https://b2.example/a.m4s']);
     });
 
+    test('用户分享带宽的节点排到最后', () {
+      final stream = BiliDashStream.fromJson({
+        'id': 30232,
+        'base_url': 'https://xy1x2x3x4xy.mcdn.bilivideo.cn:8082/a.m4s',
+        'backup_url': ['https://upos-sz-mirror.bilivideo.com/a.m4s?from=mcdn.bilivideo.cn', 'https://b2.example/a.m4s'],
+      })!;
+      expect(stream.url, 'https://upos-sz-mirror.bilivideo.com/a.m4s?from=mcdn.bilivideo.cn');
+      expect(stream.backupUrls, ['https://b2.example/a.m4s', 'https://xy1x2x3x4xy.mcdn.bilivideo.cn:8082/a.m4s']);
+    });
+
     test('主地址缺失时用第一个备用地址顶上；完全没有地址返回 null', () {
       final stream = BiliDashStream.fromJson({
         'id': 32,
@@ -362,6 +372,24 @@ void playbackHelperTests() {
     expect(probed, ['https://a', 'https://backup-1']);
     expect(await firstReachableUrl(['https://a', 'https://b'], probe), isNull);
     expect(await firstReachableUrl(const [], probe), isNull);
+  });
+
+  test('连上了却一直不回话，或者说到一半没了，都会说明原因', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      if (request.uri.path != '/half') return;
+      request.response.write('{"code"');
+      await request.response.flush();
+    });
+    final client = BiliClient(patience: const Duration(milliseconds: 200));
+    for (final path in ['silent', 'half']) {
+      await expectLater(
+        client.getJson('http://127.0.0.1:${server.port}/$path'),
+        throwsA(isA<BiliException>().having((e) => e.message, '原因', contains('没有及时响应'))),
+        reason: path,
+      );
+    }
   });
 
   group('probeBiliStream', () {

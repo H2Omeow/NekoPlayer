@@ -26,6 +26,8 @@ class TrackCollectionPage extends StatefulWidget {
     this.onImport,
     this.importing = false,
     this.onPlaylistDeleted,
+    this.onPublish,
+    this.published = false,
   });
 
   final CollectionKind kind;
@@ -34,6 +36,10 @@ class TrackCollectionPage extends StatefulWidget {
   final VoidCallback? onImport;
   final bool importing;
   final VoidCallback? onPlaylistDeleted;
+
+  /// 公开这个歌单，或者管理已经公开的；[published] 是现在公开着没有。
+  final void Function(LocalPlaylist playlist)? onPublish;
+  final bool published;
 
   @override
   State<TrackCollectionPage> createState() => _TrackCollectionPageState();
@@ -77,12 +83,12 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
     if (list.isEmpty) return;
     if (shuffle) {
       player.setRepeatMode(RepeatMode.shuffle);
-      await player.play(list, Random().nextInt(list.length));
+      await player.play(list, Random().nextInt(list.length), skip: true);
     } else {
       if (player.repeat == RepeatMode.shuffle) {
         player.setRepeatMode(RepeatMode.loop);
       }
-      await player.play(list, 0);
+      await player.play(list, 0, skip: true);
     }
   }
 
@@ -94,9 +100,9 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
       builder: (context) => AlertDialog(
         title:       Text(tr('删除歌单？')),
         content: Text(
-          tr('“{name}”将被删除，歌曲文件和收藏不受影响。', {
-            'name': target.name,
-          }),
+          widget.published
+              ? tr('“{name}”将被删除，也不再公开。歌曲文件和收藏不受影响。', {'name': target.name})
+              : tr('“{name}”将被删除，歌曲文件和收藏不受影响。', {'name': target.name}),
         ),
         actions: [
           TextButton(
@@ -122,7 +128,7 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([player, player.engine]),
+    listenable: Listenable.merge([player, player.engine.status]),
     builder: (context, _) {
       if (widget.kind == CollectionKind.playlist && playlist == null) {
         return       EmptyState(
@@ -223,7 +229,7 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
         ),
         const SizedBox(height: NekoSpace.sm),
         Text(
-          all.isEmpty ? tr('暂无歌曲') : '${all.length} 首歌曲',
+          all.isEmpty ? tr('暂无歌曲') : tr('{count} 首歌曲', {'count': all.length}),
           style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: NekoSpace.lg),
@@ -251,6 +257,13 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
                     : widget.onImport,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text(widget.importing || player.busy ? tr('正在导入…') : tr('导入音乐')),
+              ),
+            if (widget.kind == CollectionKind.playlist && widget.onPublish != null)
+              IconButton(
+                tooltip: widget.published ? tr('已公开的歌单') : tr('公开歌单'),
+                isSelected: widget.published,
+                onPressed: () => widget.onPublish!(playlist!),
+                icon: const Icon(Icons.public_rounded),
               ),
             if (widget.kind == CollectionKind.playlist)
               IconButton(

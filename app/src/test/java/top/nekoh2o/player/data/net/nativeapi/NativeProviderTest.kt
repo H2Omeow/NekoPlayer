@@ -21,6 +21,11 @@ class NativeProviderTest {
         assertEquals("4DC723619A991588865191FD2F319BAD79395D7A3F5CF04A611B5E255E942DF820000F1D08A6EA514EBCFADD6E0943F5FD307D598FFC698F466B5EC2A8D73C5802FAE2E1D4B836210CE6613616BB6E2F6162DF94AA9A5406E5F626D17CE711CD",
             Crypto.eapi("/api/test",obj("text" to "中文","n" to 1).toString()).value(0))
     }
+    @Test fun guestRegistrationUsesTheUrlSafeChecksumNeteaseAccepts() {
+        // 这个编号的校验码按普通写法是 tllsZVQg+FTY/uw/vJ3GTQ==，服务器不认
+        assertEquals("NTlFMTk3MDZENTFEMzlGNjY3MTFDMjY1M0NEN0VCMTI5MUM5NEQ5QjU1RUIxNEJEQTc0QyB0bGxzWlZRZy1GVFlfdXdfdkozR1RRPT0=",
+            neteaseGuestName("59E19706D51D39F66711C2653CD7EB1291C94D9B55EB14BDA74C"))
+    }
     @Test fun eapiRoundTripIncludesPathAndIntegrityDigest() {
         val path="/api/test";val data="{\"text\":\"中文\",\"n\":1}"
         val params=Crypto.eapi(path,data).value(0)
@@ -130,6 +135,28 @@ class NativeProviderTest {
                 assertEquals(20010L, body.number("error_code"))
             }
         }
+    }
+    @Test fun musicVideosAskThePlatformsDirectly() {
+        val app=RuntimeEnvironment.getApplication()
+        val kgPrefs=app.getSharedPreferences("native_kg_mv",Context.MODE_PRIVATE);kgPrefs.edit().clear().commit()
+        val sessions=KugouSessionStore(top.nekoh2o.player.data.net.AndroidProviderPreferences(kgPrefs))
+        sessions.merge(0,mapOf("KUGOU_API_GUID" to "guid","KUGOU_API_MID" to "device","userid" to "123"))
+        val sent=mutableListOf<Request>()
+        fun client(first: Interceptor)=OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).addInterceptor(first)
+            .addInterceptor { chain -> sent.add(chain.request());jsonResponse(chain.request(),obj("status" to 1,"code" to 200)) }.build()
+        fun ask(client: OkHttpClient,path: String)=client.newCall(Request.Builder().url("https://native.invalid/"+path).build()).execute().close()
+        val kugou=client(KugouNativeInterceptor(sessions));val hash="abcdef0123456789abcdef0123456789"
+        ask(kugou,"kgapi/search/mv?platform=0&keywords=晴天&page=2&pagesize=30")
+        ask(kugou,"kgapi/video/url?platform=0&hash="+hash)
+        val netease=client(NeteaseNativeInterceptor(top.nekoh2o.player.data.net.AndroidProviderPreferences(app.getSharedPreferences("native_nc_mv",Context.MODE_PRIVATE))))
+        ask(netease,"api/mv/url?id=5436712&r=1080")
+        val (search,address,video)=sent
+        assertEquals("/v1/search/mv",search.url.encodedPath);assertEquals("complexsearch.kugou.com",search.header("x-router"))
+        assertEquals(listOf("晴天","2","30"),listOf("keyword","page","pagesize").map(search.url::queryParameter))
+        assertEquals("/v2/interface/index",address.url.encodedPath);assertEquals("trackermv.kugou.com",address.header("x-router"))
+        assertEquals(listOf(hash,"123","mp4","1"),listOf("hash","cmd","ext","type").map(address.url::queryParameter))
+        assertEquals(Crypto.md5(hash+"57ae12eb6890223e355ccfcb74edf70d1005device123"),address.url.queryParameter("key"))
+        assertEquals("/weapi/song/enhance/play/mv/url",video.url.encodedPath)
     }
     @Test fun publicKugouSearchOmitsCredentialsAndPreservesChineseKeywords() {
         val prefs=RuntimeEnvironment.getApplication().getSharedPreferences("native_kg_search",Context.MODE_PRIVATE)

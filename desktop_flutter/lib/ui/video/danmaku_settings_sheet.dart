@@ -168,14 +168,11 @@ class _Toggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return FilterChip(
       label: Text(label),
       selected: selected,
       onSelected: onChanged,
-      showCheckmark: false,
-      selectedColor: colors.primary.withValues(alpha: 0.2),
-      labelStyle: TextStyle(fontSize: 12, color: selected ? colors.primary : colors.onSurfaceVariant),
+      labelStyle: Theme.of(context).chipTheme.labelStyle?.copyWith(fontSize: 12),
     );
   }
 }

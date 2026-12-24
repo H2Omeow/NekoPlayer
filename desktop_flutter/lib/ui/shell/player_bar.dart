@@ -10,6 +10,8 @@ import '../../player_controller.dart';
 import '../neko_theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/buffering.dart';
+import '../widgets/paced.dart';
+import '../widgets/progress_thumb.dart';
 
 String clock(Duration duration) =>
     '${duration.inMinutes.toString().padLeft(2, '0')}:${duration.inSeconds.remainder(60).toString().padLeft(2, '0')}';
@@ -36,7 +38,7 @@ class PlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, controller.engine, integration]),
+    listenable: Listenable.merge([controller, controller.engine.status, integration]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) =>
           constraints.maxWidth >= 760 ? _wide(context) : _compact(context),
@@ -185,13 +187,6 @@ class PlayerBar extends StatelessWidget {
 
   Widget _compact(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final duration = controller.duration.inMilliseconds;
-    final progress = duration <= 0
-        ? 0.0
-        : (controller.position.inMilliseconds / duration).clamp(0.0, 1.0);
-    final buffered = duration <= 0
-        ? 0.0
-        : (controller.engine.buffered.inMilliseconds / duration).clamp(progress, 1.0);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         NekoSpace.sm,
@@ -227,25 +222,37 @@ class PlayerBar extends StatelessWidget {
                 ],
               ),
             ),
-            Stack(
-              children: [
-                LinearProgressIndicator(
-                  value: buffered,
-                  minHeight: 2,
-                  color: colors.onSurface.withValues(alpha: .25),
-                  backgroundColor: Colors.transparent,
-                ),
-                LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 2,
-                  color: colors.onSurface,
-                  backgroundColor: Colors.transparent,
-                ),
-              ],
-            ),
+            PlaybackProgress(controller: controller, builder: _thinProgress),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _thinProgress(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final duration = controller.duration.inMilliseconds;
+    final progress = duration <= 0
+        ? 0.0
+        : (controller.position.inMilliseconds / duration).clamp(0.0, 1.0);
+    final buffered = duration <= 0
+        ? 0.0
+        : (controller.buffered.inMilliseconds / duration).clamp(progress, 1.0);
+    return Stack(
+      children: [
+        LinearProgressIndicator(
+          value: buffered,
+          minHeight: 2,
+          color: colors.onSurface.withValues(alpha: .25),
+          backgroundColor: Colors.transparent,
+        ),
+        LinearProgressIndicator(
+          value: progress,
+          minHeight: 2,
+          color: colors.onSurface,
+          backgroundColor: Colors.transparent,
+        ),
+      ],
     );
   }
 }
@@ -257,8 +264,8 @@ class PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final playing = controller.engine.playing;
+    final palette = NekoPalette.of(context);
+    final playing = controller.playing;
     return SizedBox.square(
       dimension: size + 8,
       child: Center(
@@ -268,9 +275,9 @@ class PlayButton extends StatelessWidget {
               ? null
               : controller.toggle,
           style: IconButton.styleFrom(
-            backgroundColor: colors.onSurface,
-            foregroundColor: colors.surface,
-            disabledBackgroundColor: colors.onSurface.withValues(alpha: 0.2),
+            backgroundColor: palette.play,
+            foregroundColor: palette.onPlay,
+            disabledBackgroundColor: palette.play.withValues(alpha: 0.2),
             fixedSize: Size.square(size),
             minimumSize: Size.square(size),
           ),
@@ -406,7 +413,7 @@ class VolumeControl extends StatelessWidget {
       children: [
         IconButton(
           tooltip: volume == 0 ? tr('取消静音') : tr('静音'),
-          onPressed: () => controller.setVolume(volume == 0 ? 75 : 0),
+          onPressed: controller.toggleMute,
           iconSize: 20,
           icon: Icon(
             volume == 0
@@ -424,7 +431,9 @@ class VolumeControl extends StatelessWidget {
               max: 100,
               semanticFormatterCallback: (value) =>
                   tr('音量 {percent}%', {'percent': value.round()}),
+              onChangeStart: (_) => controller.holdVolume(),
               onChanged: controller.setVolume,
+              onChangeEnd: (_) => controller.releaseVolume(),
             ),
           ),
         ),
@@ -452,15 +461,15 @@ class _SeekBarState extends State<SeekBar> {
   double? dragging;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PlaybackProgress(controller: widget.controller, builder: _bar);
+
+  Widget _bar(BuildContext context) {
     final controller = widget.controller;
-    final maximum =
-        (controller.sessionPending ? controller.position : controller.duration)
-            .inMilliseconds
-            .toDouble()
-            .clamp(1.0, double.maxFinite);
-    final value = (dragging ?? controller.position.inMilliseconds.toDouble())
-        .clamp(0.0, maximum);
+    final position = dragging ?? controller.position.inMilliseconds.toDouble();
+    // 刚打开软件、上次那首还没加载时，知道放到哪里，不知道一共多长：时间照写，条停在开头
+    final known = controller.duration > Duration.zero;
+    final maximum = known ? controller.duration.inMilliseconds.toDouble() : 1.0;
+    final value = known ? position.clamp(0.0, maximum) : 0.0;
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -468,20 +477,18 @@ class _SeekBarState extends State<SeekBar> {
       data: SliderTheme.of(context).copyWith(
         trackHeight: widget.dense ? 3 : 4,
         secondaryActiveTrackColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: .32),
-        thumbShape: RoundSliderThumbShape(
-          enabledThumbRadius: widget.dense ? 5 : 6,
-        ),
+        thumbShape: progressThumb(context, widget.dense ? 5 : 6),
       ),
       child: Slider(
         value: value,
         max: maximum,
         secondaryTrackValue: controller.sessionPending
             ? null
-            : controller.engine.buffered.inMilliseconds.toDouble().clamp(value, maximum),
+            : controller.buffered.inMilliseconds.toDouble().clamp(value, maximum),
         semanticFormatterCallback: (value) =>
             clock(Duration(milliseconds: value.round())),
         onChanged:
-            controller.current == null || controller.duration == Duration.zero
+            controller.current == null || !known
             ? null
             : (value) => setState(() => dragging = value),
         onChangeEnd: (value) {
@@ -496,7 +503,7 @@ class _SeekBarState extends State<SeekBar> {
         SizedBox(
           width: 44,
           child: Text(
-            clock(Duration(milliseconds: value.round())),
+            clock(Duration(milliseconds: (known ? value : position).round())),
             style: style,
             textAlign: TextAlign.right,
           ),
@@ -505,7 +512,7 @@ class _SeekBarState extends State<SeekBar> {
         SizedBox(
           width: 44,
           child: Text(
-            controller.sessionPending ? '--:--' : clock(controller.duration),
+            known ? clock(controller.duration) : '--:--',
             style: style,
           ),
         ),

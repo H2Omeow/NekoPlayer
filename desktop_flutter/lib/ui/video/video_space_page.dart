@@ -198,7 +198,7 @@ class _VideoSpacePageState extends State<VideoSpacePage> {
             SizedBox(
               height: hasBanner ? 132 : 56,
               width: double.infinity,
-              child: hasBanner ? VideoCoverImage(url: info!.banner) : null,
+              child: hasBanner ? VideoCoverImage(url: info!.banner, width: 1600) : null,
             ),
             Positioned(
               left: gutter - NekoSpace.sm,

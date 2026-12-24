@@ -63,10 +63,26 @@ class _VideoCommentsState extends State<VideoComments> {
   BiliReply? _replyTarget;
   int _replyRoot = 0;
 
+  /// 没登录时只给看几条，登录以后要从头再取。
+  late final StreamSubscription<BiliAccount> _accounts;
+  late bool _member;
+
   @override
   void initState() {
     super.initState();
+    _member = client.session.account.isLogin;
+    _accounts = client.session.changes.listen((account) {
+      if (account.isLogin == _member) return;
+      _member = account.isLogin;
+      unawaited(_load(reset: true));
+    });
     unawaited(_load(reset: true));
+  }
+
+  @override
+  void dispose() {
+    unawaited(_accounts.cancel());
+    super.dispose();
   }
 
   Future<void> _load({bool reset = false}) async {

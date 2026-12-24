@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonPrimitive
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.cloud.CloudApi
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.NekoAlertDialog
@@ -95,6 +96,9 @@ internal fun SklandGate(onBind: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** 二维码用不了了，要重新生成。 */
+private val QR_STOPPED = setOf("expired", "error", "login_required")
+
 @Composable
 internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
     var mode by remember { mutableStateOf("scan") }
@@ -118,11 +122,11 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
         sid = null
         url = null
         scope.launch {
-            runCatching { CloudApi.sklandStart() }
+            attempt { CloudApi.sklandStart() }
                 .onSuccess {
                     sid = it["sid"]?.jsonPrimitive?.content
                     url = it["url"]?.jsonPrimitive?.content
-                    state = "waiting"
+                    state = if (sid == null || url == null) "error" else "waiting"
                 }
                 .onFailure { state = "error"; message = it.message ?: "" }
         }
@@ -141,7 +145,7 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
         val key = sid ?: return@LaunchedEffect
         while (true) {
             delay(2000)
-            val res = runCatching { CloudApi.sklandPoll(key) }.getOrNull() ?: continue
+            val res = attempt { CloudApi.sklandPoll(key) }.getOrNull() ?: continue
             when (res["state"]?.jsonPrimitive?.content) {
                 "waiting" -> state = "waiting"
                 "scanned" -> state = "scanned"
@@ -189,7 +193,11 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val qr = bitmap
-                            if (qr != null) {
+                            if (state in QR_STOPPED) {
+                                Box(Modifier.size(190.dp), Alignment.Center) {
+                                    TextButton(onClick = { startScan() }) { Text(tr("重新生成")) }
+                                }
+                            } else if (qr != null) {
                                 Image(
                                     qr.asImageBitmap(),
                                     contentDescription = tr("二维码"),
@@ -203,7 +211,7 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                         Text(
                             when (state) {
                                 "scanned" -> tr("已扫码，请在手机上确认")
-                                "expired" -> tr("二维码已失效，点击重新生成")
+                                "expired" -> tr("二维码已失效")
                                 "login_required" -> tr("请先在账户中心登录")
                                 "error" -> message.ifBlank { tr("森空岛暂时不可用") }
                                 else -> tr("打开森空岛 App 扫码")
@@ -241,7 +249,7 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                                         busy = true
                                         failed = false
                                         scope.launch {
-                                            runCatching { CloudApi.sklandSmsSend(phone) }
+                                            attempt { CloudApi.sklandSmsSend(phone) }
                                                 .onSuccess {
                                                     hint = tr("验证码已发送")
                                                     countdown = 60
@@ -282,7 +290,7 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                                 failed = false
                                 scope.launch {
                                     val result = if (mode == "password") {
-                                        runCatching { CloudApi.sklandPasswordVerify(phone, password) }
+                                        attempt { CloudApi.sklandPasswordVerify(phone, password) }
                                     } else {
                                         if (code.length < 4) {
                                             failed = true
@@ -290,7 +298,7 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                                             busy = false
                                             return@launch
                                         }
-                                        runCatching { CloudApi.sklandSmsVerify(phone, code) }
+                                        attempt { CloudApi.sklandSmsVerify(phone, code) }
                                     }
                                     result.onSuccess { state = "ok"; onBound() }
                                         .onFailure {
@@ -308,9 +316,6 @@ internal fun SklandBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
         },
         confirmButton = {
             Row {
-                if (mode == "scan" && state == "expired") {
-                    TextButton(onClick = { startScan() }) { Text(tr("重新生成")) }
-                }
                 TextButton(onClick = { showWeb = true }) { Text(tr("网页登录")) }
                 TextButton(onClick = onDismiss) { Text(tr("关闭")) }
             }

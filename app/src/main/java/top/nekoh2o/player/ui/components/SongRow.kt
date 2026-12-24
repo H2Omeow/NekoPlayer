@@ -58,6 +58,8 @@ fun SongRow(
     isFav: Boolean = false,
     playing: Boolean = false,
     subtitle: String = "${song.ar} · ${songSourceLabel(song)}",
+    /** 读屏时说点了会做什么。 */
+    action: String = tr("播放"),
     onFav: (() -> Unit)? = null,
     onAdd: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
@@ -73,7 +75,7 @@ fun SongRow(
         Row(
             Modifier
                 .weight(1f)
-                .clickableRow(rowLabel = "${song.nm}，${song.ar}", actionLabel = tr("播放"), onClick = onPlay)
+                .clickableRow(rowLabel = "${song.nm}，${song.ar}", actionLabel = action, onClick = onPlay)
                 .padding(vertical = NekoSpace.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliHttpException
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.theme.NekoSpace

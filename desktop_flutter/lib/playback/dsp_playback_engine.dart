@@ -1,4 +1,3 @@
-import '../i18n/tr.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
@@ -10,40 +9,18 @@ import 'package:path/path.dart' as paths;
 import '../diagnostics/crash_log.dart';
 import '../diagnostics/process_tail.dart';
 import '../domain/audio_effects.dart';
-import '../domain/library.dart';
 import '../domain/online_music.dart';
+import '../i18n/tr.dart';
 import 'pcm_sink.dart';
-import 'playback_engine.dart';
-import 'resolving_queue.dart';
+import 'queued_engine.dart';
 
-class DspPlaybackEngine extends PlaybackEngine {
+/// 专业音效：FFmpeg 解码，自己混音再出声。
+class DspPlaybackEngine extends QueuedEngine {
   DspPlaybackEngine({
     OnlineAudioSource? onlineSource,
     PcmSink Function()? sinkFactory,
-  }) : _sinkFactory = sinkFactory ?? PcmSink.new {
-    _queue = ResolvingQueue(
-      source: onlineSource,
-      load: (uri) async => _start(uri, Duration.zero, play: _playOnLoad),
-      loadAudio: (audio) async {
-        if (audio.headers.entries.any(
-          (entry) =>
-              !RegExp(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$").hasMatch(entry.key) ||
-              entry.value.contains(RegExp(r'[\r\n]')),
-        )) {
-          throw       FormatException(tr('音频请求头无效。'));
-        }
-        final previous = _headers;
-        _headers = audio.headers;
-        try {
-          await _start(audio.uri, Duration.zero, play: _playOnLoad);
-        } catch (_) {
-          _headers = previous;
-          rethrow;
-        }
-      },
-    );
-  }
-  late final ResolvingQueue _queue;
+  }) : _sinkFactory = sinkFactory ?? PcmSink.new,
+       super(source: onlineSource);
   final PcmSink Function() _sinkFactory;
   AudioEffects effects = const AudioEffects();
   PcmSink? _sink;
@@ -54,45 +31,35 @@ class DspPlaybackEngine extends PlaybackEngine {
   Map<String, String> _headers = const {};
   int _generation = 0;
   int _reportedFaults = 0;
-  bool _disposed = false;
   bool _playing = false;
-  bool _playOnLoad = true;
   bool _buffering = false;
-  int _index = 0;
-  String? _currentPath;
-  String? _error;
   Duration _offset = Duration.zero;
   Duration _duration = Duration.zero;
   double _volume = 75;
   double _rate = 1;
-  Future<void> _commands = Future.value();
 
   @override
-  bool get playing => _playing;
+  bool get loaded => _sink != null;
   @override
-  bool get buffering => _buffering;
+  bool get corePlaying => _playing;
   @override
-  Duration get position =>
+  bool get coreBuffering => _buffering;
+  @override
+  Duration get corePosition =>
       _offset +
       Duration(
         microseconds: ((_sink?.playedFrames ?? 0) * _rate * 1000000 / 48000)
             .round(),
       );
   @override
-  Duration get duration => _duration;
+  Duration get coreDuration => _duration;
 
   /// 只有已经解码、等着出声的那一小段；FFmpeg 自己取流，不知道下载速度。
   @override
-  Duration get buffered =>
-      position + Duration(microseconds: ((_sink?.bufferedSamples ?? 0) / 2 * _rate * 1000000 / 48000).round());
+  Duration get coreBuffered =>
+      corePosition + Duration(microseconds: ((_sink?.bufferedSamples ?? 0) / 2 * _rate * 1000000 / 48000).round());
   @override
-  int get index => _index;
-  @override
-  String? get currentPath => _currentPath;
-  @override
-  ResolvedAudio? get currentAudio => _queue.currentAudio;
-  @override
-  String? get error => _error;
+  String get troubleMessage => tr('专业 DSP 播放失败，请检查 FFmpeg、系统音频设备和音源权限。');
 
   static String executable(String name) {
     final override = switch (name) {
@@ -172,30 +139,6 @@ class DspPlaybackEngine extends PlaybackEngine {
     }
   }
 
-  Future<void> _serialize(Future<void> Function() action) {
-    final command = _commands.then((_) async {
-      if (_disposed) return;
-      try {
-        await action();
-      } catch (failure, stack) {
-        CrashLog.error(
-          'dsp',
-          'DSP command failed',
-          error: failure,
-          stack: stack,
-        );
-        _error = failure is MusicSearchException
-            ? failure.message
-            : tr('专业 DSP 播放失败，请检查 FFmpeg、系统音频设备和音源权限。');
-        _buffering = false;
-        if (!_disposed) notifyListeners();
-        rethrow;
-      }
-    });
-    _commands = command.catchError((Object _) {});
-    return command;
-  }
-
   Future<void> _stop() async {
     _generation++;
     _ticker?.cancel();
@@ -220,36 +163,50 @@ class DspPlaybackEngine extends PlaybackEngine {
     _sink = null;
   }
 
-  Future<void> stop() => _serialize(() async {
-    _offset = position;
-    await _stop();
-    _playing = false;
-    if (!_disposed) notifyListeners();
-  });
+  /// 换回普通播放时用：停下来，记着放到哪。
+  Future<void> stop() {
+    giveUp();
+    return serialize(() async {
+      halt();
+      await _stop();
+      _playing = false;
+      _buffering = false;
+      notifyListeners();
+    });
+  }
 
   @override
-  Future<void> replaceQueue(List<Track> tracks, int index) =>
-      _serialize(() async {
-        _queue.replace(tracks, index);
-        _index = index;
-        notifyListeners();
-      });
-
-  @override
-  Future<void> clearQueue() => _serialize(() async {
+  Future<void> unload() async {
     await _stop();
-    _queue.clear();
     _uri = null;
-    _currentPath = null;
-    _index = 0;
     _offset = Duration.zero;
     _duration = Duration.zero;
     _playing = false;
     _buffering = false;
-    notifyListeners();
-  });
+  }
 
-  Future<void> _start(Uri uri, Duration offset, {bool play = true}) async {
+  @override
+  Future<void> load(ResolvedAudio audio, Opening opening) async {
+    if (audio.headers.entries.any(
+      (entry) =>
+          !RegExp(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$").hasMatch(entry.key) ||
+          entry.value.contains(RegExp(r'[\r\n]')),
+    )) {
+      throw AudioUnavailableException(tr('音频请求头无效。'));
+    }
+    final previous = _headers;
+    _headers = audio.headers;
+    try {
+      await _start(audio.uri, opening);
+    } catch (_) {
+      _headers = previous;
+      rethrow;
+    }
+  }
+
+  /// 解码出声音来了才换掉原来的，打不开时原来的接着放。
+  Future<void> _start(Uri uri, Opening opening) async {
+    final offset = opening.start;
     PcmSink? pendingSink;
     Process? pendingProcess;
     ProcessTail? tail;
@@ -289,17 +246,17 @@ class DspPlaybackEngine extends PlaybackEngine {
       ], runInShell: false);
       tail = ProcessTail(pendingProcess.stderr);
       stream = StreamIterator(pendingProcess.stdout);
-      if (!await stream.moveNext().timeout(const Duration(seconds: 20))) {
+      if (!await opening.until(stream.moveNext().timeout(const Duration(seconds: 20)))) {
         throw       MusicSearchException(tr('FFmpeg 未解码出音频；请确认音源可播放。'));
       }
       final duration = _uri == uri && _duration > Duration.zero
           ? _duration
-          : await probe(uri);
-      if (_disposed) return;
+          : await opening.until(probe(uri));
+      if (disposed) return;
       // Release the previous audio device before opening the next one so two
       // devices are never alive at once.
       await _stop();
-      if (_disposed) return;
+      if (disposed) return;
       pendingSink = _sinkFactory();
       pendingSink.configure(effects);
       pendingSink.volume(_volume / 100);
@@ -314,14 +271,13 @@ class DspPlaybackEngine extends PlaybackEngine {
       _uri = uri;
       _offset = offset;
       _duration = duration;
-      _error = null;
-      _playing = play;
+      _playing = opening.play;
       _buffering = false;
-      sink.pause(!play);
+      sink.pause(!opening.play);
       final generation = _generation;
       _pump = _consume(input, process, sink, generation, tail);
       _ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
-        if (_disposed) return;
+        if (disposed) return;
         _buffering = _playing && sink.bufferedSamples == 0;
         final faults = sink.faults;
         if (faults > _reportedFaults) {
@@ -334,7 +290,11 @@ class DspPlaybackEngine extends PlaybackEngine {
         }
         notifyListeners();
       });
+    } on OpeningCancelled {
+      _buffering = false;
+      rethrow;
     } catch (failure) {
+      _buffering = false;
       if (pendingProcess != null) {
         CrashLog.error(
           'ffmpeg',
@@ -366,14 +326,14 @@ class DspPlaybackEngine extends PlaybackEngine {
     var carry = <int>[];
     try {
       do {
-        if (_disposed || generation != _generation) return;
+        if (disposed || generation != _generation) return;
         final bytes = carry.isEmpty
             ? input.current
             : [...carry, ...input.current];
         final usable = bytes.length - bytes.length % 4;
         carry = bytes.sublist(usable);
         var offset = 0;
-        while (offset < usable && !_disposed && generation == _generation) {
+        while (offset < usable && !disposed && generation == _generation) {
           final count = (usable - offset).clamp(0, 65536);
           buffer
               .cast<Uint8>()
@@ -381,7 +341,7 @@ class DspPlaybackEngine extends PlaybackEngine {
               .setRange(0, count, bytes, offset);
           var written = 0;
           while (written < count ~/ 2 &&
-              !_disposed &&
+              !disposed &&
               generation == _generation) {
             final accepted = sink.write(buffer + written, count ~/ 2 - written);
             if (accepted < 0) throw StateError('Invalid PCM frame');
@@ -393,7 +353,7 @@ class DspPlaybackEngine extends PlaybackEngine {
           offset += count;
         }
       } while (await input.moveNext());
-      if (_disposed || generation != _generation) return;
+      if (disposed || generation != _generation) return;
       final code = await process.exitCode;
       if (code != 0 || carry.isNotEmpty) {
         CrashLog.error(
@@ -403,25 +363,21 @@ class DspPlaybackEngine extends PlaybackEngine {
         );
         throw       MusicSearchException(tr('FFmpeg 解码中断，请重新播放。'));
       }
+      // 断网时 FFmpeg 也算正常退出，只在报错里说
+      final broken = _uri?.scheme != 'file' && (await tail.settled()).contains('Error during demuxing');
       while (sink.bufferedSamples > 0 &&
-          !_disposed &&
+          !disposed &&
           generation == _generation) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
-      if (_disposed || generation != _generation) return;
+      if (disposed || generation != _generation) return;
       _playing = false;
       _buffering = false;
       _ticker?.cancel();
       notifyListeners();
-      scheduleMicrotask(() {
-        unawaited(
-          _serialize(
-            () => _advance(1, automatic: true),
-          ).catchError((Object _) {}),
-        );
-      });
+      ended(broken ? MusicSearchException(tr('FFmpeg 解码中断，请重新播放。')) : null);
     } catch (failure, stack) {
-      if (!_disposed && generation == _generation) {
+      if (!disposed && generation == _generation) {
         if (failure is! MusicSearchException) {
           CrashLog.error(
             'dsp',
@@ -430,14 +386,12 @@ class DspPlaybackEngine extends PlaybackEngine {
             stack: stack,
           );
         }
-        _error = failure is MusicSearchException
-            ? failure.message
-            : tr('音频解码中断，请重试。');
         _playing = false;
         _buffering = false;
         sink.pause(true);
         _ticker?.cancel();
         notifyListeners();
+        ended(failure is MusicSearchException ? failure : MusicSearchException(tr('音频解码中断，请重试。')));
       }
     } finally {
       await input.cancel();
@@ -460,61 +414,18 @@ class DspPlaybackEngine extends PlaybackEngine {
     }
   }
 
-  Future<void> _advance(int direction, {bool automatic = false}) async {
-    if (await _queue.advance(direction, automatic: automatic)) {
-      _index = _queue.index;
-      _currentPath = _queue.current?.path;
-      notifyListeners();
-    }
-  }
-
   @override
-  Future<void> open(List<Track> tracks, int index, {bool play = true}) =>
-      _serialize(() async {
-        if (tracks.isEmpty || index < 0 || index >= tracks.length) return;
-        _playOnLoad = play;
-        try {
-          await _queue.open(tracks, index);
-        } finally {
-          _playOnLoad = true;
-        }
-        _index = _queue.index;
-        _currentPath = _queue.current?.path;
-        notifyListeners();
-      });
-  @override
-  Future<void> toggle() async {
-    if (_sink == null && _uri != null) {
-      await _serialize(() => _start(_uri!, _offset));
-      return;
-    }
-    _playing = !_playing;
-    _sink?.pause(!_playing);
+  Future<void> setPlaying(bool play) async {
+    _playing = play;
+    _sink?.pause(!play);
     notifyListeners();
   }
 
   @override
-  Future<void> pause() async {
-    _playing = false;
-    _sink?.pause(true);
-    notifyListeners();
+  Future<void> seekTo(Duration position) async {
+    if (_uri case final uri?) await _start(uri, Opening(position, _playing));
   }
 
-  @override
-  Future<void> next() => _serialize(() => _advance(1));
-  @override
-  Future<void> previous() => _serialize(() => _advance(-1));
-  @override
-  Future<void> seek(Duration position) => _serialize(() async {
-    if (_uri != null) {
-      await _start(
-        _uri!,
-        position < Duration.zero ? Duration.zero : position,
-        play: _playing,
-      );
-    }
-    notifyListeners();
-  });
   @override
   Future<void> setVolume(double value) async {
     _volume = value.clamp(0, 100);
@@ -522,32 +433,24 @@ class DspPlaybackEngine extends PlaybackEngine {
   }
 
   @override
-  Future<void> setRate(double value) => _serialize(() async {
-    final offset = position;
+  Future<void> setRate(double value) => serialize(() async {
+    final offset = corePosition;
     final previous = _rate;
     _rate = value.clamp(.5, 2);
     try {
       if (_uri != null && _sink != null) {
-        await _start(_uri!, offset, play: _playing);
+        await _start(_uri!, Opening(offset, _playing));
       }
     } catch (_) {
       _rate = previous;
       rethrow;
     }
   });
-  @override
-  Future<void> setRepeatMode(RepeatMode mode) async {
-    _queue.repeat = mode;
-  }
-
-  @override
-  Future<void> setPreferredQuality(String quality) async {
-    _queue.preferredQuality = quality;
-  }
 
   @override
   void dispose() {
-    _disposed = true;
+    disposed = true;
+    giveUp();
     _generation++;
     _ticker?.cancel();
     _ticker = null;
@@ -556,7 +459,7 @@ class DspPlaybackEngine extends PlaybackEngine {
     _sink?.dispose();
     _sink = null;
     unawaited(
-      _commands
+      settled
           .then((_) => _stop())
           .catchError(
             (Object failure, StackTrace stack) => CrashLog.error(

@@ -1,11 +1,15 @@
 package top.nekoh2o.player.data.bilibili
 
-/** 播放器信息（`x/player/wbi/v2`）：云端的观看进度和互动视频的剧情图版本。 */
+/** 播放器信息（`x/player/wbi/v2`）：云端的观看进度、互动视频的剧情图版本和 UP 主分的章节。 */
 data class PlayerInfo(
     val lastCid: Long = 0,
     val lastPositionMs: Long = 0,
-    val graphVersion: Long = 0
+    val graphVersion: Long = 0,
+    /** 按时间排好；没分章节时是空的。 */
+    val chapters: List<BiliChapter> = emptyList()
 )
+
+data class BiliChapter(val startMs: Long, val endMs: Long, val title: String)
 
 suspend fun BiliClient.playerInfo(bvid: String, aid: Long, cid: Long): PlayerInfo {
     val params = linkedMapOf("aid" to aid.toString(), "bvid" to bvid, "cid" to cid.toString())
@@ -14,7 +18,12 @@ suspend fun BiliClient.playerInfo(bvid: String, aid: Long, cid: Long): PlayerInf
         lastCid = data.long("last_play_cid"),
         // 看完的视频是 -1
         lastPositionMs = data.long("last_play_time").coerceAtLeast(0),
-        graphVersion = data.long("interaction", "graph_version")
+        graphVersion = data.long("interaction", "graph_version"),
+        // 只要 UP 主自己分的段（类型 2）；只有一段等于没分
+        chapters = data.list("view_points")
+            .filter { it.int("type") == 2 && it.long("to") > it.long("from") && it.text("content").isNotBlank() }
+            .map { BiliChapter(it.long("from") * 1000, it.long("to") * 1000, it.text("content").trim()) }
+            .sortedBy { it.startMs }.takeIf { it.size > 1 }.orEmpty()
     )
 }
 

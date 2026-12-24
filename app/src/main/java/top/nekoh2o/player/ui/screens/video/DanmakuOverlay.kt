@@ -8,7 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +51,7 @@ private const val STATIC_MS = 4200L
 fun DanmakuOverlay(
     items: List<DanmakuItem>,
     settings: DanmakuSettings,
+    playing: Boolean,
     positionProvider: () -> Long,
     modifier: Modifier = Modifier
 ) {
@@ -66,10 +69,11 @@ fun DanmakuOverlay(
         prepareDanmaku(items, settings, laneCount)
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { position.longValue = positionProvider() }
-        }
+    val now by rememberUpdatedState(positionProvider)
+    LaunchedEffect(playing) {
+        while (playing) withFrameNanos { position.longValue = now() }
+        // 暂停时画面不动，只有拖进度时才重画，不用每一帧都醒来
+        snapshotFlow { now() }.collect { position.longValue = it }
     }
 
     Canvas(modifier.fillMaxSize().onSizeChanged { size = it }) {
@@ -79,7 +83,7 @@ fun DanmakuOverlay(
 }
 
 /** 预处理：过滤 + 度量估算 + 轨道分配，帧循环里只做位置计算。 */
-private class PreparedDanmaku(
+internal class PreparedDanmaku(
     val text: AnnotatedString,
     val color: Color,
     val fontSizeSp: Float,
@@ -90,7 +94,7 @@ private class PreparedDanmaku(
     var durationMs: Long = 0L
 )
 
-private fun prepareDanmaku(
+internal fun prepareDanmaku(
     items: List<DanmakuItem>,
     settings: DanmakuSettings,
     laneCount: Int
@@ -128,7 +132,8 @@ private fun prepareDanmaku(
 
     // 轨道分配：同一轨道上一条飞完才允许下一条进入
     val lanesFree = LongArray(laneCount) { Long.MIN_VALUE }
-    var scrollSeen = 0
+    // 还在屏幕上的滚动弹幕各在什么时候飞完；「同屏上限」只管这些，不是整个视频加起来
+    val onScreen = ArrayDeque<Long>()
     for (p in out) {
         if (p.mode == 4 || p.mode == 5) {
             // 固定弹幕也占用轨道，避免和滚动弹幕、其它固定弹幕叠字
@@ -139,15 +144,16 @@ private fun prepareDanmaku(
             lanesFree[slot] = p.progressMs + STATIC_MS
             continue
         }
-        if (scrollSeen >= cap) continue
-        scrollSeen++
+        while (onScreen.isNotEmpty() && onScreen.first() <= p.progressMs) onScreen.removeFirst()
+        if (onScreen.size >= cap) continue
         val idx = lanesFree.indexOfFirst { it <= p.progressMs }
         if (idx < 0) continue // 没有空轨：丢弃，避免叠字
         p.lane = idx
         p.durationMs = scrollMs
         lanesFree[idx] = p.progressMs + scrollMs
+        onScreen.addLast(p.progressMs + scrollMs)
     }
-    return out
+    return out.filter { it.durationMs > 0L }
 }
 
 private fun drawDanmaku(
@@ -171,9 +177,13 @@ private fun drawDanmaku(
         else -> FontFamily.Default
     }
 
-    for (p in prepared) {
+    // 按时间排好了，只看可能还在屏幕上的那一段
+    val longest = maxOf(STATIC_MS, (SCROLL_MS / settings.speed.coerceIn(0.4f, 2.5f)).toLong())
+    val first = prepared.binarySearchBy(posMs - longest - 1) { it.progressMs }.let { if (it < 0) -it - 1 else it }
+    for (i in first until prepared.size) {
+        val p = prepared[i]
         val t = posMs - p.progressMs
-        if (t < 0) continue
+        if (t < 0) break
         if (p.mode == 4 || p.mode == 5) {
             if (t > STATIC_MS) continue
             val layout = measurer.measure(p.text, baseStyle(p, settings.bold, family))

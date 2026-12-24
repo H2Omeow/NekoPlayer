@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_player_api.dart';
+import '../widgets/paced.dart';
+import 'video_session.dart';
 
 /// 播放器进度条：一条细线加一个小圆点，已缓冲的部分颜色浅一些。
 ///
@@ -20,6 +23,7 @@ class VideoProgressBar extends StatefulWidget {
     required this.preview,
     required this.onSeek,
     this.onDragging,
+    this.chapters = const [],
   });
 
   final ValueListenable<Duration> position;
@@ -33,16 +37,29 @@ class VideoProgressBar extends StatefulWidget {
   /// 开始拖动时为 true，结束或取消时为 false。
   final ValueChanged<bool>? onDragging;
 
+  /// 分了段的视频在段与段之间留一道缝。
+  final List<BiliChapter> chapters;
+
   @override
   State<VideoProgressBar> createState() => _VideoProgressBarState();
 }
 
 class _VideoProgressBarState extends State<VideoProgressBar> {
   final hover = ValueNotifier<double?>(null);
+  late PacedBuffer buffered = PacedBuffer(widget.buffered, widget.duration);
+
+  @override
+  void didUpdateWidget(VideoProgressBar old) {
+    super.didUpdateWidget(old);
+    if (old.buffered == widget.buffered && old.duration == widget.duration) return;
+    buffered.dispose();
+    buffered = PacedBuffer(widget.buffered, widget.duration);
+  }
 
   @override
   void dispose() {
     hover.dispose();
+    buffered.dispose();
     super.dispose();
   }
 
@@ -113,11 +130,12 @@ class _VideoProgressBarState extends State<VideoProgressBar> {
                           child: CustomPaint(
                             painter: _ProgressPainter(
                               position: widget.position,
-                              buffered: widget.buffered,
+                              buffered: buffered,
                               preview: widget.preview,
                               hover: hover,
                               duration: widget.duration,
                               accent: accent,
+                              chapters: widget.chapters,
                             ),
                           ),
                         ),
@@ -127,11 +145,12 @@ class _VideoProgressBarState extends State<VideoProgressBar> {
                         builder: (context, _) {
                           final at = widget.preview.value ?? hover.value;
                           if (at == null || !_enabled) return const SizedBox.shrink();
-                          const bubble = 64.0;
+                          final title = widget.chapters.where((chapter) => chapter.start <= _at(at)).lastOrNull?.title;
+                          final bubble = title == null ? 64.0 : 220.0;
                           final left = (at * width - bubble / 2).clamp(0.0, width > bubble ? width - bubble : 0.0);
                           return Positioned(
                             left: left,
-                            top: -26,
+                            bottom: 22,
                             width: bubble,
                             child: IgnorePointer(
                               child: Center(
@@ -143,8 +162,10 @@ class _VideoProgressBarState extends State<VideoProgressBar> {
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    formatDuration(_at(at).inSeconds),
-                                    maxLines: 1,
+                                    [?title, formatDuration(_at(at).inSeconds)].join('\n'),
+                                    maxLines: title == null ? 1 : 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 12,
@@ -178,6 +199,7 @@ class _ProgressPainter extends CustomPainter {
     required this.hover,
     required this.duration,
     required this.accent,
+    required this.chapters,
   }) : super(repaint: Listenable.merge([position, buffered, preview, hover]));
 
   final ValueListenable<Duration> position;
@@ -186,6 +208,7 @@ class _ProgressPainter extends CustomPainter {
   final ValueListenable<double?> hover;
   final Duration duration;
   final Color accent;
+  final List<BiliChapter> chapters;
 
   double _fraction(Duration value) =>
       duration <= Duration.zero ? 0 : (value.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0).toDouble();
@@ -207,6 +230,12 @@ class _ProgressPainter extends CustomPainter {
     line(0, size.width, const Color(0x40FFFFFF));
     line(0, _fraction(buffered.value) * size.width, const Color(0x59FFFFFF));
     line(0, played, accent);
+    for (final chapter in chapters.skip(1)) {
+      canvas.drawRect(
+        Rect.fromCenter(center: Offset(_fraction(chapter.start) * size.width, y), width: 3, height: thickness),
+        Paint()..color = const Color(0xE6000000),
+      );
+    }
     if (duration > Duration.zero) {
       canvas.drawCircle(Offset(played, y), active ? 7 : 5, Paint()..color = Colors.white);
     }
@@ -219,6 +248,7 @@ class _ProgressPainter extends CustomPainter {
       old.preview != preview ||
       old.hover != hover ||
       old.duration != duration ||
+      old.chapters != chapters ||
       old.accent != accent;
 }
 
@@ -358,15 +388,23 @@ class PlayerMenuList extends StatelessWidget {
                 onTap: item.onTap,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Text(
-                    item.label,
-                    textAlign: TextAlign.center,
+                  child: DefaultTextStyle.merge(
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontSize: 13,
                       height: 1.3,
                       fontWeight: item.selected ? FontWeight.w600 : FontWeight.w400,
                       color: item.selected ? theme.colorScheme.primary : Colors.white,
                     ),
+                    child: item.time == null
+                        ? Text(item.label, textAlign: TextAlign.center)
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: Text(item.label)),
+                              const SizedBox(width: 12),
+                              Opacity(opacity: .7, child: Text(item.time!)),
+                            ],
+                          ),
                   ),
                 ),
               ),
@@ -379,19 +417,21 @@ class PlayerMenuList extends StatelessWidget {
 }
 
 class PlayerMenuItem {
-  const PlayerMenuItem({required this.label, required this.selected, required this.onTap});
+  const PlayerMenuItem({required this.label, required this.selected, required this.onTap, this.time});
 
   final String label;
+
+  /// 靠右的时间，分段列表用；有时间的靠左排。
+  final String? time;
   final bool selected;
   final VoidCallback onTap;
 }
 
 /// 竖着的音量条，上面是当前数值。
 class PlayerVolumePanel extends StatelessWidget {
-  const PlayerVolumePanel({super.key, required this.volume, required this.onChanged});
+  const PlayerVolumePanel({super.key, required this.session});
 
-  final double volume;
-  final ValueChanged<double> onChanged;
+  final VideoSession session;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -400,7 +440,10 @@ class PlayerVolumePanel extends StatelessWidget {
     child: Column(
       children: [
         const SizedBox(height: 10),
-        Text('${volume.round()}', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Colors.white)),
+        Text(
+          '${session.volume.round()}',
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Colors.white),
+        ),
         Expanded(
           child: RotatedBox(
             quarterTurns: 3,
@@ -416,10 +459,12 @@ class PlayerVolumePanel extends StatelessWidget {
                   overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
                 ),
                 child: Slider(
-                  value: volume.clamp(0, 100).toDouble(),
+                  value: session.volume.clamp(0, 100).toDouble(),
                   max: 100,
                   semanticFormatterCallback: (value) => tr('音量 {percent}%', {'percent': value.round()}),
-                  onChanged: onChanged,
+                  onChangeStart: (_) => session.holdVolume(),
+                  onChanged: session.setVolume,
+                  onChangeEnd: (_) => session.releaseVolume(),
                 ),
               ),
             ),

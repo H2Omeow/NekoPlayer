@@ -2,6 +2,7 @@ package top.nekoh2o.player.ui.screens.video
 
 import android.os.Looper
 import java.time.Duration
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,17 +11,21 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import top.nekoh2o.player.data.bilibili.SteinChoice
 import top.nekoh2o.player.data.bilibili.SteinNode
 import top.nekoh2o.player.data.bilibili.SteinQuestion
 import top.nekoh2o.player.data.bilibili.SteinVariable
+import top.nekoh2o.player.data.repo.VideoRepository
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
@@ -33,6 +38,35 @@ class VideoLogicTest {
     /** 主线程用虚拟时钟，倒计时不用真的等。 */
     private fun runCurrent() = shadowOf(Looper.getMainLooper()).idle()
     private fun advance(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+
+    // ==================== 历史记录 ====================
+
+    @Test
+    fun `history is grouped by local calendar day`() {
+        fun at(month: Int, day: Int, hour: Int, minute: Int, second: Int = 0) =
+            Calendar.getInstance().apply { clear(); set(2027, month, day, hour, minute, second) }.timeInMillis
+        val now = at(Calendar.JANUARY, 1, 0, 30)
+        assertEquals(Day.TODAY, dayOf(at(Calendar.JANUARY, 1, 0, 0) / 1000, now))
+        assertEquals(Day.YESTERDAY, dayOf(at(Calendar.JANUARY, 0, 23, 59, 59) / 1000, now))
+        assertEquals(Day.YESTERDAY, dayOf(at(Calendar.JANUARY, 0, 0, 0) / 1000, now))
+        assertEquals(Day.EARLIER, dayOf(at(Calendar.JANUARY, -1, 23, 59, 59) / 1000, now))
+    }
+
+    // ==================== 正在看的视频 ====================
+
+    /** 零点的视频要从头放，白天看了一半、留在底部小播放器里的那个不能接着用。 */
+    @Test
+    fun `opening a video afresh does not continue the one already open`() {
+        val app = RuntimeEnvironment.getApplication()
+        val repo = VideoRepository()
+        val half = VideoNow.open(app, "BV1", VideoStart(), repo)
+        assertSame("平时接着用同一个", half, VideoNow.open(app, "BV1", VideoStart(), repo))
+        val fresh = VideoNow.reopen(app, "BV1", VideoStart(page = 1), repo)
+        assertNotSame(half, fresh)
+        assertSame("页面打开时用的就是新的这个", fresh, VideoNow.open(app, "BV1", VideoStart(page = 1), repo))
+        VideoNow.close()
+        assertNull(VideoNow.session)
+    }
 
     // ==================== 小脚本 ====================
 

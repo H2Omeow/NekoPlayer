@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
+import 'data/app_http.dart';
 import 'data/audio_cache.dart';
 
 import 'data/library_store.dart';
@@ -12,11 +13,13 @@ import 'data/lyric_fix_store.dart';
 import 'data/shared_lyrics.dart';
 import 'diagnostics/crash_guard.dart';
 import 'diagnostics/crash_log.dart';
+import 'diagnostics/frame_stats.dart';
 import 'i18n/app_language.dart';
 import 'data/account_store.dart';
 import 'data/native_music_catalog.dart';
 import 'data/plugin_subscriptions.dart';
 import 'data/plugins/plugin_runtime.dart';
+import 'data/preferences_file.dart';
 import 'deep_links.dart';
 import 'download_controller.dart';
 import 'playback/desktop_renderer.dart';
@@ -27,14 +30,32 @@ import 'ui/neko_app.dart';
 import 'ui/bundled_fonts.dart';
 import 'ui/diagnostics_page.dart';
 import 'ui/neko_theme.dart';
+import 'ui/other_instance_page.dart';
 
 void main(List<String> arguments) =>
     CrashGuard.run(() => _start(arguments));
 
+/// 占住「只开一个」的位置。对方不回应时先问用户：两个窗口同时开着会互相覆盖设置。
+Future<DeepLinkRouter?> _onlyInstance(List<String> arguments) async {
+  while (true) {
+    final router = await DeepLinkRouter.start(arguments);
+    if (router == null || !router.portTaken) return router;
+    CrashLog.warn('startup', 'Port ${DeepLinkRouter.defaultPort} is taken and nobody answered');
+    if (await askAboutOtherInstance()) return router;
+    router.dispose();
+  }
+}
+
 Future<void> _start(List<String> arguments) async {
-  final deepLinks = await DeepLinkRouter.start(arguments);
-  // 第二个实例已把深链转发给正在运行的窗口，直接退出。
-  if (deepLinks == null) return;
+  HttpOverrides.global = AppHttpOverrides();
+  final deepLinks = await _onlyInstance(arguments);
+  // 已经开着的窗口接手了
+  if (deepLinks == null) exit(0);
+  try {
+    await PreferencesFile.install();
+  } catch (failure, stack) {
+    CrashLog.error('settings', 'Settings file unavailable', error: failure, stack: stack);
+  }
   final language = AppLanguage();
   await language.initialize();
   await loadVideoOutputCompat();
@@ -93,6 +114,7 @@ Future<void> _start(List<String> arguments) async {
       store: PreferencesLibraryStore(SharedPreferencesAsync()),
     );
     await controller.initialize();
+    FrameStats.start();
     runApp(NekoApp(controller: controller, deepLinks: deepLinks, language: language));
   } catch (failure, stack) {
     CrashLog.error(

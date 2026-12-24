@@ -5,6 +5,8 @@ import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +50,7 @@ import top.nekoh2o.player.data.cloud.formatLimit
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.SectionHeader
+import top.nekoh2o.player.ui.components.StatusBadge
 import top.nekoh2o.player.ui.theme.NekoSpace
 
 @Composable
@@ -143,13 +146,17 @@ internal fun CloudQuotaContent(
                 HorizontalDivider(Modifier.padding(horizontal = NekoSpace.lg))
                 QuotaRow(
                     Icons.Outlined.Bolt, tr("5 小时重置卡 × {count}", "count" to state.fiveCards),
-                    tr("立刻恢复全部 5 小时额度，可以攒着用"), tr("使用"), !busy && state.fiveCards > 0
-                ) { onUseCard("five") }
+                    tr("立刻恢复全部 5 小时额度，可以攒着用"), tr("使用"), !busy && state.fiveCards > 0,
+                    { onUseCard("five") }, gift = state.gifts.any { it.kind == "five" }
+                )
                 HorizontalDivider(Modifier.padding(horizontal = NekoSpace.lg))
                 QuotaRow(
                     Icons.Outlined.CalendarMonth, tr("每周重置卡 × {count}", "count" to state.weekCards),
-                    tr("立刻恢复全部每周额度，最多留 1 张"), tr("使用"), !busy && state.weekCards > 0
-                ) { onUseCard("week") }
+                    // 活动送的不算在「最多留 1 张」里
+                    if (state.weekCards > 1) tr("立刻恢复全部每周额度") else tr("立刻恢复全部每周额度，最多留 1 张"),
+                    tr("使用"), !busy && state.weekCards > 0,
+                    { onUseCard("week") }, gift = state.gifts.any { it.kind == "week" }
+                )
             }
         }
         DailyTasks(state.tasks, busy, onCheckIn)
@@ -237,6 +244,7 @@ private fun WeeklyTasks(tasks: CloudTasks, busy: Boolean, onCopyInvite: () -> Un
     TaskNote(tr("新用户绑定森空岛并填了你的邀请码，你当天和当周的任务就直接完成，进入下一周。每周最多生效一次，多邀请的人会排队。"))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuotaRow(
     icon: ImageVector,
@@ -244,7 +252,8 @@ private fun QuotaRow(
     subtitle: String,
     action: String? = null,
     enabled: Boolean = true,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
+    gift: Boolean = false
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.md),
@@ -253,7 +262,10 @@ private fun QuotaRow(
     ) {
         Icon(icon, contentDescription = null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+                Text(title, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyLarge)
+                if (gift) StatusBadge(tr("新年礼物"), MaterialTheme.colorScheme.primary, Modifier.align(Alignment.CenterVertically))
+            }
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (action != null) FilledTonalButton(onClick = onClick, enabled = enabled) { Text(action) }

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliPicture
 import top.nekoh2o.player.data.bilibili.DynamicVideo
 import top.nekoh2o.player.data.bilibili.SpaceOrder

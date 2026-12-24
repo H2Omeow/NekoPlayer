@@ -15,9 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.nekoh2o.player.data.bilibili.BiliMusic
@@ -77,15 +75,18 @@ class LibraryState(val kind: LibraryKind, mid: Long, private val repo: VideoRepo
     }
 }
 
-private enum class Day { TODAY, YESTERDAY, EARLIER }
+internal enum class Day { TODAY, YESTERDAY, EARLIER }
 
-private fun dayOf(epochSec: Long, today: LocalDate): Day {
-    val date = Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).toLocalDate()
-    return when {
-        !date.isBefore(today) -> Day.TODAY
-        date == today.minusDays(1) -> Day.YESTERDAY
-        else -> Day.EARLIER
+/** 按本机时区分成今天、昨天、更早。安卓 7 没有 java.time，用了会闪退。 */
+internal fun dayOf(epochSec: Long, nowMs: Long): Day {
+    val midnight = Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        for (field in intArrayOf(Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND, Calendar.MILLISECOND)) set(field, 0)
     }
+    val at = epochSec * 1000
+    if (at >= midnight.timeInMillis) return Day.TODAY
+    midnight.add(Calendar.DAY_OF_MONTH, -1)
+    return if (at >= midnight.timeInMillis) Day.YESTERDAY else Day.EARLIER
 }
 
 @Composable
@@ -134,8 +135,8 @@ fun VideoLibraryScreen(
             when (state.kind) {
                 LibraryKind.FOLLOWING -> items(state.ups.items, key = { it.mid }) { up -> UpListRow(up) { onOpenUp(up.mid) } }
                 LibraryKind.HISTORY -> {
-                    val today = LocalDate.now()
-                    for ((day, videos) in state.videos.items.groupBy { dayOf(it.viewedAt, today) }) {
+                    val now = System.currentTimeMillis()
+                    for ((day, videos) in state.videos.items.groupBy { dayOf(it.viewedAt, now) }) {
                         item(key = day) {
                             SectionHeader(
                                 when (day) {

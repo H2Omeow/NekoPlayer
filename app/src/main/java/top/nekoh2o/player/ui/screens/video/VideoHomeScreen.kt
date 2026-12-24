@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens.video
 
+import top.nekoh2o.player.ui.Immersive
 import top.nekoh2o.player.ui.components.ScreenHeader
 
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -41,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliAccount
 import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.VideoItem
@@ -113,12 +115,13 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
     // 本机保存的登录态可能早已过期，进视频页时向服务端确认一次
     LaunchedEffect(Unit) { repo.refreshAccount() }
 
-    // 别处要求打开的视频：已经在这个视频的页面上就跳到指定位置，否则打开它
+    // 别处要求打开的视频：已经打开着就跳到指定位置，不在它的页面上就过去
     LaunchedEffect(VideoNow.openRequest) {
         val wanted = VideoNow.openRequest ?: return@LaunchedEffect
         VideoNow.openRequest = null
-        if ((routeStack.last() as? VideoRoute.Detail)?.bvid != wanted.bvid) push(VideoRoute.Detail(wanted.bvid, wanted.start))
+        if (wanted.fresh) VideoNow.reopen(context, wanted.bvid, wanted.start, repo)
         else VideoNow.session?.takeIf { it.bvid == wanted.bvid }?.continueFrom(wanted.start)
+        if ((routeStack.last() as? VideoRoute.Detail)?.bvid != wanted.bvid) push(VideoRoute.Detail(wanted.bvid, wanted.start))
     }
     // 合集自动放到下一集：页面跟着换，返回时不用一集一集退
     val playing = VideoNow.session?.bvid
@@ -198,11 +201,18 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 onOpenDanmakuSettings = { showDanmakuSheet = true },
                 onOpenPlayerSettings = { showPlayerSheet = true },
                 onToggleDanmaku = { on -> settingsStore.update { it.copy(danmaku = it.danmaku.copy(enabled = on)) } },
-                onToggleAutoPlay = { on -> settingsStore.update { it.copy(player = it.player.copy(autoPlayNext = on)) } }
+                onToggleAutoPlay = { on -> settingsStore.update { it.copy(player = it.player.copy(autoPlayNext = on)) } },
+                onSubtitle = { track ->
+                    settingsStore.update {
+                        it.copy(player = it.player.copy(subtitles = track != null, subtitleLanguage = track?.family ?: it.player.subtitleLanguage))
+                    }
+                }
             )
         }
     }
 
+    // 缩在系统小窗里时只留画面，回来再接着显示
+    if (Immersive.pip) return
     if (showCloud) {
         Dialog(
             onDismissRequest = { showCloud = false },

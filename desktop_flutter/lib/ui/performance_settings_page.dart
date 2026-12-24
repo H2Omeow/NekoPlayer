@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../appearance_controller.dart';
+import '../diagnostics/frame_stats.dart';
 import '../i18n/tr.dart';
 import '../playback/desktop_renderer.dart';
 import '../playback/desktop_video_controller.dart';
@@ -112,7 +113,24 @@ class PerformanceSettingsPage extends StatelessWidget {
               SettingsTile(
                 icon: Icons.memory_rounded,
                 title: tr('显卡'),
-                value: device.gpu,
+                // 名字长，放在右边会被截断
+                subtitle: [
+                  device.gpu,
+                  if (device.displayGpu.isNotEmpty && device.displayGpu != device.gpu)
+                    tr('显示器接在 {gpu} 上，每一帧都要先传过去才能显示。', {'gpu': device.displayGpu}),
+                ].join('\n'),
+              ),
+            if (FrameStats.summary case final frames?)
+              SettingsTile(
+                icon: Icons.timer_outlined,
+                title: tr('画一帧的时间'),
+                value: '${(frames.build + frames.raster).toStringAsFixed(1)} ms',
+                subtitle: tr('最近 {count} 帧：界面 {build} ms，绘制 {raster} ms，较慢的 5% 超过 {slow} ms', {
+                  'count': frames.count,
+                  'build': frames.build.toStringAsFixed(1),
+                  'raster': frames.raster.toStringAsFixed(1),
+                  'slow': frames.slow.toStringAsFixed(1),
+                }),
               ),
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
@@ -124,7 +142,7 @@ class PerformanceSettingsPage extends StatelessWidget {
         SettingsSection(
           title: tr('界面性能模式'),
           description: tr(
-            '自动模式会在 4K 或高显示缩放下限制模糊半径并关闭页面转场，降低 GPU 峰值占用；1080p 普通显示器保持原有效果。',
+            '自动：4K 屏、显示缩放 200% 以上，或者核显带 2K 屏时打开。打开后模糊变弱，唱片不转，没有页面转场和歌词渐隐。',
           ),
           children: [
             SettingsTile(
@@ -238,8 +256,8 @@ class PerformanceSettingsPage extends StatelessWidget {
                 valueListenable: desktopRenderer,
                 builder: (context, renderer, _) {
                   String label(DesktopRenderer value) => switch (value) {
-                    DesktopRenderer.impeller => tr('Impeller（默认）'),
-                    DesktopRenderer.skia => tr('Skia（实验性，显卡负担通常更小）'),
+                    DesktopRenderer.impeller => tr('Impeller（显卡负担更大）'),
+                    DesktopRenderer.skia => tr('Skia（默认）'),
                   };
                   return SettingsTile(
                     icon: Icons.memory_rounded,

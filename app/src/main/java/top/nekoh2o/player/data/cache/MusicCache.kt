@@ -1,5 +1,7 @@
 package top.nekoh2o.player.data.cache
 
+import top.nekoh2o.player.data.plugins.isBuiltinSong
+import top.nekoh2o.player.data.plugins.qualityKey
 import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -85,10 +87,16 @@ object MusicCache {
         val prefix = base + ":quality:"
         val mapped = top.nekoh2o.player.data.repo.SongQualityRepository.preferredFor(song.source, preferred)
         val quality = top.nekoh2o.player.data.repo.SongQualityRepository
+        val gateway = isBuiltinSong(song)
         return cachedKeys().filter { it.startsWith(prefix) && isFullyCached(it) }
-            .sortedWith(compareByDescending<String> { it.removePrefix(prefix) == mapped }.thenByDescending {
+            .sortedWith(compareByDescending<String> {
                 val id = it.removePrefix(prefix)
-                if (song.source == "kugou") quality.kgLabels[id]?.second ?: -1 else quality.ncLevels.indexOf(id)
+                // 内置音源的歌可能是按官方的音质名存的
+                id == mapped || gateway && qualityKey(id) == qualityKey(preferred)
+            }.thenByDescending {
+                val id = it.removePrefix(prefix)
+                if (song.source == "kugou" || gateway && id !in quality.ncLevels) quality.kgLabels[id]?.second ?: -1
+                else quality.ncLevels.indexOf(id)
             }).firstOrNull() ?: base.takeIf { isFullyCached(it) }
     }
 

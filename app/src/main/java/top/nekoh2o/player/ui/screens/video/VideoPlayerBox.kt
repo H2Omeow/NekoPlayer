@@ -5,12 +5,9 @@ import top.nekoh2o.player.ui.components.rememberStalledLong
 import top.nekoh2o.player.ui.components.NekoDropdownMenu
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -30,15 +27,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import top.nekoh2o.player.data.bilibili.BiliChapter
+import top.nekoh2o.player.data.bilibili.BiliSubtitle
 import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.data.store.DanmakuSettings
@@ -46,6 +51,24 @@ import top.nekoh2o.player.data.store.PlayerSettings
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 private const val LONG_PRESS_MS = 420L
+
+/** 播放器里的字幕菜单；[failed] 是没取到，这时只能重试。 */
+@Stable
+class SubtitleMenu(
+    val tracks: List<BiliSubtitle>,
+    val current: BiliSubtitle?,
+    val failed: Boolean,
+    /** 换成这一份，null 是关闭。 */
+    val onSelect: (BiliSubtitle?) -> Unit,
+    val onRetry: () -> Unit
+)
+
+/** 全屏时比这还窄（手机竖着），进度条单独占一行。 */
+private val StackedWidth = 560.dp
+
+/** 控制条占掉的高度，字幕和续播提示要让到它上面；分了章节、进度条单独一行时各多一行。 */
+internal fun chromeHeight(chapters: Boolean, stacked: Boolean): Dp =
+    56.dp + (if (chapters) 36.dp else 0.dp) + (if (stacked) 36.dp else 0.dp)
 
 /**
  * 播放器画面和控制条。播放器本体是 [core]，不归这里管：画面离开界面时只摘下画面，声音继续。
@@ -69,16 +92,22 @@ fun VideoPlayerBox(
     loadError: String? = null,
     onRetryLoad: () -> Unit = {},
     onToggleDanmaku: (Boolean) -> Unit = {},
+    /** 没有字幕时为 null。 */
+    subtitles: SubtitleMenu? = null,
+    subtitleText: () -> String = { "" },
+    chapters: List<BiliChapter> = emptyList(),
+    /** 在系统小窗里：只留画面和字幕。 */
+    pip: Boolean = false,
     /** 播放器正在收起（高度小于完整高度）：不显示控制条，也不响应亮度/音量滑动。 */
     collapsing: Boolean = false,
     /** 互动视频播完后由 [overlay] 给出选项，不显示「重新播放」。 */
     showEnded: Boolean = true,
     modifier: Modifier = Modifier,
-    /** 叠在画面和控制条之上的内容：续播提示、互动视频的选项。 */
-    overlay: @Composable BoxScope.(controlsVisible: Boolean) -> Unit = {}
+    /** 叠在画面和控制条之上的内容：续播提示、互动视频的选项。给的是下面的控制条现在占多高，没显示是 0。 */
+    overlay: @Composable BoxScope.(chromeHeight: Dp) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
+    val activity = remember(context) { context.activity() }
     val exo = core.exo
     val isPlaying = core.isPlaying
     val durationMs = core.durationMs
@@ -95,12 +124,11 @@ fun VideoPlayerBox(
             if (isPlaying) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        onDispose {
-            activity?.window?.let { w ->
-                w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                w.attributes = w.attributes.apply { screenBrightness = -1f }
-            }
-        }
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    // 滑动调过的亮度一直用到离开页面，暂停时不变回去
+    DisposableEffect(Unit) {
+        onDispose { activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = -1f } } }
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -130,9 +158,13 @@ fun VideoPlayerBox(
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
+    var width by remember { mutableIntStateOf(0) }
+    val stacked = fullscreen && with(LocalDensity.current) { width.toDp() } < StackedWidth
+
     Box(
         modifier
             .background(Color.Black)
+            .onSizeChanged { width = it.width }
             .pointerInput(core) {
                 detectVideoGestures(
                     longPressMillis = LONG_PRESS_MS,
@@ -220,16 +252,21 @@ fun VideoPlayerBox(
             onRelease = { it.player = null }
         )
 
-        // 弹幕层（在画面之上、控制条之下）
-        DanmakuOverlay(
+        // 弹幕层（在画面之上、控制条之下）；系统小窗里字太大，只留画面
+        if (!pip) DanmakuOverlay(
             items = danmaku,
             settings = danmakuSettings,
-            positionProvider = { core.positionMs },
+            playing = isPlaying,
+            // 控制条的进度每秒只更新几次，弹幕跟着它走会一顿一顿的
+            positionProvider = { if (core.isPlaying) core.currentPosition() else core.positionMs },
             modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)
         )
+        val chrome = controlsVisible && !collapsing && !pip
+        val chromeHeight = if (chrome) chromeHeight(chapters.isNotEmpty(), stacked) else 0.dp
+        if (!collapsing) SubtitleText(subtitleText, pip, chromeHeight)
 
         // 顶部/底部渐隐遮罩 + 控制条
-        AnimatedVisibility(visible = controlsVisible && !collapsing, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = chrome, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
@@ -255,6 +292,8 @@ fun VideoPlayerBox(
                     acceptLabels = source?.acceptLabels.orEmpty(),
                     onSelectQuality = onSelectQuality,
                     danmakuOn = danmakuSettings.enabled,
+                    subtitles = subtitles,
+                    chapters = chapters,
                     fullscreen = fullscreen,
                     onBack = onBack,
                     onTogglePlay = core::togglePlay,
@@ -268,6 +307,11 @@ fun VideoPlayerBox(
                     onOpenPlayerSettings = onOpenPlayerSettings
                 )
             }
+        }
+
+        if (pip) {
+            if (core.buffering) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp)
+            return@Box
         }
 
         val problem = core.errorText ?: loadError
@@ -344,7 +388,33 @@ fun VideoPlayerBox(
             }
         }
 
-        overlay(controlsVisible && !collapsing)
+        overlay(chromeHeight)
+    }
+}
+
+/** 字幕：贴着画面底部，控制条出来时让到 [lift] 上面。字号跟着画面大小走，不跟系统字号。 */
+@Composable
+internal fun BoxScope.SubtitleText(text: () -> String, pip: Boolean, lift: Dp) {
+    val current by rememberUpdatedState(text)
+    val shown by remember { derivedStateOf { current() } }
+    if (shown.isEmpty()) return
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        val size = minOf(maxWidth * 0.045f, maxHeight * 0.06f).coerceIn(if (pip) 8.dp else 12.dp, 28.dp)
+        val style = with(LocalDensity.current) {
+            MaterialTheme.typography.bodyMedium.copy(fontSize = size.toSp(), lineHeight = (size * 1.4f).toSp())
+        }
+        Text(
+            shown,
+            color = Color.White,
+            style = style,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = maxOf(lift, maxHeight * 0.05f))
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        )
     }
 }
 
@@ -360,8 +430,8 @@ private fun speedText(speed: Float): String =
 private fun clockText(ms: Long): String = if (ms < 1000) "0:00" else formatPosition(ms)
 
 /**
- * 控制条。竖屏小窗里上面一行是返回、清晰度、倍速、更多，下面一行是播放、进度、时间、全屏，中间完全留给画面；
- * 标题和弹幕开关在小窗下方就有，只有全屏时才放进来。
+ * 控制条。小窗里上面一行是返回、字幕、清晰度、倍速、更多，下面一行是播放、进度、时间、全屏，中间完全留给画面；
+ * 标题和弹幕开关在小窗下方就有，只有全屏时才放进来。竖着全屏放不下一行，进度条单独占一行。
  */
 @Composable
 internal fun PlayerChrome(
@@ -386,86 +456,162 @@ internal fun PlayerChrome(
     onSpeed: (Float) -> Unit,
     onMenuOpen: (Boolean) -> Unit,
     onToggleFullscreen: () -> Unit,
-    onOpenPlayerSettings: () -> Unit
+    onOpenPlayerSettings: () -> Unit,
+    subtitles: SubtitleMenu? = null,
+    chapters: List<BiliChapter> = emptyList()
 ) {
     val qualities = remember(acceptQuality, acceptLabels) { qualityOptions(acceptQuality, acceptLabels) }
     val speeds = SpeedSteps.map { it to speedText(it) }
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBackIosNew, tr("返回"), tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-            if (fullscreen) {
-                Text(
-                    title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
-                ChromeMenu(qualityLabel, tr("选择清晰度"), qualities, onSelectQuality, onMenuOpen)
-                ChromeMenu(speedText(speed), tr("倍速"), speeds, onSpeed, onMenuOpen)
-            }
-            IconButton(onClick = onOpenPlayerSettings) {
-                Icon(Icons.Outlined.MoreVert, tr("更多"), tint = Color.White)
-            }
+
+    @Composable
+    fun Menus() {
+        subtitles?.let { SubtitleButton(it, onMenuOpen) }
+        ChromeMenu(qualityLabel, tr("选择清晰度"), qualities, onSelectQuality, onMenuOpen)
+        ChromeMenu(speedText(speed), tr("倍速"), speeds, onSpeed, onMenuOpen)
+    }
+
+    @Composable
+    fun PlayButton() = IconButton(onClick = onTogglePlay) {
+        Icon(
+            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            if (isPlaying) tr("暂停") else tr("播放"),
+            tint = Color.White
+        )
+    }
+
+    @Composable
+    fun RowScope.Progress() {
+        VideoSeekBar(
+            positionMs = positionMs,
+            bufferedMs = bufferedMs,
+            durationMs = durationMs,
+            onPreview = onSeekPreview,
+            onSeek = onSeek,
+            chapters = chapters,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            "${clockText(positionMs)} / ${formatPosition(durationMs)}",
+            color = Color.White.copy(alpha = 0.92f),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+    }
+
+    @Composable
+    fun DanmakuButtons() {
+        IconButton(onClick = { onToggleDanmaku(!danmakuOn) }) {
+            Icon(
+                if (danmakuOn) Icons.Filled.Subtitles else Icons.Outlined.SubtitlesOff,
+                tr("显示弹幕"),
+                tint = if (danmakuOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)
+            )
         }
-        Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (fullscreen) 12.dp else 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onTogglePlay) {
-                Icon(
-                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    if (isPlaying) tr("暂停") else tr("播放"),
-                    tint = Color.White
-                )
-            }
-            VideoSeekBar(
-                positionMs = positionMs,
-                bufferedMs = bufferedMs,
-                durationMs = durationMs,
-                onPreview = onSeekPreview,
-                onSeek = onSeek,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                "${clockText(positionMs)} / ${formatPosition(durationMs)}",
-                color = Color.White.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-            if (fullscreen) {
-                Spacer(Modifier.width(8.dp))
-                IconButton(onClick = { onToggleDanmaku(!danmakuOn) }) {
-                    Icon(
-                        if (danmakuOn) Icons.Filled.Subtitles else Icons.Outlined.SubtitlesOff,
-                        tr("显示弹幕"),
-                        tint = if (danmakuOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)
+        IconButton(onClick = onOpenDanmakuSettings) {
+            Icon(Icons.Outlined.Tune, tr("弹幕设置"), tint = Color.White)
+        }
+    }
+
+    @Composable
+    fun FullscreenButton() = IconButton(onClick = onToggleFullscreen) {
+        Icon(
+            if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+            if (fullscreen) tr("退出全屏") else tr("全屏"),
+            tint = Color.White
+        )
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (fullscreen) Modifier.displayCutoutPadding() else Modifier)) {
+        val narrow = maxWidth < StackedWidth
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBackIosNew, tr("返回"), tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+                if (fullscreen) {
+                    Text(
+                        title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                    Menus()
                 }
-                IconButton(onClick = onOpenDanmakuSettings) {
-                    Icon(Icons.Outlined.Tune, tr("弹幕设置"), tint = Color.White)
+                IconButton(onClick = onOpenPlayerSettings) {
+                    Icon(Icons.Outlined.MoreVert, tr("更多"), tint = Color.White)
                 }
-                ChromeMenu(qualityLabel, tr("选择清晰度"), qualities, onSelectQuality, onMenuOpen)
-                ChromeMenu(speedText(speed), tr("倍速"), speeds, onSpeed, onMenuOpen)
             }
-            IconButton(onClick = onToggleFullscreen) {
-                Icon(
-                    if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    if (fullscreen) tr("退出全屏") else tr("全屏"),
-                    tint = Color.White
+            Spacer(Modifier.weight(1f))
+            if (chapters.isNotEmpty()) {
+                val current = chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
+                ChromeMenu(
+                    label = chapters[current].title,
+                    description = tr("章节"),
+                    options = chapters.mapIndexed { i, chapter -> i to "${clockText(chapter.startMs)}　${chapter.title}" },
+                    onSelect = { onSeek(chapters[it].startMs) },
+                    onOpen = onMenuOpen,
+                    selected = { i, _ -> i == current },
+                    modifier = Modifier.padding(start = if (fullscreen) 14.dp else 6.dp).widthIn(max = 260.dp)
                 )
             }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = if (fullscreen) 12.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (fullscreen && narrow) {
+                    Progress()
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    PlayButton()
+                    Progress()
+                    if (fullscreen) {
+                        Spacer(Modifier.width(8.dp))
+                        DanmakuButtons()
+                        Menus()
+                    }
+                    FullscreenButton()
+                }
+            }
+            if (fullscreen && narrow) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayButton()
+                    DanmakuButtons()
+                    Spacer(Modifier.weight(1f))
+                    Menus()
+                    FullscreenButton()
+                }
+            }
         }
+    }
+}
+
+/** 字幕按钮：点开选语言或关闭；没取到时点开是重试。 */
+@Composable
+private fun SubtitleButton(menu: SubtitleMenu, onOpen: (Boolean) -> Unit) {
+    if (menu.failed) {
+        ChromeMenu(
+            tr("字幕"), tr("字幕"), listOf(Unit to tr("没取到字幕，点击重试")), { menu.onRetry() }, onOpen,
+            selected = { _, _ -> false }, icon = Icons.Outlined.ClosedCaptionOff, enabled = true
+        )
+    } else {
+        ChromeMenu(
+            tr("字幕"), tr("字幕"),
+            listOf<Pair<BiliSubtitle?, String>>(null to tr("关闭字幕")) + menu.tracks.map { it to it.name },
+            menu.onSelect, onOpen,
+            selected = { track, _ -> track == menu.current },
+            icon = if (menu.current == null) Icons.Outlined.ClosedCaptionOff else Icons.Filled.ClosedCaption
+        )
     }
 }
 
@@ -497,14 +643,14 @@ internal fun BufferingHint(
             Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
                 ChromeMenu(
                     tr("网速较慢，降低画质"), tr("选择清晰度"), qualityOptions(source.acceptQuality, source.acceptLabels),
-                    onSelectQuality, onMenuOpen, selected = source.quality
+                    onSelectQuality, onMenuOpen, selected = { quality, _ -> quality == source.quality }
                 )
             }
         }
     }
 }
 
-/** 控制条上的文字按钮，点开是一个单选菜单（清晰度、倍速）。 */
+/** 控制条上的按钮，点开是一个单选菜单（清晰度、倍速、字幕、章节）；给了 [icon] 就显示图标，不显示文字。 */
 @Composable
 private fun <T> ChromeMenu(
     label: String,
@@ -512,43 +658,38 @@ private fun <T> ChromeMenu(
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
     onOpen: (Boolean) -> Unit,
-    /** 正在用的选项；不给就按文字和 [label] 一样来认。 */
-    selected: T? = null
+    modifier: Modifier = Modifier,
+    /** 哪个是正在用的；不给就看文字和 [label] 是不是一样。 */
+    selected: (T, String) -> Boolean = { _, text -> text == label },
+    icon: ImageVector? = null,
+    enabled: Boolean = options.size > 1
 ) {
     var expanded by remember { mutableStateOf(false) }
     fun show(open: Boolean) {
         expanded = open
         onOpen(open)
     }
-    Box {
+    Box(modifier) {
         Box(
             Modifier
                 .height(40.dp)
                 .clip(RoundedCornerShape(50))
-                .clickable(enabled = options.size > 1, role = Role.Button, onClickLabel = description) { show(true) }
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = description) { show(true) }
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            if (icon != null) Icon(icon, description, tint = Color.White, modifier = Modifier.size(22.dp))
+            else Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         NekoDropdownMenu(expanded = expanded, onDismissRequest = { show(false) }) {
             options.forEach { (value, text) ->
                 DropdownMenuItem(
                     text = {
-                        Text(text, color = if (if (selected != null) value == selected else text == label) MaterialTheme.colorScheme.primary else Color.Unspecified)
+                        Text(text, color = if (selected(value, text)) MaterialTheme.colorScheme.primary else Color.Unspecified)
                     },
                     onClick = { show(false); onSelect(value) }
                 )
             }
         }
     }
-}
-
-private fun Context.findActivity(): ComponentActivity? {
-    var ctx: Context? = this
-    while (ctx is ContextWrapper) {
-        if (ctx is ComponentActivity) return ctx
-        ctx = ctx.baseContext
-    }
-    return null
 }

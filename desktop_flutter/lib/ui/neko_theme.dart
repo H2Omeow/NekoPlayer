@@ -33,12 +33,22 @@ class NekoPalette extends ThemeExtension<NekoPalette> {
     required this.panel,
     required this.hover,
     required this.accent,
+    required this.play,
+    required this.onPlay,
+    this.festive = false,
   });
 
   final Color canvas;
   final Color panel;
   final Color hover;
   final Color accent;
+
+  /// 圆形播放按钮的底色和图标颜色。
+  final Color play;
+  final Color onPlay;
+
+  /// 节日主题：灯笼这类小装饰只在这时画。
+  final bool festive;
 
   /// Falls back to values derived from the colour scheme so widgets also
   /// work under a plain [ThemeData].
@@ -50,6 +60,8 @@ class NekoPalette extends ThemeExtension<NekoPalette> {
           panel: theme.colorScheme.surface,
           hover: theme.colorScheme.onSurface.withValues(alpha: 0.06),
           accent: theme.colorScheme.primary,
+          play: theme.colorScheme.onSurface,
+          onPlay: theme.colorScheme.surface,
         );
   }
 
@@ -59,11 +71,17 @@ class NekoPalette extends ThemeExtension<NekoPalette> {
     Color? panel,
     Color? hover,
     Color? accent,
+    Color? play,
+    Color? onPlay,
+    bool? festive,
   }) => NekoPalette(
     canvas: canvas ?? this.canvas,
     panel: panel ?? this.panel,
     hover: hover ?? this.hover,
     accent: accent ?? this.accent,
+    play: play ?? this.play,
+    onPlay: onPlay ?? this.onPlay,
+    festive: festive ?? this.festive,
   );
 
   @override
@@ -74,6 +92,9 @@ class NekoPalette extends ThemeExtension<NekoPalette> {
           panel: Color.lerp(panel, other.panel, t)!,
           hover: Color.lerp(hover, other.hover, t)!,
           accent: Color.lerp(accent, other.accent, t)!,
+          play: Color.lerp(play, other.play, t)!,
+          onPlay: Color.lerp(onPlay, other.onPlay, t)!,
+          festive: t < 0.5 ? festive : other.festive,
         );
 }
 
@@ -143,6 +164,77 @@ const _lightScheme = ColorScheme(
   scrim: Color(0xFF000000),
 );
 
+// 元旦的红和金，安卓端用同一套深色。
+const _festiveDarkScheme = ColorScheme(
+  brightness: Brightness.dark,
+  primary: Color(0xFFFFC24B),
+  onPrimary: Color(0xFF3B2000),
+  primaryContainer: Color(0xFF6B1F18),
+  onPrimaryContainer: Color(0xFFFFE2B0),
+  secondary: Color(0xFFFF8A73),
+  onSecondary: Color(0xFF3F0A04),
+  secondaryContainer: Color(0xFF4A1D18),
+  onSecondaryContainer: Color(0xFFFFDAD0),
+  tertiary: Color(0xFFFF6B57),
+  onTertiary: Color(0xFF3A0500),
+  tertiaryContainer: Color(0xFF5A1A12),
+  onTertiaryContainer: Color(0xFFFFDAD3),
+  error: Color(0xFFFFB4AB),
+  onError: Color(0xFF690005),
+  errorContainer: Color(0xFF93000A),
+  onErrorContainer: Color(0xFFFFDAD6),
+  surface: Color(0xFF1E0E0D),
+  onSurface: Color(0xFFFBEDE6),
+  onSurfaceVariant: Color(0xFFC9ABA1),
+  surfaceDim: Color(0xFF140808),
+  surfaceBright: Color(0xFF4C2926),
+  surfaceContainerLowest: Color(0xFF140808),
+  surfaceContainerLow: Color(0xFF271211),
+  surfaceContainer: Color(0xFF2F1716),
+  surfaceContainerHigh: Color(0xFF3A1D1B),
+  surfaceContainerHighest: Color(0xFF472522),
+  outline: Color(0xFF8F6F66),
+  outlineVariant: Color(0xFF452925),
+  inverseSurface: Color(0xFFFBEDE6),
+  onInverseSurface: Color(0xFF2A1512),
+  inversePrimary: Color(0xFFC4281E),
+  shadow: Color(0xFF000000),
+  scrim: Color(0xFF000000),
+);
+
+const _festiveLightScheme = ColorScheme(
+  brightness: Brightness.light,
+  primary: Color(0xFFC4281E),
+  onPrimary: Color(0xFFFFFFFF),
+  primaryContainer: Color(0xFFFFDFAE),
+  onPrimaryContainer: Color(0xFF3D1600),
+  secondary: Color(0xFF8A5A00),
+  onSecondary: Color(0xFFFFFFFF),
+  secondaryContainer: Color(0xFFFFE7C2),
+  onSecondaryContainer: Color(0xFF2C1A00),
+  tertiary: Color(0xFFA15C00),
+  onTertiary: Color(0xFFFFFFFF),
+  error: Color(0xFFBA1A1A),
+  onError: Color(0xFFFFFFFF),
+  errorContainer: Color(0xFFFFDAD6),
+  onErrorContainer: Color(0xFF410002),
+  surface: Color(0xFFFFFAF3),
+  onSurface: Color(0xFF2A1512),
+  onSurfaceVariant: Color(0xFF6E534B),
+  surfaceContainerLowest: Color(0xFFFFFFFF),
+  surfaceContainerLow: Color(0xFFFDF2E6),
+  surfaceContainer: Color(0xFFF9EADB),
+  surfaceContainerHigh: Color(0xFFF4E1CF),
+  surfaceContainerHighest: Color(0xFFEED7C3),
+  outline: Color(0xFF94766B),
+  outlineVariant: Color(0xFFE6D0C1),
+  inverseSurface: Color(0xFF3A2420),
+  onInverseSurface: Color(0xFFFFF1E8),
+  inversePrimary: Color(0xFFFFC24B),
+  shadow: Color(0xFF000000),
+  scrim: Color(0xFF000000),
+);
+
 String? _platformFont() {
   if (Platform.isWindows) return 'Microsoft YaHei UI';
   // 不能留空：留空时引擎会把系统默认字体排在下面的回退列表前面，
@@ -196,19 +288,27 @@ ThemeData nekoTheme({
   bool wallpaper = false,
   String? customFont,
   bool reduceMotion = false,
+  bool festive = false,
 }) {
   final dark = brightness == Brightness.dark;
-  final colors = dark ? _darkScheme : _lightScheme;
+  final colors = festive
+      ? (dark ? _festiveDarkScheme : _festiveLightScheme)
+      : (dark ? _darkScheme : _lightScheme);
   final alpha = wallpaper ? controlAlpha.clamp(0.2, 1.0) : 1.0;
   final palette = NekoPalette(
     canvas: wallpaper
         ? Colors.transparent
         : dark
-        ? const Color(0xFF0B0A0C)
+        ? colors.surfaceContainerLowest
+        : festive
+        ? colors.surfaceContainerHigh
         : const Color(0xFFEAE6EA),
     panel: colors.surface.withValues(alpha: alpha),
     hover: colors.onSurface.withValues(alpha: dark ? 0.06 : 0.05),
     accent: colors.primary,
+    play: festive ? colors.primary : colors.onSurface,
+    onPlay: festive ? colors.onPrimary : colors.surface,
+    festive: festive,
   );
   final text = _textTheme(colors, customFont);
   final control = RoundedRectangleBorder(

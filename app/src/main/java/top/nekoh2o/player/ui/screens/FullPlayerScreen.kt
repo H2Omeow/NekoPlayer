@@ -13,6 +13,7 @@ import top.nekoh2o.player.ui.PlaybackProgress
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.NekoBottomSheet
 
+import top.nekoh2o.player.data.plugins.qualityKey
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.res.Configuration
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -105,6 +105,8 @@ import top.nekoh2o.player.ui.a11y.toggleSemantics
 import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.ui.components.FavoriteButton
 import top.nekoh2o.player.ui.components.songSourceLabel
+import top.nekoh2o.player.ui.festival.lanternThumb
+import top.nekoh2o.player.ui.theme.LocalFestive
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -146,9 +148,10 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var showFloatingPermDialog by remember { mutableStateOf(false) }
-    var showQualityDialog by remember { mutableStateOf(false) }
+    // 窗口开着时自动切到下一首，下载和评论的还是点开时那首
+    var downloading by remember { mutableStateOf<Song?>(null) }
+    var commenting by remember { mutableStateOf<Song?>(null) }
     var showPlayQuality by remember { mutableStateOf(false) }
-    var showComments by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showDynamicLyrics by remember { mutableStateOf(false) }
     // 正在修正哪首歌：切歌后还是改原来那首
@@ -170,8 +173,8 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onQueue = { showQueue = true },
             onSpeed = { showSpeedDialog = true },
             onTimer = { showTimerDialog = true },
-            onDownload = { if (vm.ui.value.current != null) showQualityDialog = true },
-            onComments = { if (vm.ui.value.current != null) showComments = true },
+            onDownload = { downloading = vm.ui.value.current },
+            onComments = { commenting = vm.ui.value.current },
             onFloating = {
                 if (!Settings.canDrawOverlays(context)) showFloatingPermDialog = true
                 else vm.toggleFloatingLyric(context)
@@ -224,8 +227,8 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onClose = { editing = null }
         )
     }
-    if (showComments && cur != null) {
-        SongCommentsSheet(cur, onOpenProfile = { vm.socialVm.loadProfile(it) }) { showComments = false }
+    commenting?.let { song ->
+        SongCommentsSheet(song, onOpenProfile = { vm.socialVm.openProfile(it) }) { commenting = null }
     }
     if (showQueue) QueueSheet(vm, onDismiss = { showQueue = false })
     if (showFloatingPermDialog) {
@@ -253,7 +256,7 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     if (showTimerDialog) {
         OptionDialog(
             title = tr("定时关闭"),
-            options = listOf(0 to tr("关闭"), 15 to tr("{minutes} 分钟", "minutes" to 15), 30 to tr("{minutes} 分钟", "minutes" to 30), 45 to tr("{minutes} 分钟", "minutes" to 45), 60 to tr("{minutes} 分钟", "minutes" to 60)),
+            options = listOf(0 to tr("不开启"), 15 to tr("{minutes} 分钟", "minutes" to 15), 30 to tr("{minutes} 分钟", "minutes" to 30), 45 to tr("{minutes} 分钟", "minutes" to 45), 60 to tr("{minutes} 分钟", "minutes" to 60)),
             current = state.sleepMinutes,
             onSelect = { vm.setSleepTimer(it); showTimerDialog = false },
             onDismiss = { showTimerDialog = false }
@@ -268,15 +271,15 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onDismiss = { showPlayQuality = false }
         )
     }
-    if (showQualityDialog) {
+    downloading?.let { song ->
         QualityDialog(
-            song = cur,
+            song = song,
             current = state.quality,
             onSelect = { q ->
-                showQualityDialog = false
-                cur?.let { vm.downloadSong(it, q) }
+                downloading = null
+                vm.downloadSong(song, q)
             },
-            onDismiss = { showQualityDialog = false }
+            onDismiss = { downloading = null }
         )
     }
 }
@@ -682,13 +685,7 @@ internal fun ProgressBar(
                 dragging = false
                 if (durationMs > 0) onSeek((dragValue * durationMs).toLong())
             },
-            // 细轨道 + 小圆点，拖动时圆点放大
-            thumb = {
-                val size by animateFloatAsState(if (dragging) 18f else 12f, label = "thumb")
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(size.dp).background(TextMain, CircleShape))
-                }
-            },
+            thumb = { ProgressThumb(dragging) },
             track = { sliderState ->
                 val value = sliderState.value
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
@@ -737,6 +734,22 @@ internal fun ProgressBar(
             }
             Text(fmtTime(durationMs), style = MaterialTheme.typography.labelSmall, color = TextSub)
         }
+    }
+}
+
+/** 播放进度条上的小圆点，拖动时放大；过节时是一盏小灯笼。 */
+@Composable
+internal fun ProgressThumb(dragging: Boolean) {
+    val festive = LocalFestive.current
+    val size by animateFloatAsState(
+        when {
+            festive -> if (dragging) 21f else 17f
+            else -> if (dragging) 18f else 12f
+        },
+        label = "thumb"
+    )
+    Canvas(Modifier.size(24.dp)) {
+        if (festive) lanternThumb(center, size.dp.toPx()) else drawCircle(TextMain, size.dp.toPx() / 2)
     }
 }
 
@@ -969,7 +982,11 @@ private fun QualityDialog(song: Song?, current: String, onSelect: (String) -> Un
         catch (e: Exception) { error = e.message ?: tr("音质查询失败") }
         finally { loading = false }
     }
-    val preferred = top.nekoh2o.player.data.repo.SongQualityRepository.preferredFor(song?.source.orEmpty(), current)
+    val preferred = top.nekoh2o.player.data.repo.SongQualityRepository.preferredFor(song?.source.orEmpty(), current).let { id ->
+        // 内置音源的歌可能是问官方要的，音质的叫法不一样
+        if (options.any { it.id == id }) id
+        else options.firstOrNull { qualityKey(it.id) == qualityKey(current) }?.id
+    }
     NekoAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("下载音质")) },

@@ -128,6 +128,31 @@ void main() {
       expect(again.files.single, endsWith('(2).m4a'));
     });
 
+    test('以前没下完留下的临时文件隔天清掉，别的不碰', () async {
+      final old = DateTime.now().subtract(const Duration(days: 2));
+      void file(String name, {bool stale = true}) {
+        final file = File('${folder.path}/$name')..writeAsStringSync('x');
+        if (stale) file.setLastModifiedSync(old);
+      }
+
+      file('.nekoplayer-1700000000000000-0a1b2c3d-video-80.raw.part');
+      file('.nekoplayer-1700000000000000-0a1b2c3d-audio.part');
+      file('.nekoplayer-1700000000000001-0a1b2c3d-audio.part', stale: false);
+      // 音乐下载的可以接着下，留着
+      file('.nekoplayer-1700000000000000-0a1b2c3d.part');
+      file('我的视频.mp4');
+      final task = await run(const BiliDownloadChoice(video: false));
+      expect(
+        names(),
+        unorderedEquals([
+          '.nekoplayer-1700000000000001-0a1b2c3d-audio.part',
+          '.nekoplayer-1700000000000000-0a1b2c3d.part',
+          '我的视频.mp4',
+          File(task.files.single).uri.pathSegments.last,
+        ]),
+      );
+    });
+
     test('合不了就说明原因，移除记录时清掉临时文件', () async {
       final task = await run(const BiliDownloadChoice());
       expect(task.phase, BiliDownloadPhase.failed);

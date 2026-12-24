@@ -4,12 +4,36 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 
 import 'i18n/tr.dart';
 
 import 'playback/playback_engine.dart';
 import 'data/library_store.dart';
 import 'player_controller.dart';
+
+/// 正在放的 B 站视频。底部播放条显示它的时候，媒体键、系统媒体面板和托盘控制的是它，不是音乐。
+abstract interface class VideoRemote {
+  /// 进度走动时通知。
+  Listenable get progress;
+  String get id;
+  String get title;
+  String get artist;
+  bool get playing;
+  Duration get position;
+  Duration get duration;
+  double get volume;
+  double get rate;
+
+  Future<void> play();
+  Future<void> pause();
+  Future<void> toggle();
+  Future<void> next();
+  Future<void> previous();
+  Future<void> seek(Duration position);
+  void setVolume(double value);
+  void setRate(double value);
+}
 
 class DesktopIntegration extends ChangeNotifier {
   DesktopIntegration(
@@ -57,6 +81,29 @@ class DesktopIntegration extends ChangeNotifier {
   Future<void> _writes = Future.value();
   Timer? _positionSave;
   Future<void> get flushed => _writes;
+
+  Listenable? _videoEvents;
+  VideoRemote? Function()? _currentVideo;
+  VideoRemote? _video;
+  Object? _step;
+  bool _connected = false;
+
+  /// [current] 是底部播放条正在显示的视频，显示音乐时是 null；它变了由 [events] 通知。
+  void connectVideo(Listenable events, VideoRemote? Function() current) {
+    _videoEvents = events..addListener(_videoChanged);
+    _currentVideo = current;
+    _videoChanged();
+  }
+
+  void _videoChanged() {
+    final next = _currentVideo?.call();
+    if (!identical(next, _video)) {
+      _video?.progress.removeListener(_moved);
+      _video = next;
+      next?.progress.addListener(_moved);
+    }
+    _changed();
+  }
 
   Future<void> _readSettings() async {
     try {
@@ -150,7 +197,9 @@ class DesktopIntegration extends ChangeNotifier {
       player.addListener(_changed);
       // Position, play state and lyrics advance on the engine, not through
       // PlayerController notifications.
-      player.engine.addListener(_changed);
+      player.engine.status.addListener(_changed);
+      player.engine.addListener(_moved);
+      _connected = true;
       _changed();
     } on MissingPluginException {
       error = tr('当前运行环境没有桌面系统集成。');
@@ -164,6 +213,11 @@ class DesktopIntegration extends ChangeNotifier {
     if (_disposed) return;
     final arguments = call.arguments is Map ? call.arguments as Map : const {};
     final action = arguments['action'];
+    if (call.method == 'quit') {
+      // 要关了：等各处把刚改的内容存好再答复
+      await WidgetsBinding.instance.handleRequestAppExit();
+      return;
+    }
     if (call.method == 'trayChanged') {
       final wasAvailable = trayAvailable;
       trayAvailable = arguments['available'] == true;
@@ -201,6 +255,11 @@ class DesktopIntegration extends ChangeNotifier {
       return;
     }
     if (call.method != 'action') return;
+    final video = _video;
+    if (video != null && action != 'toggleLyrics') {
+      await _controlVideo(video, action, arguments['value']);
+      return;
+    }
     switch (action) {
       case 'play':
         await player.resume();
@@ -256,6 +315,39 @@ class DesktopIntegration extends ChangeNotifier {
                 : RepeatMode.sequential,
           );
         }
+    }
+  }
+
+  static Future<void> _controlVideo(VideoRemote video, Object? action, Object? value) async {
+    final number = value is num && value.isFinite ? value : null;
+    switch (action) {
+      case 'play':
+        await video.play();
+      case 'pause' || 'stop':
+        await video.pause();
+      case 'toggle':
+        await video.toggle();
+      case 'next':
+        await video.next();
+      case 'previous':
+        await video.previous();
+      case 'seek' || 'seekRelative' when number != null && video.duration > Duration.zero:
+        final from = action == 'seekRelative' ? video.position.inMicroseconds : 0;
+        await video.seek(Duration(microseconds: (from + number).round().clamp(0, video.duration.inMicroseconds)));
+      case 'volume' when number != null:
+        video.setVolume(number * 100);
+      case 'rate' when number != null:
+        video.setRate(number.toDouble());
+    }
+  }
+
+  /// 把窗口显示到最前面，收在托盘里时也行。
+  Future<void> showWindow() async {
+    if (_disposed) return;
+    try {
+      await channel.invokeMethod<void>('show');
+    } catch (_) {
+      // 没有系统集成的环境里窗口也不会收进托盘
     }
   }
 
@@ -378,17 +470,52 @@ class DesktopIntegration extends ChangeNotifier {
     notifyListeners();
   }
 
-  Map<String, dynamic> state() {
+  static String _trackId(String id) => '/top/nekoh2o/track/t${sha256.convert(utf8.encode(id))}';
+
+  Map<String, dynamic> state() => {
+    ...switch (_video) {
+      null => _musicState(),
+      final video => {
+        'trackId': _trackId(video.id),
+        'title': video.title,
+        'artist': video.artist,
+        'album': '',
+        'playing': video.playing,
+        'hasTrack': true,
+        'position': video.position.inMicroseconds,
+        'duration': video.duration.inMicroseconds,
+        'volume': video.volume / 100,
+        'rate': video.rate,
+        'loop': 'None',
+        'shuffle': false,
+        'lyric': video.title,
+        'nextLyric': video.artist,
+      },
+    },
+    'lyricsVisible': overlay,
+    'lyricsLocked': locked,
+    'lyricsSize': fontSize,
+    'lyricsOpacity': opacity,
+    'showTitle': overlayTitle,
+    'showProgress': overlayProgress,
+    'showControls': overlayControls,
+    if (overlayX != null && overlayY != null) ...{
+      'lyricsX': overlayX,
+      'lyricsY': overlayY,
+    },
+  };
+
+  Map<String, dynamic> _musicState() {
     final track = player.current;
     final lyricIndex = player.lyricIndex;
     return {
       'trackId': track == null
           ? '/org/mpris/MediaPlayer2/TrackList/NoTrack'
-          : '/top/nekoh2o/track/t${sha256.convert(utf8.encode(track.path))}',
+          : _trackId(track.path),
       'title': track?.title ?? 'NekoPlayer',
       'artist': track?.artist ?? '',
       'album': track?.online?.album ?? '',
-      'playing': player.engine.playing,
+      'playing': player.playing,
       'hasTrack': track != null,
       'position': player.position.inMicroseconds,
       'duration': player.duration.inMicroseconds,
@@ -400,7 +527,6 @@ class DesktopIntegration extends ChangeNotifier {
           ? 'Playlist'
           : 'None',
       'shuffle': player.repeat == RepeatMode.shuffle,
-      'lyricsVisible': overlay,
       'lyric': lyricIndex >= 0
           ? player.lyrics[lyricIndex].text
           : track?.title ?? 'NekoPlayer',
@@ -413,21 +539,22 @@ class DesktopIntegration extends ChangeNotifier {
           : lyricIndex + 1 < player.lyrics.length
           ? player.lyrics[lyricIndex + 1].text
           : track?.artist ?? '',
-      'lyricsLocked': locked,
-      'lyricsSize': fontSize,
-      'lyricsOpacity': opacity,
-      'showTitle': overlayTitle,
-      'showProgress': overlayProgress,
-      'showControls': overlayControls,
-      if (overlayX != null && overlayY != null) ...{
-        'lyricsX': overlayX,
-        'lyricsY': overlayY,
-      },
     };
   }
 
+  /// 进度走动每秒通知十几二十次；过了半秒或者换了一句歌词才有必要往外说。
+  void _moved() {
+    final video = _video;
+    final position = video?.position ?? player.position;
+    final step = (video, position.inMilliseconds ~/ 500, video == null ? player.lyricIndex : 0);
+    if (step == _step) return;
+    _step = step;
+    _changed();
+  }
+
   void _changed() {
-    if (_disposed) return;
+    // 系统那边还没建好时发过去会被丢掉，之后内容没变又不会再发
+    if (_disposed || !_connected) return;
     _dirty = true;
     if (!_sending) unawaited(_send());
   }
@@ -461,7 +588,10 @@ class DesktopIntegration extends ChangeNotifier {
     _disposed = true;
     _positionSave?.cancel();
     player.removeListener(_changed);
-    player.engine.removeListener(_changed);
+    player.engine.status.removeListener(_changed);
+    player.engine.removeListener(_moved);
+    _videoEvents?.removeListener(_videoChanged);
+    _video?.progress.removeListener(_moved);
     channel.setMethodCallHandler(null);
     unawaited(channel.invokeMethod<void>('dispose').catchError((Object _) {}));
     super.dispose();

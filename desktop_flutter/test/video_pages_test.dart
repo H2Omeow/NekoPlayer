@@ -543,6 +543,55 @@ void main() {
     }
   });
 
+  for (final (name, page) in [
+    ('首页', (VideoHub hub) => Scaffold(body: VideoPage(hub: hub))),
+    ('搜索', (VideoHub hub) => VideoSearchPage(hub: hub, initialQuery: '猫')),
+  ]) {
+    testWidgets('视频$name：窗口很高时自动加载到填满，窗口变大了接着补', (tester) async {
+      int cards() => tester.widget<SliverGrid>(find.byType(SliverGrid)).delegate.estimatedChildCount!;
+      final many = FakeBiliClient()..listPages = 20;
+      await open(tester, page, using: many, size: const Size(1600, 900));
+      final small = cards();
+      expect(small, lessThan(24 * 20), reason: '没滚动就不用全部加载');
+      tester.view.physicalSize = const Size(3840, 2160);
+      await settle(tester);
+      expect(cards(), greaterThan(small));
+      final position = tester.state<ScrollableState>(
+        find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first,
+      ).position;
+      expect(position.maxScrollExtent, greaterThan(0));
+      expect(cards(), lessThan(24 * 20));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('打不开视频时画面上有重试', (tester) async {
+    await open(tester, (hub) => Scaffold(body: VideoPage(hub: hub)));
+    client.playFailure = const BiliException('连不上');
+    await tester.tap(find.byType(VideoGridCard).first);
+    await settle(tester);
+    expect(find.textContaining('连不上'), findsOneWidget);
+    client.playFailure = null;
+    await tester.tap(find.text('重试'));
+    await settle(tester);
+    expect(find.textContaining('连不上'), findsNothing);
+    expect(player.opened, 1);
+    expect(player.isPlaying, isTrue);
+  });
+
+  testWidgets('登录后评论从头再取，点赞状态也跟着更新', (tester) async {
+    await open(tester, (hub) => Scaffold(body: VideoPage(hub: hub)));
+    await tester.tap(find.byType(VideoGridCard).first);
+    await settle(tester);
+    final before = client.requestsTo('/x/v2/reply/main').length;
+    await BiliSession.instance.saveAccount(member);
+    await settle(tester);
+    expect(client.requestsTo('/x/v2/reply/main').length, before + 1);
+    await BiliSession.instance.saveAccount(member);
+    await settle(tester);
+    expect(client.requestsTo('/x/v2/reply/main').length, before + 1);
+  });
+
   testWidgets('视频首页：点账号进我的 B 站，点卡片进播放页', (tester) async {
     await open(tester, (hub) => Scaffold(body: VideoPage(hub: hub)));
     expect(find.byType(VideoGridCard), findsWidgets);

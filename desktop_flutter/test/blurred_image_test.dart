@@ -19,7 +19,7 @@ Future<Uint8List> _png(int width, int height) async {
   return data!.buffer.asUint8List();
 }
 
-Widget _host(ImageProvider image, double sigma) => Directionality(
+Widget _host(ImageProvider image, double sigma, {Color overlay = const Color(0x00000000)}) => Directionality(
   textDirection: TextDirection.ltr,
   child: Center(
     child: SizedBox(
@@ -28,6 +28,7 @@ Widget _host(ImageProvider image, double sigma) => Directionality(
       child: BlurredImage(
         image: image,
         sigma: sigma,
+        overlay: overlay,
         fallback: const ColoredBox(
           key: ValueKey('fallback'),
           color: Color(0xFFFF0000),
@@ -73,6 +74,28 @@ void main() {
     expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 64);
     expect(tester.takeException(), isNull);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('draws the overlay into the same image', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final provider = MemoryImage((await tester.runAsync(() => _png(64, 48)))!);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(
+      () => precacheImage(provider, tester.element(find.byType(SizedBox))),
+    );
+    for (final sigma in [0.0, 20.0]) {
+      await tester.pumpWidget(_host(provider, sigma, overlay: const Color(0x80000000)));
+      final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
+      final data = (await tester.runAsync(() => image.toByteData()))!;
+      final middle = (image.height ~/ 2 * image.width + image.width ~/ 2) * 4;
+      expect(data.getUint8(middle), closeTo(0x33 / 2, 2), reason: '模糊 $sigma');
+      expect(data.getUint8(middle + 2), closeTo(0xCC / 2, 2), reason: '模糊 $sigma');
+      // 不用比原图还大
+      expect(image.width, lessThanOrEqualTo(sigma == 0 ? 66 : 400));
+    }
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

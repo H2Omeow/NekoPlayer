@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../appearance_controller.dart';
+
 class RotatingRecord extends StatefulWidget {
   const RotatingRecord({super.key, required this.playing, required this.child});
   final bool playing;
@@ -23,7 +25,10 @@ class _RotatingRecordState extends State<RotatingRecord>
   }
 
   void updateAnimation() {
-    final motion = !MediaQuery.disableAnimationsOf(context);
+    // 转一帧就要重画整个窗口，性能模式下不转
+    final motion =
+        !MediaQuery.disableAnimationsOf(context) &&
+        !(AppearanceScope.maybeOf(context)?.performanceUiEnabled ?? false);
     if (widget.playing && motion) {
       if (!rotation.isAnimating) rotation.repeat();
     } else {

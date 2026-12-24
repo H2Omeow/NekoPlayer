@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:nekoplayer_desktop/data/library_store.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
+import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/playback/playback_engine.dart';
+import 'package:nekoplayer_desktop/playback/queued_engine.dart';
 
 class MemoryStore implements LibraryStore {
   String? value;
@@ -45,8 +49,9 @@ class FakeEngine extends PlaybackEngine {
   void emit() => notifyListeners();
 
   @override
-  Future<void> open(List<Track> tracks, int index, {bool play = true}) async {
+  Future<void> open(List<Track> tracks, int index, {bool play = true, Duration start = Duration.zero, bool skip = false}) async {
     if (failOpen) throw StateError('audio output unavailable');
+    position = start;
     this.index = index;
     currentPath = tracks[index].path;
     playing = play;
@@ -108,3 +113,105 @@ class FakeEngine extends PlaybackEngine {
     repeat = mode;
   }
 }
+
+class QueueSource implements OnlineAudioSource {
+  final requests = <String>[];
+
+  /// 下架了的歌，再试也没用。
+  final gone = <String>{};
+  bool offline = false;
+
+  @override
+  Future<ResolvedAudio> resolve(OnlineSong song, {String preferred = 'exhigh'}) async {
+    requests.add(song.id);
+    if (offline) throw const MusicSearchException('连不上');
+    if (gone.contains(song.id)) throw const AudioUnavailableException('下架了');
+    return ResolvedAudio(
+      Uri.https('audio.example', '/${song.id}/${requests.length}'),
+      preferred,
+      headers: {'Referer': 'https://example.test/'},
+    );
+  }
+
+  @override
+  Future<String> lyrics(OnlineSong song) async => '';
+}
+
+/// 只记下打开了什么的内核。
+class TestEngine extends QueuedEngine {
+  TestEngine({super.source, super.random});
+
+  final loads = <ResolvedAudio>[];
+  final broken = <String>{};
+  Completer<void>? slow;
+  Object? reason;
+  bool hasSong = false;
+  bool running = false;
+  Duration at = Duration.zero;
+
+  String songOf(ResolvedAudio audio) => audio.uri.pathSegments.first;
+  String get heard => running ? songOf(loads.last) : '';
+
+  @override
+  Future<void> load(ResolvedAudio audio, Opening opening) async {
+    if (slow case final slow?) await opening.until(slow.future);
+    hasSong = running = false;
+    if (broken.contains(songOf(audio))) throw const MusicSearchException('坏了');
+    loads.add(audio);
+    hasSong = true;
+    at = opening.start;
+    running = opening.play;
+  }
+
+  @override
+  Future<void> unload() async => hasSong = running = false;
+  @override
+  bool get loaded => hasSong;
+  @override
+  bool get corePlaying => running;
+  @override
+  bool get coreBuffering => false;
+  @override
+  Duration get corePosition => at;
+  @override
+  Duration get coreDuration => const Duration(minutes: 3);
+  @override
+  Duration get coreBuffered => at;
+  @override
+  String get troubleMessage => '不知道为什么';
+  @override
+  Future<Object?> whyStopped() async => reason;
+  @override
+  Future<void> setPlaying(bool play) async {
+    running = play;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> seekTo(Duration position) async => at = position;
+  @override
+  Future<void> setVolume(double value) async {}
+  @override
+  Future<void> setRate(double value) async {}
+
+  /// 内核说放完了，还没轮到处理。
+  void announceEnd() => ended();
+
+  /// 这首自己停下来了，等换歌做完。
+  Future<void> finish({Object? reason, Duration? at}) async {
+    this.reason = reason;
+    this.at = at ?? coreDuration;
+    running = false;
+    ended();
+    await settled;
+    this.reason = null;
+  }
+}
+
+/// 编号从 0 开始的在线歌曲。
+List<Track> songs(int count) => [
+  for (var index = 0; index < count; index++)
+    Track.fromOnline(
+      OnlineSong(provider: MusicProvider.netease, id: '$index', title: '歌曲$index', artist: 'Neko'),
+    ),
+];

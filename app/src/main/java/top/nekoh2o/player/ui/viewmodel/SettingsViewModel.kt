@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.BgSource
+import top.nekoh2o.player.data.model.FestivalTheme
 import top.nekoh2o.player.data.store.SettingsStore
 
 /**
@@ -87,6 +88,17 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         settingsStore.save(updated)
         return updated
     }
+
+    // ==================== 节日 ====================
+
+    fun setFestivalTheme(theme: FestivalTheme, current: AppSettings): AppSettings =
+        current.copy(festivalTheme = theme).also(settingsStore::save)
+
+    fun setFestivalNetworkTime(enabled: Boolean, current: AppSettings): AppSettings =
+        current.copy(festivalNetworkTime = enabled).also(settingsStore::save)
+
+    fun setFestivalZone(zone: String, current: AppSettings): AppSettings =
+        current.copy(festivalZone = zone).also(settingsStore::save)
 
     // ==================== 控件透明度 ====================
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,23 @@ import 'package:nekoplayer_desktop/playback/playback_engine.dart';
 import 'package:path/path.dart' as path;
 
 import 'fakes.dart';
+
+/// 真的播放内核打开文件要一点时间，没加载完时的跳转会被丢掉。
+class LoadingEngine extends FakeEngine {
+  bool loaded = true;
+
+  @override
+  Future<void> open(List<Track> tracks, int index, {bool play = true, Duration start = Duration.zero, bool skip = false}) async {
+    loaded = false;
+    await super.open(tracks, index, play: play, start: start, skip: skip);
+    Timer(const Duration(milliseconds: 20), () => loaded = true);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (loaded) await super.seek(position);
+  }
+}
 
 void main() {
   late Directory directory;
@@ -32,6 +50,24 @@ void main() {
 
   Future<File> song([String name = 'Neko - 夜晚.FLAC']) =>
       File(path.join(directory.path, name)).writeAsString('fake-audio');
+
+  test('many changes in a row are saved together, and the last state survives closing', () async {
+    final before = store.writes;
+    for (var volume = 0; volume < 60; volume++) {
+      controller.setVolume(volume.toDouble());
+    }
+    await controller.flushed;
+    expect(store.writes - before, 1);
+    expect(LibraryData.decode(store.value!).volume, 59);
+
+    final closing = PlayerController(engine: FakeEngine(), store: store);
+    await closing.initialize();
+    closing
+      ..setVolume(12)
+      ..dispose();
+    await closing.flushed;
+    expect(LibraryData.decode(store.value!).volume, 12);
+  });
 
   test('download import keeps song metadata without autoplay', () async {
     final audio = await song('sanitized - task-123.flac');
@@ -408,6 +444,27 @@ void main() {
     other.dispose();
   });
 
+  test('从指定位置接着放，重开软件后也从上次的位置接着放', () async {
+    final audio = await song();
+    final loading = LoadingEngine();
+    final player = PlayerController(engine: loading, store: store);
+    await player.initialize();
+    await player.importFiles([audio.path]);
+    await player.playFrom(player.tracks, 0, const Duration(seconds: 42));
+    expect((loading.position, loading.playing), (const Duration(seconds: 42), true));
+    await player.flushed;
+    player.dispose();
+
+    final reopened = LoadingEngine();
+    final next = PlayerController(engine: reopened, store: store);
+    await next.initialize();
+    expect(next.position, const Duration(seconds: 42));
+    await next.toggle();
+    expect((reopened.position, reopened.playing), (const Duration(seconds: 42), true));
+    await next.flushed;
+    next.dispose();
+  });
+
   test('missing file is not sent to playback engine', () async {
     final audio = await song();
     await controller.importFiles([audio.path]);
@@ -428,14 +485,85 @@ void main() {
     expect(engine.playing, isTrue);
   });
 
+  group('放不了、还在加载', () {
+    late QueueSource source;
+    late TestEngine loading;
+    late PlayerController player;
+    final list = songs(5);
+
+    setUp(() async {
+      source = QueueSource();
+      loading = TestEngine(source: source);
+      player = PlayerController(engine: loading, store: MemoryStore(), onlineSource: source)..fadePlayback = false;
+      await player.initialize();
+      player.fadePlayback = false;
+    });
+    tearDown(() => player.dispose());
+
+    test('点下去马上显示新歌；连点时路过的不记历史，也不用一首首等', () async {
+      await player.play(list, 0);
+      loading.slow = Completer();
+      final pending = <Future<void>>[];
+      for (var count = 1; count <= 3; count++) {
+        pending.add(player.next());
+        await pumpEventQueue();
+        expect((player.current!.title, player.playing, player.position), ('歌曲$count', true, Duration.zero));
+      }
+      loading.slow!.complete();
+      await Future.wait(pending);
+      expect(loading.loads.map(loading.songOf), ['0', '3']);
+      expect(player.history, [list[3].path, list[0].path]);
+    });
+
+    test('放不了的提示，放得了以后自己消失；也可以手动关掉', () async {
+      await player.play(list, 0);
+      source.gone.add('2');
+      await player.play(list, 2);
+      expect((player.error, player.current!.title), ('「歌曲2」放不了：下架了', '歌曲0'));
+      expect(player.queue, hasLength(5));
+      await player.next();
+      expect((player.error, player.current!.title), (null, '歌曲1'));
+      await player.play(list, 2);
+      expect(player.error, isNotNull);
+      player.dismissError();
+      loading.notifyListeners();
+      expect(player.error, isNull);
+    });
+
+    test('加载时按暂停马上生效，不用等它放出声', () async {
+      await player.play(list, 0);
+      final slow = loading.slow = Completer();
+      final next = player.next();
+      await pumpEventQueue();
+      await player.toggle();
+      expect((player.playing, loading.loading), (false, true));
+      slow.complete();
+      await next;
+      expect((player.current!.title, player.playing), ('歌曲1', false));
+    });
+
+    test('暂停着删掉正在放的歌，不会自己放起来', () async {
+      await player.play(list, 1);
+      await player.pause();
+      await player.removeFromQueue(1);
+      expect((player.current!.title, player.playing), ('歌曲2', false));
+      await player.toggle();
+      await player.removeFromQueue(1);
+      expect((player.current!.title, player.playing), ('歌曲3', true));
+    });
+  });
+
   testWidgets('sleep timer pauses and can be cancelled', (tester) async {
     final timedEngine = FakeEngine()..playing = true;
     final timedController = PlayerController(
       engine: timedEngine,
       store: MemoryStore(),
     );
+    var slept = 0;
+    timedController.onSleep = () => slept++;
     timedController.setSleepTimer(const Duration(minutes: 15));
     await tester.pump(const Duration(minutes: 15));
+    expect(slept, 1);
     // 暂停默认带淡出，等淡出计时器全部触发
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();

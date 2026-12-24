@@ -12,6 +12,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -25,14 +26,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -84,11 +86,22 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
+import top.nekoh2o.player.data.bilibili.BiliChapter
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.BiliSubtitle
 import top.nekoh2o.player.data.bilibili.DanmakuItem
+import top.nekoh2o.player.data.festival.FestivalTime
+import top.nekoh2o.player.data.festival.FestivalZone
+import top.nekoh2o.player.data.festival.GiftStatus
+import top.nekoh2o.player.data.festival.MidnightPlan
+import top.nekoh2o.player.data.festival.MidnightVideo
+import top.nekoh2o.player.data.festival.NetworkTime
+import top.nekoh2o.player.data.festival.NewYearGifts
+import top.nekoh2o.player.data.festival.NewYearLot
 import top.nekoh2o.player.data.model.AppSettings
+import top.nekoh2o.player.data.model.FestivalTheme
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.LyricWord
 import top.nekoh2o.player.data.model.PersonalizedItem
@@ -102,7 +115,9 @@ import top.nekoh2o.player.data.repo.VideoDownloadChoice
 import top.nekoh2o.player.data.repo.VideoDownloadPhase
 import top.nekoh2o.player.data.repo.VideoDownloadRequest
 import top.nekoh2o.player.data.repo.VideoDownloadTask
+import top.nekoh2o.player.i18n.NekoI18n
 import top.nekoh2o.player.lyric.LyricDraft
+import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.screens.LyricSaveDialog
 import top.nekoh2o.player.ui.screens.LyricControls
 import top.nekoh2o.player.ui.screens.ProgressBar
@@ -113,6 +128,7 @@ import top.nekoh2o.player.ui.screens.LyricFooter
 import top.nekoh2o.player.ui.screens.LyricTuningPanel
 import top.nekoh2o.player.ui.screens.VideoTaskRow
 import top.nekoh2o.player.ui.screens.video.VideoDownloadDialog
+import top.nekoh2o.player.data.repo.LocalStore
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.data.social.SocialConversation
 import top.nekoh2o.player.data.social.SocialMessage
@@ -121,6 +137,8 @@ import top.nekoh2o.player.data.social.SocialSong
 import top.nekoh2o.player.data.social.SocialFeedItem
 import top.nekoh2o.player.data.social.SocialListening
 import top.nekoh2o.player.data.social.SocialPlay
+import top.nekoh2o.player.data.social.SocialPlaylist
+import top.nekoh2o.player.data.social.SocialPreferences
 import top.nekoh2o.player.data.social.SocialShare
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
@@ -129,9 +147,20 @@ import top.nekoh2o.player.ui.components.DetailPage
 import top.nekoh2o.player.ui.components.LocalSongShareHandler
 import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.components.SongActions
+import top.nekoh2o.player.ui.festival.FestivalTimeSheet
+import top.nekoh2o.player.ui.festival.GiftList
+import top.nekoh2o.player.ui.festival.LinePicker
+import top.nekoh2o.player.ui.festival.LotCard
+import top.nekoh2o.player.ui.festival.MidnightContent
+import top.nekoh2o.player.ui.festival.MidnightStyle
+import top.nekoh2o.player.ui.festival.NewYearCard
+import top.nekoh2o.player.ui.festival.NewYearExtras
+import top.nekoh2o.player.ui.festival.SealedEnvelope
+import top.nekoh2o.player.ui.festival.SongPicker
 import top.nekoh2o.player.ui.nav.MainLayout
 import top.nekoh2o.player.ui.nav.MiniPlayer
 import top.nekoh2o.player.ui.nav.Tab as NavTab
+import top.nekoh2o.player.ui.screens.FestivalThemeSetting
 import top.nekoh2o.player.ui.screens.FullPlayerContent
 import top.nekoh2o.player.ui.screens.HomeContent
 import top.nekoh2o.player.ui.screens.LibraryTab
@@ -139,8 +168,10 @@ import top.nekoh2o.player.ui.screens.MineCallbacks
 import top.nekoh2o.player.ui.screens.MineContent
 import top.nekoh2o.player.ui.screens.MusicCallbacks
 import top.nekoh2o.player.ui.screens.MusicContent
-import top.nekoh2o.player.ui.screens.MusicSource
+import top.nekoh2o.player.ui.screens.SubscriptionCard
+import top.nekoh2o.player.ui.screens.musicSources
 import top.nekoh2o.player.ui.screens.PlayerControls
+import top.nekoh2o.player.ui.components.NekoTab
 import top.nekoh2o.player.ui.screens.AboutSettings
 import top.nekoh2o.player.ui.screens.SettingsHome
 import top.nekoh2o.player.ui.screens.video.CollapsingPlayerLayout
@@ -154,6 +185,9 @@ import top.nekoh2o.player.ui.screens.video.LibraryKind
 import top.nekoh2o.player.ui.screens.video.LibraryState
 import top.nekoh2o.player.ui.screens.video.LocalVideoMusic
 import top.nekoh2o.player.ui.screens.video.SearchPageState
+import top.nekoh2o.player.ui.screens.video.SubtitleMenu
+import top.nekoh2o.player.ui.screens.video.SubtitleText
+import top.nekoh2o.player.ui.screens.video.chromeHeight
 import top.nekoh2o.player.ui.screens.video.UpPageState
 import top.nekoh2o.player.ui.screens.video.VideoLibraryScreen
 import top.nekoh2o.player.ui.screens.video.VideoMusicActions
@@ -163,6 +197,7 @@ import top.nekoh2o.player.ui.screens.video.VideoUpScreen
 import top.nekoh2o.player.ui.screens.video.commentItems
 import top.nekoh2o.player.ui.nav.VideoMiniPlayer
 import top.nekoh2o.player.ui.screens.UpdateDialogContent
+import top.nekoh2o.player.ui.theme.NekoSpace
 import top.nekoh2o.player.update.InstallState
 import top.nekoh2o.player.update.ReleaseInfo
 import top.nekoh2o.player.update.UpdateChecker
@@ -176,8 +211,16 @@ import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
 import top.nekoh2o.player.ui.screens.cloud.CloudSample
 import top.nekoh2o.player.ui.screens.cloud.CloudTab
 import top.nekoh2o.player.ui.screens.greeting
+import top.nekoh2o.player.ui.social.FrameDialog
+import top.nekoh2o.player.ui.social.PanelContent
+import top.nekoh2o.player.ui.social.PublishState
+import top.nekoh2o.player.ui.social.SocialHost
+import top.nekoh2o.player.ui.social.SocialPanel
 import top.nekoh2o.player.ui.social.SocialUiState
+import top.nekoh2o.player.ui.social.SocialViewModel
+import top.nekoh2o.player.ui.theme.NekoSolid
 import top.nekoh2o.player.ui.theme.NekoTheme
+import top.nekoh2o.player.ui.viewmodel.SearchResult
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -211,6 +254,7 @@ import kotlin.math.abs
  * - 不联网：图片由假的 Coil 拦截器现画，B 站接口由假的 OkHttp 拦截器返回固定 JSON；
  *   另外把默认 ProxySelector 指到 127.0.0.1:9，漏网的请求会立即失败并记进日志。
  * - 每个页面单独 try/catch，一个页面失败不影响其它页面；结果写在输出目录的 _log-*.txt。
+ * - 设 NEKO_UI_PREVIEW_LANG=en（或 ja、zh-TW）可以看别的语言有没有被挤、被截断。
  */
 @RunWith(UiPreviewTest.PreviewRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -280,7 +324,7 @@ class UiPreviewTest {
             }
             shoot("$size-music-$v") {
                 AppFrame(variant, NavTab.MUSIC, s) {
-                    MusicContent(s, musicSources(), Fake.actions, Fake.musicCallbacks)
+                    MusicContent(s, musicSources(PluginStore.state.value), Fake.actions, Fake.musicCallbacks)
                 }
             }
             shoot("$size-video-$v", rounds = 40) {
@@ -298,7 +342,7 @@ class UiPreviewTest {
                     CompositionLocalProvider(LocalVideoMusic provides Fake.videoMusic) { VideoDetailScreen(
                         bvid = Fake.bvid(0), start = VideoStart(), settings = VideoSettings(), repo = video,
                         account = account, onBack = {}, onOpenVideo = {}, onOpenUp = {}, onLogin = {}, onOpenDanmakuSettings = {},
-                        onOpenPlayerSettings = {}, onToggleDanmaku = {}, onToggleAutoPlay = {}
+                        onOpenPlayerSettings = {}, onToggleDanmaku = {}, onToggleAutoPlay = {}, onSubtitle = {}
                     ) }
                 }
             }
@@ -362,8 +406,22 @@ class UiPreviewTest {
             }
             shoot("$size-social-profile-$v") {
                 AppFrame(variant, NavTab.SOCIAL, s) {
-                    val state = Fake.socialFeed()
-                    CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "ProfileContent", null, state, state.profile, {})
+                    PanelContent(social(), Fake.socialFeed())
+                }
+            }
+            for (panel in Fake.socialPanels()) shoot("$size-social-${panel.first}-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) { PanelContent(social(), Fake.socialFeed().copy(panels = panel.second)) }
+            }
+            for (published in listOf(false, true)) shoot("$size-social-publish-$published-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    val list = s.playlists.first()
+                    val state = Fake.socialFeed().copy(
+                        published = if (published) mapOf(list.id to SocialPlaylist(description = "下雨天听的歌")) else emptyMap()
+                    )
+                    CallPrivate(
+                        "top.nekoh2o.player.ui.social.SocialPanelsKt", "PublishContent",
+                        social(), state, PublishState(list.id, ready = true), list
+                    )
                 }
             }
             shoot("$size-mine-$v") {
@@ -380,9 +438,32 @@ class UiPreviewTest {
                     )
                 }
             }
-            shoot("$size-about-$v") {
+            // 这一页比一屏长，分三次画，每次往下翻一段
+            for ((i, up) in listOf(0, 560, 1120).withIndex()) shoot("$size-appearance-${i + 1}-$v") {
                 AppFrame(variant, NavTab.MINE, s) {
-                    DetailPage(title = "关于", onBack = {}) { AboutSettings() }
+                    DetailPage(title = "主题与背景", onBack = {}) {
+                        Column(Modifier.offset(y = -up.dp), verticalArrangement = Arrangement.spacedBy(NekoSpace.xl)) {
+                            CallPrivate(
+                                "top.nekoh2o.player.ui.screens.SettingsScreenKt", "PersonalizationSettings",
+                                idlePlayer, s.settings.copy(globalBgEnabled = variant.wallpaper)
+                            )
+                        }
+                    }
+                }
+            }
+            shoot("$size-sources-$v") {
+                val plugins = PluginStore.state.value
+                AppFrame(variant, NavTab.MUSIC, s) {
+                    DetailPage(title = "音源与订阅", onBack = {}) {
+                        SubscriptionCard(plugins.subscriptions.first(), plugins.plugins, false, {}, { _, _ -> }, {}, {}, {})
+                    }
+                }
+            }
+            for ((name, up) in listOf("about" to 0, "about-end" to 480)) shoot("$size-$name-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    DetailPage(title = "关于", onBack = {}) {
+                        Column(Modifier.offset(y = -up.dp), verticalArrangement = Arrangement.spacedBy(NekoSpace.xl)) { AboutSettings() }
+                    }
                 }
             }
             shoot("$size-cloud-files-$v") {
@@ -391,6 +472,10 @@ class UiPreviewTest {
             for (tab in CloudTab.entries) shoot("$size-cloud-${tab.name.lowercase()}-$v") {
                 AppFrame(variant, NavTab.MINE, s) { CloudSample(tab) }
             }
+            festivalScenes(size, variant, s)
+        }
+        shoot("$size-festival-player") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha, festive = true) { Player(state, showLyrics = false) }
         }
 
         for (collapsedDp in listOf(90, 400)) shoot("$size-video-collapsed-$collapsedDp") {
@@ -415,6 +500,24 @@ class UiPreviewTest {
                 LaunchedEffect(Unit) {
                     withFrameNanos { }
                     state.connection.onPreScroll(Offset(0f, with(density) { -collapsedDp.dp.toPx() }), NestedScrollSource.UserInput)
+                }
+            }
+        }
+        // 手机竖着是竖屏视频，平板上再画一个手机横过来的大小
+        shoot("$size-video-fullscreen") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) { FullscreenVideo(Modifier.fillMaxSize(), stacked = size == "phone") }
+        }
+        if (size != "phone") shoot("$size-video-phone-land") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF405060)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        FullscreenVideo(Modifier.requiredSize(780.dp, 360.dp))
+                        // 系统小窗：只有画面和字幕
+                        Box(Modifier.requiredSize(240.dp, 135.dp)) {
+                            AsyncImage(Fake.img("cover-9"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            SubtitleText({ SUBTITLE }, pip = true, lift = 0.dp)
+                        }
+                    }
                 }
             }
         }
@@ -506,12 +609,113 @@ class UiPreviewTest {
         assertTrue("渲染失败的页面: $failures（详见 _log-$size.txt）", failures.isEmpty())
     }
 
+    /** 元旦版：倒计时的几个阶段、选时间、头像框，还有换了配色的各个页面。 */
+    private fun festivalScenes(size: String, variant: Variant, s: UiState) {
+        fun scene(name: String, tab: NavTab = NavTab.HOME, content: @Composable () -> Unit) =
+            shoot("$size-festival-$name-${variant.name.lowercase()}") { AppFrame(variant, tab, s, festive = true, content = content) }
+
+        /** 离元旦零点还有 [seconds] 秒，之后跟着虚拟时钟走。 */
+        fun time(seconds: Long, zone: String = FestivalZone.AUTO): FestivalTime {
+            val midnight = 1_798_761_600_000 - 480 * 60_000
+            return FestivalTime(NetworkTime(midnight - seconds * 1000 - SystemClock.elapsedRealtime(), 480), true, zone)
+        }
+
+        val video = MidnightVideo.Default
+        @Composable
+        fun Home(time: FestivalTime?, extras: NewYearExtras = NewYearExtras(video = video)) = HomeContent(
+            s, if (time?.moment()?.arrived == true) "新年好" else greeting(21), Fake.actions, {}, {}, {}, {}, festive = true,
+            countdown = time?.let { { NewYearCard(it, true, { true }, extras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
+        )
+
+        val days = 3 * 86_400L + 4 * 3_600 + 5 * 60 + 9
+        scene("days") { Home(remember { time(days) }) }
+        scene("minute") { Home(remember { time(45) }) }
+        // 拍的时候零点刚过，烟花放到一半
+        scene("arrived") { Home(remember { time(0) }, NewYearExtras(video = video, envelope = true)) }
+
+        val lastDay = 5 * 3_600L + 61
+        val song = s.history.first()
+        scene("lastday") { Home(remember { time(lastDay) }) }
+        scene("lastday-video") { Home(remember { time(lastDay) }, NewYearExtras(MidnightPlan(2027), "23:59:34", video)) }
+        scene("lastday-song") {
+            Home(remember { time(lastDay) }, NewYearExtras(MidnightPlan(2027, song, 93_000, "为你弹奏肖邦的夜曲，纪念我死去的爱情"), "23:58:27", video))
+        }
+        scene("days-song") { Home(remember { time(days) }, NewYearExtras(MidnightPlan(2027, song, 93_000), "23:58:27", video)) }
+
+        fun over(name: String, seconds: Long, style: MidnightStyle, below: @Composable () -> Unit) = scene(name) {
+            val moment = remember { time(seconds).moment()!! }
+            below()
+            MidnightContent(moment, style, video, {}, {})
+        }
+        over("midnight-ten", 10, MidnightStyle.COVER) { Home(null) }
+        over("midnight-one", 1, MidnightStyle.COVER) { Home(null) }
+        over("midnight", 0, MidnightStyle.COVER) { Home(null) }
+        over("midnight-video-ten", 10, MidnightStyle.OVER_VIDEO) { VideoControls(true, Modifier.fillMaxSize()) }
+        over("midnight-video", 0, MidnightStyle.OVER_VIDEO) { VideoControls(true, Modifier.fillMaxSize()) }
+
+        fun sheet(name: String, content: @Composable () -> Unit) = scene(name) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = NekoSolid.sheet) { content() }
+        }
+        val lists = listOf(Playlist("a", "跨年", s.history.take(3).toMutableList()), Playlist("b", "写代码的时候听", s.history.takeLast(2).toMutableList()))
+        sheet("pick") { SongPicker(video, song, s.favorites, lists, "", {}, false, null, {}, {}, {}) }
+        sheet("pick-search") {
+            SongPicker(video, null, s.favorites, lists, "夜", {}, false, SearchResult(songs = s.history.takeLast(4)), {}, {}, {})
+        }
+        sheet("pick-line") { LinePicker(song, s.lyrics, 0, 0, {}, {}, { _, _ -> }) }
+        sheet("pick-time") { LinePicker(song, emptyList(), 62_000, 245_000, {}, {}, { _, _ -> }) }
+        sheet("pick-play") { LinePicker(song, emptyList(), 0, 0, {}, {}, { _, _ -> }) }
+
+        fun dialog(name: String, content: @Composable () -> Unit) = scene(name) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                Box(Modifier.widthIn(max = 340.dp).padding(horizontal = 16.dp)) { content() }
+            }
+        }
+        dialog("envelope") { SealedEnvelope(2027) {} }
+        fun gifts(name: String, gifts: NewYearGifts) = dialog(name) { GiftList(2027, gifts, {}, {}, {}, {}) }
+        gifts("gifts", NewYearGifts(GiftStatus.ARRIVED, GiftStatus.ARRIVED, GiftStatus.ARRIVED))
+        gifts("gifts-login", NewYearGifts(GiftStatus.LOGIN, GiftStatus.LOGIN, GiftStatus.LOGIN))
+        gifts("gifts-cloud", NewYearGifts(GiftStatus.ARRIVED, GiftStatus.CLOUD, GiftStatus.CLOUD))
+        gifts("gifts-used", NewYearGifts(GiftStatus.ARRIVED, GiftStatus.USED, GiftStatus.MISSING))
+        dialog("lot") { LotCard(NewYearLot("2027-01-01", "上上签", "宜单曲循环，忌切歌", song), {}, {}) }
+        dialog("lot-empty") { LotCard(NewYearLot("2027-01-01", "小签", "耳机记得充电"), {}, {}) }
+        scene("always") { Home(null) }
+        for ((name, zone) in listOf("time" to FestivalZone.AUTO, "time-manual" to "-300")) scene(name) {
+            val now = remember { time(days, zone) }
+            Home(now)
+            FestivalTimeSheet(now, true, {}, {}, {})
+        }
+        scene("setting", NavTab.MINE) {
+            DetailPage(title = "外观", onBack = {}) { FestivalThemeSetting(FestivalTheme.AUTO) {} }
+        }
+        scene("mine", NavTab.MINE) {
+            MineContent(s, "已同步", LibraryTab.HISTORY, {}, Fake.actions, Fake.mineCallbacks, frame = Fake.FRAME)
+        }
+        scene("music", NavTab.MUSIC) { MusicContent(s, musicSources(PluginStore.state.value), Fake.actions, Fake.musicCallbacks) }
+        scene("messages", NavTab.SOCIAL) { SocialMessages(Fake.framed(Fake.social())) }
+        scene("feed", NavTab.SOCIAL) { SocialFeed(Fake.framed(Fake.socialFeed())) }
+        val panels = Fake.socialPanels().toMap()
+        val mine = (panels.getValue("myprofile").single() as SocialPanel.Profile).profile!!
+        scene("profile", NavTab.SOCIAL) {
+            PanelContent(
+                social(),
+                Fake.socialFeed().copy(
+                    panels = panels.getValue("myprofile"),
+                    preferences = SocialPreferences(frame = Fake.FRAME, frames = listOf(Fake.FRAME))
+                )
+            )
+        }
+        scene("frames", NavTab.SOCIAL) { FrameDialog(mine.copy(frame = Fake.FRAME), listOf(Fake.FRAME), true, {}, {}) }
+        scene("quota", NavTab.MINE) { CloudSample(CloudTab.QUOTA, festive = true) }
+        scene("sponsor", NavTab.MINE) { CloudSample(CloudTab.SPONSOR, festive = true) }
+    }
+
     /** 各个单例只需本地初始化；重复调用是安全的。 */
     private fun prepareSingletons() {
         // SocialRepository / CloudFilesScreen 在构造时就要 ApiFactory 的 OkHttpClient；只建客户端，不发请求
         ApiFactory.init(app)
+        System.getenv("NEKO_UI_PREVIEW_LANG")?.let { NekoI18n.setLanguage(app, it) }
         runCatching { runBlocking { PluginStore.initialize(app) } }
-            .onFailure { note("PluginStore.initialize 失败（音源列表只显示网易云/酷狗）: $it") }
+            .onFailure { note("PluginStore.initialize 失败（音源列表只显示网易云、酷狗、B站）: $it") }
         BiliSession.init(app)
         BiliSession.importCookie("SESSDATA=preview; bili_jct=preview; DedeUserID=${Fake.BILI_MID}")
         BiliSession.updateProfile(Fake.BILI_MID, "夜猫观察员", Fake.img("bili-face"))
@@ -520,10 +724,6 @@ class UiPreviewTest {
             .putString("entries", Gson().toJson(Fake.watchHistory())).commit()
     }
 
-    private fun musicSources(): List<MusicSource> =
-        listOf(MusicSource("netease", "网易云音乐"), MusicSource("kugou", "酷狗音乐")) +
-            runCatching { PluginStore.sources().map { MusicSource(it.id, it.name) } }.getOrDefault(emptyList())
-
     @Composable
     private fun VideoControls(fullscreen: Boolean, modifier: Modifier) {
         val danmaku = listOf("终于等到更新了", "这个镜头好美", "前方高能", "哈哈哈哈哈哈", "收藏了").mapIndexed { i, text ->
@@ -531,7 +731,7 @@ class UiPreviewTest {
         }
         Box(modifier) {
             AsyncImage(Fake.img("cover-9"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            DanmakuOverlay(danmaku, VideoSettings().danmaku, { 63_000L })
+            DanmakuOverlay(danmaku, VideoSettings().danmaku, playing = false, positionProvider = { 63_000L })
             PlayerChrome(
                 title = Fake.videos[9].first, isPlaying = true, positionMs = 63_000, durationMs = 245_000,
                 bufferedMs = 120_000, speed = 1f, qualityLabel = "1080P 高清", acceptQuality = listOf(112, 80, 64),
@@ -543,6 +743,28 @@ class UiPreviewTest {
         }
     }
 
+    /** 全屏播放，带两行长的字幕和章节。 */
+    @Composable
+    private fun FullscreenVideo(modifier: Modifier, stacked: Boolean = false) {
+        val chapters = listOf("开场", "挑硬件：要不要上固态硬盘，内存多大才够用", "装系统", "接上音箱").mapIndexed { i, name ->
+            BiliChapter(i * 60_000L, (i + 1) * 60_000L, name)
+        }
+        val track = BiliSubtitle("ai-zh", "中文（自动生成）", "")
+        val menu = SubtitleMenu(listOf(track), track, false, {}, {})
+        Box(modifier) {
+            AsyncImage(Fake.img("cover-9"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            SubtitleText({ SUBTITLE }, pip = false, lift = chromeHeight(true, stacked))
+            PlayerChrome(
+                title = Fake.videos[0].first, isPlaying = true, positionMs = 83_000, durationMs = 3_845_000,
+                bufferedMs = 420_000, speed = 1.25f, qualityLabel = "1080P 高清", acceptQuality = listOf(112, 80, 64),
+                acceptLabels = listOf("1080P+", "1080P", "720P"), onSelectQuality = {}, danmakuOn = true,
+                fullscreen = true, onBack = {}, onTogglePlay = {}, onSeekPreview = {}, onSeek = {},
+                onToggleDanmaku = {}, onOpenDanmakuSettings = {}, onSpeed = {}, onMenuOpen = {},
+                onToggleFullscreen = {}, onOpenPlayerSettings = {}, subtitles = menu, chapters = chapters
+            )
+        }
+    }
+
     // ==================== 外壳 ====================
 
     /** 复刻 MainActivity + MainScaffold：NekoTheme → （可选）模糊壁纸 + 遮罩 → MainLayout。 */
@@ -550,10 +772,11 @@ class UiPreviewTest {
     private fun AppFrame(
         variant: Variant, tab: NavTab, state: UiState,
         miniPlayer: (@Composable () -> Unit)? = null,
+        festive: Boolean = false,
         content: @Composable () -> Unit
     ) {
         val settings = state.settings
-        NekoTheme(controlAlpha = settings.controlAlpha, translucent = variant.wallpaper) {
+        NekoTheme(controlAlpha = settings.controlAlpha, translucent = variant.wallpaper, festive = festive) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val useRail = maxWidth >= 600.dp
                 if (variant.wallpaper) {
@@ -601,18 +824,35 @@ class UiPreviewTest {
         )
     }
 
-    /** SocialScreen 需要 PlayerViewModel；这里复刻它登录后的外层，列表部分反射调用 private 的 MessagesTab（vm 只在点击时用到）。 */
+    /** 设置页只在点击时用到它；没走构造函数的空壳就够，不会连播放服务，也不联网。 */
+    private val idlePlayer: PlayerViewModel by lazy {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)!!
+        unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafe, PlayerViewModel::class.java) as PlayerViewModel
+    }
+
+    /** 没登录的社区视图模型：只在点击时用到，不会发请求。 */
+    @Composable
+    private fun social(): SocialViewModel = remember {
+        val app = RuntimeEnvironment.getApplication()
+        SocialViewModel(app, LocalStore(app), object : SocialHost {
+            override fun play(songs: List<Song>, index: Int, positionMs: Long) = Unit
+            override fun keepPlaylist(name: String, songs: List<Song>) = Unit
+        })
+    }
+
+    /** SocialScreen 需要 PlayerViewModel；这里复刻它登录后的外层，列表部分反射调用 private 的 MessagesTab。 */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun SocialMessages(state: SocialUiState) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("社区")
             PrimaryTabRow(selectedTabIndex = 0, containerColor = Color.Transparent) {
-                Tab(selected = true, onClick = {}, text = { Text("消息 ${state.unread}") })
-                Tab(selected = false, onClick = {}, text = { Text("关注动态") })
-                Tab(selected = false, onClick = {}, text = { Text("发现") })
+                NekoTab("消息 ${state.unread}", true) {}
+                NekoTab("关注动态", false) {}
+                NekoTab("发现", false) {}
             }
-            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "MessagesTab", null, state)
+            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "MessagesTab", social(), state)
         }
     }
 
@@ -622,11 +862,11 @@ class UiPreviewTest {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("社区")
             PrimaryTabRow(selectedTabIndex = 1, containerColor = Color.Transparent) {
-                Tab(selected = false, onClick = {}, text = { Text("消息") })
-                Tab(selected = true, onClick = {}, text = { Text("关注动态") })
-                Tab(selected = false, onClick = {}, text = { Text("发现") })
+                NekoTab("消息", false) {}
+                NekoTab("关注动态", true) {}
+                NekoTab("发现", false) {}
             }
-            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "FeedTab", null, state, null)
+            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "FeedTab", social(), state)
         }
     }
 
@@ -772,7 +1012,13 @@ class UiPreviewTest {
             val key = request.data.toString().takeIf { request.data is String || request.data is android.net.Uri }
                 ?.substringBefore('?')?.takeIf { it.isNotBlank() }
                 ?: return chain.proceed(request)
-            val bitmap = if (key == Fake.WALLPAPER) wallpaper() else art(key)
+            // 安装包里的图照常读；头像框的图还没放进来时画个圈代替，好看位置和大小
+            if (key.startsWith("file:///android_asset/")) chain.proceed(request).let { if (it is SuccessResult) return it }
+            val bitmap = when {
+                key == Fake.WALLPAPER -> wallpaper()
+                "/frames/" in key -> ring()
+                else -> art(key)
+            }
             return SuccessResult(BitmapDrawable(request.context.resources, bitmap), request, DataSource.MEMORY_CACHE)
         }
 
@@ -796,6 +1042,13 @@ class UiPreviewTest {
                 paint.shader = RadialGradient(x, y, r, tint and 0x00FFFFFF or (0x88 shl 24), tint and 0x00FFFFFF, Shader.TileMode.CLAMP)
                 canvas.drawCircle(x, y, r, paint)
             }
+            return bitmap
+        }
+
+        private fun ring(): Bitmap {
+            val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 44f; color = 0xFFFFC24B.toInt() }
+            Canvas(bitmap).drawCircle(256f, 256f, 256f * 0.72f + 20f, paint)
             return bitmap
         }
 
@@ -1013,6 +1266,7 @@ class UiPreviewTest {
         )
 
         const val BILI_MID = 20240601L
+        const val FRAME = "newyear2027"
         const val WALLPAPER = "https://preview.invalid/wallpaper.jpg"
 
         fun img(name: String) = "https://p1.music.126.net/preview/$name.jpg"
@@ -1144,12 +1398,17 @@ class UiPreviewTest {
             val orange = peer("2", "阿橘")
             val night = song(1, "夜曲", "周杰伦")
             val sunny = song(2, "晴天", "周杰伦")
+            val playlist = SocialPlaylist(
+                id = "list-1", owner = fish, name = "下雨天听的歌", description = "写作业的时候放", cover = img("cover-2"),
+                count = 26, createdAt = now - 3_600_000L, updatedAt = now - 600_000L
+            )
             val listening = listOf(
                 SocialListening(fish, night, "网易云音乐", 80_000, 226_000, now - 600_000, now - 30_000),
                 SocialListening(orange, song(3, "后来", "刘若英"), "酷狗音乐", 12_000, 341_000, now - 60_000, now - 10_000)
             )
             val feed = listOf(
                 SocialFeedItem("comment", "a1", orange, song = sunny, text = "高中每天放学都在听，现在听还是会想起那个夏天", createdAt = now - 20 * 60_000L),
+                SocialFeedItem("playlist", "p1", orange, playlist = playlist.copy(owner = orange), createdAt = now - 3_600_000L),
                 SocialFeedItem("favorite", "a2", fish, song = song(4, "稻香", "周杰伦"), createdAt = now - 2 * 3_600_000L),
                 SocialFeedItem(
                     "share", "s1", fish,
@@ -1162,9 +1421,47 @@ class UiPreviewTest {
                 listening = listening[0],
                 recentSongs = listOf(SocialPlay(night, "网易云音乐", 3, now - 60_000), SocialPlay(song(4, "稻香", "周杰伦"), "网易云音乐", 1, now - 3_600_000)),
                 topSongs = listOf(SocialPlay(sunny, "网易云音乐", 27, now - 86_400_000), SocialPlay(night, "网易云音乐", 3, now - 60_000)),
-                activities = feed.take(2).map { it.copy(user = fish) }
+                activities = feed.take(2).map { it.copy(user = fish) },
+                playlists = listOf(playlist)
             )
-            return SocialUiState(started = true, feed = feed, listening = listening, profile = profile)
+            return SocialUiState(
+                started = true, feed = feed, listening = listening,
+                panels = listOf(SocialPanel.Profile(1, "1", profile)),
+                preferences = SocialPreferences(favorites = "none", comments = "followers", playlists = "everyone")
+            )
+        }
+
+        /** 有几个人戴着头像框。 */
+        fun framed(state: SocialUiState): SocialUiState {
+            fun SocialProfile.wear() = if (id == "1" || id == "3") copy(frame = FRAME) else this
+            return state.copy(
+                conversations = state.conversations.map { it.copy(peer = it.peer?.wear()) },
+                feed = state.feed.map { it.copy(user = it.user?.wear()) },
+                listening = state.listening.map { it.copy(user = it.user?.wear()) }
+            )
+        }
+
+        /** 主页弹窗里的其余几层。 */
+        fun socialPanels(): List<Pair<String, List<SocialPanel>>> {
+            val home = socialFeed().panels.single() as SocialPanel.Profile
+            val fish = home.profile!!
+            val people = listOf("阿橘", "夏天的风", "Momo", "猫猫观察员", "一个名字特别特别特别长的深夜电台主播").mapIndexed { i, name ->
+                SocialProfile(
+                    id = "9$i", username = "user9$i", nickname = name, avatar = if (i == 2) "" else img("social-$i"),
+                    bio = if (i % 2 == 0) "白天上班，晚上听歌" else "", isFollowing = i % 3 == 0
+                )
+            } + fish.copy(id = "me", nickname = "我", isSelf = true)
+            val songs = listOf("晴天" to "周杰伦", "后来" to "刘若英", "稻香" to "周杰伦", "夜曲" to "周杰伦", "七里香" to "周杰伦", "海阔天空" to "Beyond")
+                .mapIndexed { i, (name, artist) -> SocialSong(id = i + 1L, nm = name, ar = artist, pc = img("cover-$i")) }
+            val list = fish.playlists.single().copy(songs = songs)
+            return listOf(
+                "people" to listOf(home, SocialPanel.People(2, fish, true, people, 30, more = false)),
+                "playlist" to listOf(home, SocialPanel.Playlist(3, list.id, list)),
+                "myplaylist" to listOf(home, SocialPanel.Playlist(4, list.id, list.copy(owned = true, localId = "1"))),
+                "privacy" to listOf(home, SocialPanel.Privacy(5)),
+                "myprofile" to listOf(SocialPanel.Profile(6, "1", fish.copy(isSelf = true, playlists = emptyList()))),
+                "failed" to listOf(home, SocialPanel.Playlist(7, "x", error = "歌单不存在或没有公开"))
+            )
         }
 
         fun watchHistory(): List<WatchEntry> {
@@ -1192,6 +1489,7 @@ class UiPreviewTest {
     }
 
     companion object {
+        const val SUBTITLE = "其实旧电脑拿来做音乐服务器绰绰有余，真正要花心思的是硬盘和电源，这两样坏了最麻烦"
         val OUTPUT: String? = System.getenv("NEKO_UI_PREVIEW_DIR")?.takeIf { it.isNotBlank() }
         /** 只画名字里含这些字的页面，逗号分开；不设就全画。 */
         val ONLY: List<String> = System.getenv("NEKO_UI_PREVIEW_ONLY").orEmpty().split(',').filter { it.isNotBlank() }

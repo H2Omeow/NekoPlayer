@@ -556,6 +556,36 @@ void main() {
       },
     );
 
+    test('started offline: the account is filled in by itself once the network is back', () async {
+      await accounts.update(siteToken: token);
+      var online = false;
+      site.dispose();
+      site = SiteController(
+        accounts: accounts,
+        player: player,
+        client: SiteClient(
+          transport: (request) async => online ? cloud.handle(request) : throw const SocketException('offline'),
+        ),
+      );
+      sync.dispose();
+      sync = CloudSyncController(
+        site: site,
+        player: player,
+        store: syncStore,
+        retry: const Duration(milliseconds: 20),
+      );
+      await sync.start();
+      await settle();
+      expect((site.user, sync.signedIn, sync.error == null), (null, true, false));
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(site.user, isNull, reason: '还没网');
+      online = true;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await settle();
+      expect((site.user != null, sync.error), (true, null));
+    });
+
     test('sync state is persisted and restored', () async {
       await accounts.update(siteToken: token);
       cloud.seed('favorites', [remoteSong('2')]);

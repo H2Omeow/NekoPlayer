@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.SearchSuggestion
 import top.nekoh2o.player.data.bilibili.VideoItem
 import top.nekoh2o.player.data.repo.VideoRepository

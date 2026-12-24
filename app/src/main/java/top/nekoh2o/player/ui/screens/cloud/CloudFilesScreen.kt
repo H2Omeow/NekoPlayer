@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,7 +75,7 @@ import top.nekoh2o.player.data.cloud.CloudNotice
 import top.nekoh2o.player.data.cloud.CloudOrder
 import top.nekoh2o.player.data.cloud.CloudShare
 import top.nekoh2o.player.data.cloud.CloudState
-import top.nekoh2o.player.data.cloud.CloudTier
+import top.nekoh2o.player.data.cloud.CloudPricing
 import top.nekoh2o.player.data.cloud.CloudTransfer
 import top.nekoh2o.player.data.cloud.CloudTransfers
 import top.nekoh2o.player.data.cloud.SharedCloudFile
@@ -84,6 +83,9 @@ import top.nekoh2o.player.data.cloud.TransferPhase
 import top.nekoh2o.player.data.cloud.cloudShareToken
 import top.nekoh2o.player.data.cloud.formatBytes
 import top.nekoh2o.player.data.net.CookieStore
+import top.nekoh2o.player.data.repo.PlainException
+import top.nekoh2o.player.data.repo.StorageAccess
+import top.nekoh2o.player.data.store.SettingsStore
 import top.nekoh2o.player.data.social.SendMessageRequest
 import top.nekoh2o.player.data.social.SocialConversation
 import top.nekoh2o.player.data.social.SocialRepository
@@ -91,6 +93,7 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.DetailTopBar
 import top.nekoh2o.player.ui.components.EmptyState
 import top.nekoh2o.player.ui.components.NekoAlertDialog
+import top.nekoh2o.player.ui.components.NekoTab
 import top.nekoh2o.player.ui.components.PageContentPadding
 import top.nekoh2o.player.ui.components.readablePage
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -134,10 +137,7 @@ internal fun CloudFrame(
     if (ready) PrimaryScrollableTabRow(tab.ordinal, containerColor = Color.Transparent, edgePadding = NekoSpace.sm, divider = {}) {
         CloudTab.entries.forEach { item ->
             val label = if (item == CloudTab.TRANSFERS && running > 0) tr("传输 ({count})", "count" to running) else item.label
-            Tab(
-                selected = tab == item, onClick = { onTab(item) }, text = { Text(label) },
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            NekoTab(label, tab == item) { onTab(item) }
         }
     }
     content()
@@ -169,6 +169,9 @@ fun CloudFilesScreen(
     /** 从分享链接打开时带上的口令，加载完直接问要不要下载。 */
     sharedToken: String? = null,
     onSharedOpened: () -> Unit = {},
+    /** 一打开就停在「额度」。 */
+    showQuota: Boolean = false,
+    onQuotaShown: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -183,7 +186,7 @@ fun CloudFilesScreen(
     var files by remember { mutableStateOf<List<CloudFile>>(emptyList()) }
     var state by remember { mutableStateOf<CloudState?>(null) }
     var shares by remember { mutableStateOf<List<CloudShare>?>(null) }
-    var tiers by remember { mutableStateOf<List<CloudTier>?>(null) }
+    var pricing by remember { mutableStateOf<CloudPricing?>(null) }
     var orders by remember { mutableStateOf<List<CloudOrder>>(emptyList()) }
     var unread by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -192,6 +195,18 @@ fun CloudFilesScreen(
     var sendTo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    /** 安卓 9 及以下先要存储权限，没给就不下。 */
+    fun download(start: () -> Unit) {
+        scope.launch {
+            try {
+                StorageAccess.ensure(context, SettingsStore(context).load().downloadDirUri)
+            } catch (e: PlainException) {
+                return@launch toast(e.message.orEmpty())
+            }
+            start()
+        }
+    }
 
     /** 执行一次操作，失败时提示原因；返回空表示失败。 */
     suspend fun <T> attempt(work: suspend () -> T): T? = try {
@@ -225,7 +240,7 @@ fun CloudFilesScreen(
     }
 
     suspend fun loadSponsor() {
-        attempt { CloudApi.pricing() to CloudApi.myOrders() }?.let { tiers = it.first; orders = it.second }
+        attempt { CloudApi.pricing() to CloudApi.myOrders() }?.let { pricing = it.first; orders = it.second }
     }
 
     /** 会改变额度的操作；成功后停在额度上的下载接着下。 */
@@ -278,6 +293,12 @@ fun CloudFilesScreen(
             CloudTab.QUOTA -> reload(quiet = true)
             CloudTab.SPONSOR -> loadSponsor()
             else -> Unit
+        }
+    }
+    LaunchedEffect(showQuota) {
+        if (showQuota) {
+            tab = CloudTab.QUOTA
+            onQuotaShown()
         }
     }
     LaunchedEffect(sharedToken, ready) {
@@ -354,8 +375,10 @@ fun CloudFilesScreen(
                 FileActions(
                     upload = { picker.launch(arrayOf("*/*")) },
                     download = { picked ->
-                        picked.forEach { transfers.download(it.name, it.size, fileId = it.id) }
-                        toast(tr("已加入下载：{count} 个文件", "count" to picked.size))
+                        download {
+                            picked.forEach { transfers.download(it.name, it.size, fileId = it.id) }
+                            toast(tr("已加入下载：{count} 个文件", "count" to picked.size))
+                        }
                     },
                     delete = { ask = Ask.Delete(it) },
                     share = { ask = Ask.Share(it) },
@@ -394,14 +417,14 @@ fun CloudFilesScreen(
                     )
                 }
             } ?: EmptyState(Icons.Outlined.HourglassEmpty, tr("暂时看不到额度"), description = tr("服务器正在升级云存储，请稍后刷新。"))
-            else -> tiers?.let {
+            else -> pricing?.let {
                 ScrollingTab {
                     CloudSponsorContent(
                         it, orders, state?.tier?.id,
                         onOrder = { tier, months ->
                             scope.launch {
                                 attempt { CloudApi.createOrder(tier.id, months) }
-                                    ?.let { id -> ask = Ask.Pay(id, orderTotal(tier.price, months)) }
+                                    ?.let { ask = Ask.Pay(it.id, it.amount.ifEmpty { orderTotal(tier.price, months) }) }
                                 loadSponsor()
                             }
                         },
@@ -451,8 +474,10 @@ fun CloudFilesScreen(
             tr("下载"), dismiss
         ) {
             ask = null
-            transfers.download(now.file.name, now.file.size, shareToken = now.file.token)
-            tab = CloudTab.TRANSFERS
+            download {
+                transfers.download(now.file.name, now.file.size, shareToken = now.file.token)
+                tab = CloudTab.TRANSFERS
+            }
         }
         is Ask.Borrow -> CloudBorrowDialog(now.state, onDismiss = dismiss) { count ->
             ask = null
@@ -568,8 +593,8 @@ private fun NoticesDialog(items: List<CloudNotice>, onDismiss: () -> Unit) = Nek
         else LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(NekoSpace.md)) {
             items(items) {
                 Column {
-                    Text(it.title, fontWeight = if (it.read) null else FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                    Text(it.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(it.title), fontWeight = if (it.read) null else FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                    Text(tr(it.body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

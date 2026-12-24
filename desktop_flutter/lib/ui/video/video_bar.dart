@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../neko_theme.dart';
+import '../widgets/paced.dart';
+import '../widgets/progress_thumb.dart';
 import 'video_hub.dart';
 import 'video_music_actions.dart';
 import 'video_session.dart';
@@ -58,7 +60,7 @@ class VideoBar extends StatelessWidget {
                 child: SizedBox(
                   width: height * 16 / 9,
                   height: height,
-                  child: VideoCoverImage(url: video.cover),
+                  child: VideoCoverImage(url: video.cover, width: height * 16 / 9),
                 ),
               ),
               const SizedBox(width: NekoSpace.md),
@@ -209,9 +211,9 @@ class VideoBar extends StatelessWidget {
                 ],
               ),
             ),
-            ValueListenableBuilder<Duration>(
-              valueListenable: session.positionTick,
-              builder: (context, position, _) => LinearProgressIndicator(
+            PacedBuilder(
+              position: session.positionTick,
+              builder: (context, position) => LinearProgressIndicator(
                 value: session.duration > Duration.zero
                     ? (position.inMilliseconds / session.duration.inMilliseconds).clamp(0.0, 1.0)
                     : 0,
@@ -245,9 +247,9 @@ class _VideoSeekBarState extends State<_VideoSeekBar> {
     final ready = session.duration > Duration.zero;
     final maximum = ready ? session.duration.inMilliseconds.toDouble() : 1.0;
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    return ValueListenableBuilder<Duration>(
-      valueListenable: session.positionTick,
-      builder: (context, position, _) {
+    return PacedBuilder(
+      position: session.positionTick,
+      builder: (context, position) {
         final value = (dragging ?? position.inMilliseconds.toDouble()).clamp(0.0, maximum);
         return Row(
           children: [
@@ -267,7 +269,7 @@ class _VideoSeekBarState extends State<_VideoSeekBar> {
                 ).copyWith(
                   trackHeight: 3,
                   secondaryActiveTrackColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: .32),
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                  thumbShape: progressThumb(context, 5),
                 ),
                 child: Slider(
                   value: value,
@@ -323,7 +325,9 @@ class _VideoVolume extends StatelessWidget {
               value: volume.clamp(0, 100),
               max: 100,
               semanticFormatterCallback: (value) => tr('音量 {percent}%', {'percent': value.round()}),
+              onChangeStart: (_) => session.holdVolume(),
               onChanged: session.setVolume,
+              onChangeEnd: (_) => session.releaseVolume(),
             ),
           ),
         ),

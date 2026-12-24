@@ -7,6 +7,8 @@ import 'package:nekoplayer_desktop/data/shared_lyrics.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/lyric_source.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
+import 'package:nekoplayer_desktop/video/bili_client.dart';
+import 'package:nekoplayer_desktop/video/bili_lyrics.dart';
 import 'package:nekoplayer_desktop/video/bili_music.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -157,6 +159,30 @@ void main() {
     expect((await load()).origin, LyricOrigin.aligned);
     expect(await catalog.chooseLyrics(song, LyricChoice.corrected), isNull);
     expect(fixes.choice(song.key), LyricChoice.matched);
+  });
+
+  test('更好的那份字幕取不到时先用别的，下次再试；都取不到不当成没有字幕', () async {
+    Map<String, String> track(String language) => {'lan': language, 'subtitle_url': '//aisubtitle.hdslb.com/bfs/$language'};
+    Map<String, Object> file(String text) => {
+      'body': [
+        {'from': 1.0, 'to': 2.0, 'content': text},
+      ],
+    };
+    client.routes['/x/v2/dm/view'] = (_) => {
+      'data': {
+        'subtitle': {
+          'subtitles': [track('ai-zh'), track('zh-Hans')],
+        },
+      },
+    };
+    client.routes['/bfs/zh-Hans'] = (_) => throw const BiliException('网络不好');
+    client.routes['/bfs/ai-zh'] = (_) => file('听写的');
+    expect((await catalog.chooseLyrics(song, LyricChoice.subtitle))?.lines.single.text, '听写的');
+    client.routes['/bfs/zh-Hans'] = (_) => file('人工的');
+    expect((await catalog.chooseLyrics(song, LyricChoice.subtitle))?.lines.single.text, '人工的');
+
+    client.routes['/bfs/zh-Hans'] = client.routes['/bfs/ai-zh'] = (_) => throw const BiliException('网络不好');
+    await expectLater(biliSubtitleLyrics(client, song.id), throwsA(isA<BiliException>()));
   });
 
   test('歌名用 B 站认出来的，时间按字幕对到视频上', () async {

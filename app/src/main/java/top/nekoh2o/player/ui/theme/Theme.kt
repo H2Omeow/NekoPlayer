@@ -14,6 +14,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -47,12 +48,15 @@ object NekoRadius {
  * 弹层与对话框使用的不透明色。
  *
  * 壁纸开启时 surface 系列会被统一调成半透明，弹层如果继续用 colorScheme.surfaceContainerX，
- * 正文和封面会透到面板上。这里固定一组实体色，保证弹层始终可读。
+ * 正文和封面会透到面板上。这里取没调过的那份配色，保证弹层始终可读。
  */
 object NekoSolid {
-    val sheet = Color(0xFF211F22)
-    val dialog = Color(0xFF2A282B)
+    val sheet: Color @Composable get() = LocalSolidScheme.current.surfaceContainer
+    val dialog: Color @Composable get() = LocalSolidScheme.current.surfaceContainerHigh
 }
+
+/** 表示「没问题」的颜色，不跟着节日配色变红。 */
+val NekoOk = Color(0xFF8FCBC4)
 
 // 与桌面端深色方案同色，两端视觉一致
 private val Scheme = darkColorScheme(
@@ -65,7 +69,7 @@ private val Scheme = darkColorScheme(
     onSecondary = Color(0xFF1D1B1E),
     secondaryContainer = Color(0xFF333034),
     onSecondaryContainer = Color(0xFFF2EEF2),
-    tertiary = Color(0xFF8FCBC4),
+    tertiary = NekoOk,
     onTertiary = Color(0xFF00201D),
     tertiaryContainer = Color(0xFF1F3B38),
     onTertiaryContainer = Color(0xFFB7EDE6),
@@ -94,6 +98,45 @@ private val Scheme = darkColorScheme(
     inverseOnSurface = Color(0xFF1D1B1E),
     scrim = Color(0xFF000000)
 )
+
+// 元旦的红黄配色，和桌面端同色；报错的颜色不变
+private val FestiveScheme = Scheme.copy(
+    primary = Color(0xFFFFC24B),
+    onPrimary = Color(0xFF3B2000),
+    primaryContainer = Color(0xFF6B1F18),
+    onPrimaryContainer = Color(0xFFFFE2B0),
+    inversePrimary = Color(0xFFC4281E),
+    secondary = Color(0xFFFF8A73),
+    onSecondary = Color(0xFF3F0A04),
+    secondaryContainer = Color(0xFF4A1D18),
+    onSecondaryContainer = Color(0xFFFFDAD0),
+    tertiary = Color(0xFFFF6B57),
+    onTertiary = Color(0xFF3A0500),
+    tertiaryContainer = Color(0xFF5A1A12),
+    onTertiaryContainer = Color(0xFFFFDAD3),
+    background = Color(0xFF140808),
+    onBackground = Color(0xFFFBEDE6),
+    surface = Color(0xFF1E0E0D),
+    onSurface = Color(0xFFFBEDE6),
+    surfaceVariant = Color(0xFF472522),
+    onSurfaceVariant = Color(0xFFC9ABA1),
+    surfaceDim = Color(0xFF140808),
+    surfaceBright = Color(0xFF4C2926),
+    surfaceContainerLowest = Color(0xFF140808),
+    surfaceContainerLow = Color(0xFF271211),
+    surfaceContainer = Color(0xFF2F1716),
+    surfaceContainerHigh = Color(0xFF3A1D1B),
+    surfaceContainerHighest = Color(0xFF472522),
+    outline = Color(0xFF8F6F66),
+    outlineVariant = Color(0xFF452925),
+    inverseSurface = Color(0xFFFBEDE6),
+    inverseOnSurface = Color(0xFF2A1512)
+)
+
+private val LocalSolidScheme = staticCompositionLocalOf { Scheme }
+
+/** 正用着元旦的红黄配色。 */
+val LocalFestive = staticCompositionLocalOf { false }
 
 private fun style(
     size: Int,
@@ -131,6 +174,7 @@ private fun nekoTypography(family: FontFamily?) = Typography(
  * @param translucent 是否开启壁纸背景。开启后 surface / container 系列颜色统一按
  *   [controlAlpha] 变半透明，Card、ListItem、TopAppBar、对话框等控件都会跟着透明。
  * @param uiScale UI 缩放倍率（0.8 ~ 1.3），保留系统字体缩放，不重复放大文字
+ * @param festive 换成元旦的红黄配色
  */
 @Composable
 fun NekoTheme(
@@ -138,13 +182,15 @@ fun NekoTheme(
     translucent: Boolean = false,
     uiScale: Float = 1.0f,
     customFont: FontFamily? = null,
+    festive: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
     val scaledDensity = remember(uiScale, density) {
         Density(density.density * uiScale.coerceIn(0.8f, 1.3f), density.fontScale)
     }
-    val colors = if (translucent) Scheme.withControlAlpha(controlAlpha) else Scheme
+    val scheme = if (festive) FestiveScheme else Scheme
+    val colors = if (translucent) scheme.withControlAlpha(controlAlpha) else scheme
     val typography = remember(customFont) { nekoTypography(customFont) }
 
     MaterialTheme(
@@ -162,6 +208,8 @@ fun NekoTheme(
         // 会回退到根级 LocalContentColor（默认黑）。这里兜底为 onSurface。
         CompositionLocalProvider(
             LocalContentColor provides colors.onSurface,
+            LocalSolidScheme provides scheme,
+            LocalFestive provides festive,
             LocalDensity provides scaledDensity,
             content = content
         )

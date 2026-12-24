@@ -172,6 +172,7 @@ class CloudQuotaTab extends StatelessWidget {
               context,
               icon: Icons.bolt_outlined,
               title: tr('5 小时重置卡 × {count}', {'count': state.fiveCards}),
+              gift: state.gifts.contains('five'),
               subtitle: tr('立刻恢复全部 5 小时额度，可以攒着用'),
               action: FilledButton.tonal(
                 onPressed: busy || state.fiveCards < 1 ? null : () => onUseCard('five'),
@@ -182,7 +183,9 @@ class CloudQuotaTab extends StatelessWidget {
               context,
               icon: Icons.calendar_view_week_outlined,
               title: tr('每周重置卡 × {count}', {'count': state.weekCards}),
-              subtitle: tr('立刻恢复全部每周额度，最多留 1 张'),
+              gift: state.gifts.contains('week'),
+              // 送的那张不占平时的名额
+              subtitle: state.weekCards > 1 ? tr('立刻恢复全部每周额度') : tr('立刻恢复全部每周额度，最多留 1 张'),
               action: FilledButton.tonal(
                 onPressed: busy || state.weekCards < 1 ? null : () => onUseCard('week'),
                 child: Text(tr('使用')),
@@ -305,13 +308,41 @@ class CloudQuotaTab extends StatelessWidget {
     required IconData icon,
     required String title,
     required String subtitle,
+    bool gift = false,
     Widget? action,
   }) => SettingsTile(
     icon: icon,
     title: title,
     subtitle: subtitle,
-    trailing: action ?? const SizedBox.shrink(),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: NekoSpace.md,
+      children: [if (gift) const _GiftTag(), ?action],
+    ),
   );
+}
+
+/// 节日里送的卡。
+class _GiftTag extends StatelessWidget {
+  const _GiftTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(NekoRadius.cover),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        child: Text(
+          tr('新年礼物'),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onPrimaryContainer),
+        ),
+      ),
+    );
+  }
 }
 
 /// 选预支几份，并写清楚代价。确认时返回份数。

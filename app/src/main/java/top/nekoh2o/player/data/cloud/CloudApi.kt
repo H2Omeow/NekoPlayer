@@ -153,16 +153,9 @@ object CloudApi {
         return CloudChunk(data.text("url"), data.text("range"), data.long("start"), data.long("end"))
     }
 
-    /** 除免费以外的档位。 */
-    suspend fun pricing(): List<CloudTier> = execute(get("/pricing")).child("tiers").entries
-        .filter { it.key != "free" }.mapNotNull { (id, value) -> (value as? JsonObject)?.let { CloudTier(id, it) } }
+    suspend fun pricing(): CloudPricing = CloudPricing(execute(get("/pricing")))
 
-    suspend fun myOrders(): List<CloudOrder> = execute(get("/orders/mine"))["data"].objects().map {
-        CloudOrder(
-            it.text("id"), it.text("tier"), it.int("months"), it.text("amount"), it.text("status"),
-            it.long("created_at"), it.text("receipt_key").isNotEmpty(), it.text("reject_reason")
-        )
-    }
+    suspend fun myOrders(): List<CloudOrder> = execute(get("/orders/mine"))["data"].objects().map { CloudOrder(it) }
 
     suspend fun notifications(): Pair<List<CloudNotice>, Int> {
         val root = execute(get("/notifications"))
@@ -220,9 +213,9 @@ object CloudApi {
         return BASE + data.text("path").ifEmpty { "/s/" + data.text("token") }
     }
 
-    /** 下单，返回订单号。 */
-    suspend fun createOrder(tier: String, months: Int): String =
-        execute(postJson("/orders", buildJsonObject { put("tier", tier); put("months", months) })).text("id")
+    /** 下单，要付多少以服务器算的为准。 */
+    suspend fun createOrder(tier: String, months: Int): CloudOrder =
+        CloudOrder(execute(postJson("/orders", buildJsonObject { put("tier", tier); put("months", months) })))
 
     suspend fun uploadReceipt(orderId: String, bytes: ByteArray, mime: String): JsonObject = execute(
         Request.Builder().url(BASE + "/orders/$orderId/receipt")

@@ -38,7 +38,7 @@ class QueuePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([player, player.engine]),
+    listenable: Listenable.merge([player, player.engine.status]),
     builder: (context, _) {
       final text = Theme.of(context).textTheme;
       final queue = player.queue;

@@ -13,12 +13,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/site_client.dart';
 import 'domain/online_music.dart';
+import 'festival/festival_clock.dart';
+import 'festival/new_year.dart';
 import 'performance_profile.dart';
 
 enum PlayerBackground { solid, cover, wallpaper }
 
+enum FestivalTheme { auto, on, off }
+
 class AppearanceController extends ChangeNotifier {
+  AppearanceController({FestivalClock? festival}) : festival = festival ?? FestivalClock() {
+    this.festival.addListener(_festivalChanged);
+  }
+
   ThemeMode theme = ThemeMode.dark;
+  FestivalTheme festivalTheme = FestivalTheme.auto;
+
+  /// 元旦的倒计时按它走。
+  final FestivalClock festival;
   double scale = 1;
   bool wallpaperEnabled = false;
   String? wallpaper;
@@ -55,6 +67,7 @@ class AppearanceController extends ChangeNotifier {
   bool busy = false;
   String? error;
   bool _disposed = false;
+  bool _inFestival = false;
   int _wallpaperGeneration = 0;
   HttpClient? _wallpaperClient;
   Future<void> _writes = Future.value();
@@ -64,6 +77,17 @@ class AppearanceController extends ChangeNotifier {
     PerformanceMode.off => false,
     PerformanceMode.auto => device.shouldReduceUiEffects,
   };
+
+  /// 要不要换成节日的颜色和装饰。
+  bool get festive => switch (festivalTheme) {
+    FestivalTheme.auto => festival.moment != null,
+    FestivalTheme.on => true,
+    FestivalTheme.off => false,
+  };
+
+  /// 倒计时和当天的活动。不在节日里，或者关了节日主题，就是 null。
+  NewYearMoment? get newYear =>
+      festivalTheme == FestivalTheme.off ? null : festival.moment;
 
   LyricsQualityProfile get lyricsProfile => switch (lyricsQualityMode) {
     LyricsQualityMode.auto => device.recommendedLyricsTier.profile,
@@ -94,6 +118,14 @@ class AppearanceController extends ChangeNotifier {
     };
   }
 
+  // 时钟每问一次时间都会通知；整个界面只在节日开始、结束时才需要换
+  void _festivalChanged() {
+    final now = festival.moment != null;
+    if (now == _inFestival) return;
+    _inFestival = now;
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> initialize() async {
     try {
       final raw = await SharedPreferencesAsync().getString(
@@ -103,6 +135,11 @@ class AppearanceController extends ChangeNotifier {
         final body = jsonDecode(raw) as Map<String, dynamic>;
         if (body['version'] != 1) throw const FormatException();
         theme = ThemeMode.values.byName(body['theme'] as String);
+        festivalTheme =
+            FestivalTheme.values
+                .where((mode) => mode.name == body['festivalTheme'])
+                .firstOrNull ??
+            FestivalTheme.auto;
         scale = (body['scale'] as num).toDouble().clamp(.85, 1.4);
         mask = (body['mask'] as num).toDouble().clamp(.35, .95);
         blur = (body['blur'] as num).toDouble().clamp(0, 20);
@@ -152,6 +189,7 @@ class AppearanceController extends ChangeNotifier {
       }
     } catch (_) {
       theme = ThemeMode.dark;
+      festivalTheme = FestivalTheme.auto;
       scale = 1;
       mask = .8;
       blur = 0;
@@ -173,6 +211,7 @@ class AppearanceController extends ChangeNotifier {
       readable = false;
       error = tr('外观设置读取失败，已保留原数据；本次修改不会覆盖它。');
     }
+    unawaited(festival.start());
     device = await DevicePerformance.detect();
     if (fontPath != null) {
       try {
@@ -229,6 +268,7 @@ class AppearanceController extends ChangeNotifier {
 
   void update({
     ThemeMode? themeMode,
+    FestivalTheme? festivalMode,
     double? textScale,
     bool? showWallpaper,
     String? wallpaperPath,
@@ -248,6 +288,7 @@ class AppearanceController extends ChangeNotifier {
       _wallpaperClient?.close(force: true);
     }
     theme = themeMode ?? theme;
+    festivalTheme = festivalMode ?? festivalTheme;
     playerBackground = playerMode ?? playerBackground;
     if (playerDarkness != null && playerDarkness.isFinite) {
       playerMask = playerDarkness.clamp(.35, .95);
@@ -303,6 +344,7 @@ class AppearanceController extends ChangeNotifier {
     final encoded = jsonEncode({
       'version': 1,
       'theme': theme.name,
+      'festivalTheme': festivalTheme.name,
       'scale': scale,
       'mask': mask,
       'blur': blur,
@@ -463,6 +505,7 @@ class AppearanceController extends ChangeNotifier {
     _disposed = true;
     _wallpaperGeneration++;
     _wallpaperClient?.close(force: true);
+    festival.dispose();
     super.dispose();
   }
 }

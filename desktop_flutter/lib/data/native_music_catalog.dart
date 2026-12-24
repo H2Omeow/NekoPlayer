@@ -81,9 +81,7 @@ class NativeMusicCatalog
 
   MusicPluginSource? _lxOverride(OnlineSong song) {
     if (song.pluginSource?.scripted == true || isBiliSong(song)) return null;
-    if (song.pluginSource != null || song.provider.gateway != null) {
-      _pluginSource(song);
-    }
+    if (song.pluginSource != null && !_isBuiltin(song)) _pluginSource(song);
     final platform =
         song.provider.gateway ??
         (song.provider == MusicProvider.netease ? 'wy' : 'kg');
@@ -100,15 +98,42 @@ class NativeMusicCatalog
   MusicPluginSource? _pluginSource(OnlineSong song) {
     final reference = song.pluginSource;
     if (subscriptions == null) return reference;
-    final id = reference?.id ?? song.provider.sourceId;
-    final current = subscriptions!.sources
-        .where((source) => source.id == id)
-        .firstOrNull;
+    final current = _activeSource(song);
     if (current == null) {
-      throw MusicSearchException(tr('该音源订阅已停用或删除，请先在订阅管理中启用。'));
+      throw MusicSearchException(
+        _isBuiltin(song) ? tr('内置音源的服务已经停了，这首歌暂时放不了。可以换个来源搜一下。') : tr('该音源订阅已停用或删除，请先在订阅管理中启用。'),
+      );
     }
     return current;
   }
+
+  MusicPluginSource? _activeSource(OnlineSong song) {
+    final id = song.pluginSource?.id ?? song.provider.sourceId;
+    return subscriptions!.sources.where((source) => source.id == id).firstOrNull;
+  }
+
+  bool _isBuiltin(OnlineSong song) =>
+      song.provider.gateway != null && (song.pluginSource?.id ?? song.provider.sourceId) == song.provider.sourceId;
+
+  /// 内置音源关着时，它的网易、酷狗歌曲按平台官方的放：两边用的是同一套编号。
+  /// 只在取音质、地址、歌词时换，歌自己记的来源不变，收藏、同步和评论都还认得它。
+  OnlineSong _reachable(OnlineSong song) {
+    if (subscriptions == null || !_isBuiltin(song) || _activeSource(song) != null) return song;
+    final netease = song.provider == MusicProvider.gatewayNetease && RegExp(r'^\d+$').hasMatch(song.id);
+    if (!netease && (song.provider != MusicProvider.gatewayKugou || !_kugouHash.hasMatch(song.id))) return song;
+    return OnlineSong(
+      provider: netease ? MusicProvider.netease : MusicProvider.kugou,
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      hash: netease ? '' : song.id.toLowerCase(),
+      albumAudioId: song.albumAudioId,
+      artwork: song.artwork,
+    );
+  }
+
+  static final _kugouHash = RegExp(r'^[a-fA-F0-9]{32}$');
 
   final bool initializeSessions;
   final AudioCache? cache;
@@ -160,19 +185,25 @@ class NativeMusicCatalog
     }
   }
 
+  /// 访客登录用的名字。校验码必须是 URL 安全的写法（`-_`，不是 `+/`），
+  /// 不然校验码里恰好有这两个字符的设备（约一半）会一直被拒绝。
+  static String neteaseGuestName(String device) {
+    const magic = _neteaseMagic;
+    final xor = [
+      for (var index = 0; index < device.length; index++)
+        device.codeUnitAt(index) ^ magic.codeUnitAt(index % magic.length),
+    ];
+    return base64Encode(
+      utf8.encode('$device ${base64UrlEncode(md5.convert(xor).bytes)}'),
+    );
+  }
+
   Future<void> _registerNetease() async {
     try {
-      final device = accounts.neteaseDevice;
-      const magic = _neteaseMagic;
-      final xor = [
-        for (var index = 0; index < device.length; index++)
-          device.codeUnitAt(index) ^ magic.codeUnitAt(index % magic.length),
-      ];
-      final username = base64Encode(
-        utf8.encode('$device ${base64Encode(md5.convert(xor).bytes)}'),
-      );
       final result = await _request(
-        _weapi('/api/register/anonimous', {'username': username}),
+        _weapi('/api/register/anonimous', {
+          'username': neteaseGuestName(accounts.neteaseDevice),
+        }),
       );
       final cookies = _object(
         result['_cookies'],
@@ -844,9 +875,16 @@ class NativeMusicCatalog
   }) async {
     final cached = await cache?.find(song, preferred);
     if (cached != null) return cached;
-    final audio = await _resolve(song, preferred: preferred);
-    cache?.remember(song, audio);
-    return audio;
+    try {
+      final audio = await _resolve(song, preferred: preferred);
+      cache?.remember(song, audio, preferred);
+      return audio;
+    } catch (_) {
+      // 没网或平台不给地址：别的音质也比放不了好
+      final other = await cache?.find(song, preferred, any: true);
+      if (other == null) rethrow;
+      return other;
+    }
   }
 
   @override
@@ -899,7 +937,7 @@ class NativeMusicCatalog
         }
       }
     } else {
-      if (!RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(song.hash)) {
+      if (!_kugouHash.hasMatch(song.hash)) {
         throw MusicSearchException(tr('歌曲缺少有效 hash，请重新搜索。'));
       }
       final detail = await _request(
@@ -938,7 +976,7 @@ class NativeMusicCatalog
         if (kgLevels.contains(quality) &&
             _number(item['is_publish'] ?? item['publish']) == 1 &&
             (_number(_object(item['info'])['filesize']) ?? 0) > 0 &&
-            RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(hash)) {
+            _kugouHash.hasMatch(hash)) {
           choices[quality] = hash;
         }
       }
@@ -958,6 +996,7 @@ class NativeMusicCatalog
     }
 
     checkAccepted();
+    song = _reachable(song);
     final scriptSource = song.pluginSource?.scripted == true
         ? _pluginSource(song)
         : null;
@@ -1020,6 +1059,7 @@ class NativeMusicCatalog
       return scripts.resolve(source, song, preferred, exact: download);
     }
     if (isBiliSong(song)) return bili.resolve(song, preferred, exact: download);
+    song = _reachable(song);
     final lx = _lxOverride(song);
     if (lx != null) {
       final result = await scripts.resolveLx(
@@ -1123,13 +1163,7 @@ class NativeMusicCatalog
             'cdnBackup': '1',
             'module': '',
             'clientver': '11430',
-            'key': md5
-                .convert(
-                  utf8.encode(
-                    '$hash${accounts.platform == 1 ? '185672dd44712f60bb1736df5a377e82' : '57ae12eb6890223e355ccfcb74edf70d'}${accounts.platform == 1 ? 3116 : 1005}$_mid${accounts.kugou()['userid'] ?? '0'}',
-                  ),
-                )
-                .toString(),
+            'key': _kugouKey(hash),
           }, router: 'trackercdn.kugou.com'),
         );
         if ([
@@ -1241,8 +1275,10 @@ class NativeMusicCatalog
     final SongLyric found;
     if (choice == LyricChoice.subtitle) {
       await bili.client.session.ensureLoaded();
-      final lines = await biliSubtitleLyrics(bili.client, song.id).timeout(const Duration(seconds: 12));
+      final (:lines, :partial) = await biliSubtitleLyrics(bili.client, song.id).timeout(const Duration(seconds: 15));
       found = SongLyric.fromLines(lines, origin: LyricOrigin.subtitle);
+      // 更好的那份这次没取到：先用着，不缓存，下次再试
+      if (partial) return found;
     } else {
       found = await _findBiliLyrics(song);
     }
@@ -1359,6 +1395,7 @@ class NativeMusicCatalog
       }
       return scripts.lyrics(source, song);
     }
+    song = _reachable(song);
     final lx = _lxOverride(song);
     if (lx != null) {
       final content = await scripts.lxLyrics(lx, _lxPlatform(lx, song), song);
@@ -1488,14 +1525,6 @@ class NativeMusicCatalog
   static const _hotSearchLimit = 12;
   static const _suggestionLimit = 8;
 
-  String? _recommendationPlatform(MusicProvider provider) =>
-      provider.gateway ??
-      switch (provider) {
-        MusicProvider.netease => 'wy',
-        MusicProvider.kugou => 'kg',
-        _ => null,
-      };
-
   /// Recommendations are an enhancement, not part of search: a disabled or
   /// scripted source simply yields no words instead of raising an error.
   ({bool enabled, MusicPluginSource? source}) _recommendationSource(
@@ -1522,18 +1551,13 @@ class NativeMusicCatalog
     MusicProvider provider, {
     MusicPluginSource? source,
   }) async {
-    final platform = _recommendationPlatform(provider);
-    final resolved = _recommendationSource(provider, source, 'hotSearch');
-    if (platform == null || !resolved.enabled) return const [];
     try {
-      if (provider == biliMusicProvider) {
-        return _recommendationWords(
-          await bili.client.hotSearchWords(),
-          limit: _hotSearchLimit,
-        );
-      }
+      final official = await _officialHotSearches(provider);
+      if (official != null) return _recommendationWords(official, limit: _hotSearchLimit);
+      final resolved = _recommendationSource(provider, source, 'hotSearch');
+      if (!resolved.enabled) return const [];
       final body = await plugin.request('music/hotSearch', {
-        'platform': platform,
+        'platform': provider.gateway!,
       }, source: resolved.source);
       if (_number(body['code']) != 200) return const [];
       return _recommendationWords(
@@ -1545,6 +1569,49 @@ class NativeMusicCatalog
     }
   }
 
+  /// 平台自己的热搜；不是直接连平台的来源给 null。
+  Future<Iterable<String>?> _officialHotSearches(MusicProvider provider) async {
+    switch (provider) {
+      case biliMusicProvider:
+        return bili.client.hotSearchWords();
+      case MusicProvider.netease:
+        final body = await neteaseApi('/api/hotsearchlist/get', const {}, weapi: true);
+        return _items(body['data']).map((item) => _text(item['searchWord']));
+      case MusicProvider.kugou:
+        final body = await kugouApi('/api/v3/search/hot_tab', const {
+          'navid': '1',
+          'plat': '2',
+        }, router: 'msearch.kugou.com');
+        final list = _items(_object(body['data'])['list']).firstOrNull;
+        return _items(list?['keywords']).map((item) => _text(item['keyword']));
+      default:
+        return null;
+    }
+  }
+
+  /// 平台自己的联想词；不是直接连平台的来源给 null。
+  Future<Iterable<String>?> _officialSuggestions(MusicProvider provider, String keyword) async {
+    switch (provider) {
+      case biliMusicProvider:
+        return bili.suggestions(keyword);
+      case MusicProvider.netease:
+        final body = await neteaseApi('/api/search/suggest/keyword', {'s': keyword}, weapi: true);
+        return _items(_object(body['result'])['allMatch']).map((item) => _text(item['keyword']));
+      case MusicProvider.kugou:
+        final body = await kugouApi('/v2/getSearchTip', {
+          'keyword': keyword,
+          'AlbumTipCount': '10',
+          'CorrectTipCount': '10',
+          'MVTipCount': '10',
+          'MusicTipCount': '10',
+          'radiotip': '1',
+        }, router: 'searchtip.kugou.com');
+        return _items(body['data']).expand((group) => _items(group['RecordDatas'])).map((item) => _text(item['HintInfo']));
+      default:
+        return null;
+    }
+  }
+
   @override
   Future<List<String>> searchSuggestions(
     MusicProvider provider,
@@ -1552,23 +1619,14 @@ class NativeMusicCatalog
     MusicPluginSource? source,
   }) async {
     final value = keyword.trim();
-    final platform = _recommendationPlatform(provider);
-    final resolved = _recommendationSource(provider, source, 'suggest');
-    if (platform == null ||
-        value.isEmpty ||
-        value.length > 200 ||
-        !resolved.enabled) {
-      return const [];
-    }
+    if (value.isEmpty || value.length > 200) return const [];
     try {
-      if (provider == biliMusicProvider) {
-        return _recommendationWords(
-          await bili.suggestions(value),
-          limit: _suggestionLimit,
-        );
-      }
+      final official = await _officialSuggestions(provider, value);
+      if (official != null) return _recommendationWords(official, limit: _suggestionLimit);
+      final resolved = _recommendationSource(provider, source, 'suggest');
+      if (!resolved.enabled) return const [];
       final body = await plugin.request('music/suggest', {
-        'platform': platform,
+        'platform': provider.gateway!,
         'keyword': value,
       }, source: resolved.source);
       if (_number(body['code']) != 200) return const [];
@@ -1955,28 +2013,60 @@ class NativeMusicCatalog
           ),
       ], found.hasMore);
     }
-    final body = await plugin.request('music/mv/search', {
-      'platform': BuiltinMusicPlugin.platformFor(provider),
-      'keyword': keyword,
-      'page': '$page',
-      'limit': '$pageSize',
-    });
-    if (_number(body['code']) != 200) {
-      throw MusicSearchException(tr('内置插件未返回 MV 搜索结果，请稍后重试。'));
+    final netease = provider == MusicProvider.netease;
+    final body = netease
+        ? await neteaseApi('/api/search/get', {
+            's': keyword,
+            'type': 1004,
+            'limit': pageSize,
+            'offset': (page - 1) * pageSize,
+          })
+        : await kugouApi('/v1/search/mv', {
+            'albumhide': '0',
+            'iscorrection': '1',
+            'keyword': keyword,
+            'nocollect': '0',
+            'page': '$page',
+            'pagesize': '$pageSize',
+            'platform': 'AndroidFilter',
+          }, router: 'complexsearch.kugou.com');
+    if (netease ? _number(body['code']) != 200 : _number(body['status']) != 1) {
+      throw MusicSearchException(netease ? tr('网易云暂未返回搜索结果，请稍后重试。') : tr('酷狗暂未返回搜索结果，请稍后重试。'));
     }
-    final videos = _items(body['data'])
-        .map(
-          (item) => MusicVideo(
-            provider: provider,
-            id: _text(item['id']),
-            title: _text(item['title']),
-            artist: _text(item['artist']),
-            artwork: _text(item['artwork']),
-          ),
-        )
-        .where((video) => video.id.isNotEmpty && video.title.isNotEmpty)
-        .toList();
-    return SearchVideoPage(videos, videos.isNotEmpty && body['isEnd'] == false);
+    final result = _object(body[netease ? 'result' : 'data']);
+    final videos = [
+      for (final item in _items(result[netease ? 'mvs' : 'lists']))
+        netease
+            ? MusicVideo(
+                provider: provider,
+                id: _text(item['id']),
+                title: _text(item['name']),
+                artist: _text(item['artistName']),
+                artwork: neteaseAlbumArtwork({'picUrl': item['cover'] ?? item['imgurl16v9'] ?? item['imgurl']}),
+              )
+            : MusicVideo(
+                provider: provider,
+                id: _text(item['MvHash']).toLowerCase(),
+                title: _clean(_text(item['MvName'])),
+                artist: _clean(_text(item['SingerName'])),
+                artwork: _kugouVideoCover(_text(item['Pic'])),
+              ),
+    ].where((video) => video.id.isNotEmpty && video.title.isNotEmpty).toList();
+    final total = _number(result[netease ? 'mvCount' : 'total']) ?? 0;
+    return SearchVideoPage(videos, videos.isNotEmpty && page * pageSize < total);
+  }
+
+  /// 酷狗只给文件名，前 8 位是日期，也是目录名。
+  static String _kugouVideoCover(String name) =>
+      RegExp(r'^\d{8}\w*\.\w+$').hasMatch(name) ? 'https://imge.kugou.com/mvhdpic/480/${name.substring(0, 8)}/$name' : '';
+
+  /// 酷狗取播放地址时要带的校验值。
+  String _kugouKey(String hash) {
+    final lite = accounts.platform == 1;
+    final salt = lite ? '185672dd44712f60bb1736df5a377e82' : '57ae12eb6890223e355ccfcb74edf70d';
+    return md5
+        .convert(utf8.encode('$hash$salt${lite ? 3116 : 1005}$_mid${accounts.kugou()['userid'] ?? '0'}'))
+        .toString();
   }
 
   /// B 站的视频不在这里取地址，由视频页播放。
@@ -1984,15 +2074,25 @@ class NativeMusicCatalog
     if (video.provider == biliMusicProvider) {
       throw MusicSearchException(tr('MV 服务未返回可播放的视频。'));
     }
-    final platform = BuiltinMusicPlugin.platformFor(video.provider);
-    final body = await plugin.request('music/mv/url', {
-      'platform': platform,
-      'id': video.id,
-      'quality': BuiltinMusicPlugin.videoQuality(platform),
-    });
-    final uri = Uri.tryParse(_text(body['url']));
-    if (_number(body['code']) != 200 ||
-        uri == null ||
+    final String url;
+    if (video.provider == MusicProvider.netease) {
+      final body = await neteaseApi('/api/song/enhance/play/mv/url', {'id': video.id, 'r': 1080}, weapi: true);
+      url = _text(_object(body['data'])['url']);
+    } else {
+      final body = await kugouApi('/v2/interface/index', {
+        'backupdomain': '1',
+        'cmd': '123',
+        'ext': 'mp4',
+        'ismp3': '0',
+        'hash': video.id,
+        'pid': '1',
+        'type': '1',
+        'key': _kugouKey(video.id),
+      }, router: 'trackermv.kugou.com');
+      url = _text(_object(_object(body['data'])[video.id])['downurl']);
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
         !['https', 'http'].contains(uri.scheme) ||
         uri.host.isEmpty ||
         uri.userInfo.isNotEmpty) {

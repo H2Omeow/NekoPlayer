@@ -310,7 +310,7 @@ class _DynamicContentState extends State<_DynamicContent> {
         onTap: link.url.isEmpty ? null : () => unawaited(openBiliWeb(Uri.parse(link.url))),
         child: Row(
           children: [
-            if (link.cover.isNotEmpty) SizedBox(width: 130, height: 80, child: VideoCoverImage(url: link.cover)),
+            if (link.cover.isNotEmpty) SizedBox(width: 130, height: 80, child: VideoCoverImage(url: link.cover, width: 160)),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(NekoSpace.md),

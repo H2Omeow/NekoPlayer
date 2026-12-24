@@ -40,7 +40,9 @@ MediaKitVideoPlugin::MediaKitVideoPlugin(
 }
 
 MediaKitVideoPlugin::~MediaKitVideoPlugin() {
-  channel_->SetMethodCallHandler(nullptr);
+  // Plugins are destroyed from inside the engine's destructor, after it has
+  // detached the messenger. Clearing the method call handler here dereferenced
+  // a null engine and crashed every exit.
   // Drain native callbacks before destroying the window task queue.
   video_output_manager_.reset();
   if (flutter_window_ && original_window_proc_) {

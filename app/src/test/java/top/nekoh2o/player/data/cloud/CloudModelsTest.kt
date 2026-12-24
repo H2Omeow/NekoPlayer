@@ -41,6 +41,38 @@ class CloudModelsTest {
         assertEquals("7KQ2MXRA", state.tasks.inviteCode)
     }
 
+    @Test fun marksCardsGivenAsAHolidayGift() {
+        fun gifts(cards: String) = CloudState(Json.parseToJsonElement("""{"cards":$cards}""").jsonObject).gifts
+        assertEquals(emptyList<CloudGift>(), gifts("""{"five":2,"week":1}"""))
+        assertEquals(
+            listOf(CloudGift("five", "gift:newyear2027"), CloudGift("week", "gift:newyear2027")),
+            gifts("""{"five":2,"week":1,"items":[{"kind":"five","source":"gift:newyear2027"},{"kind":"week","source":"gift:newyear2027"},{"kind":"five","source":"weekly"}]}""")
+        )
+        assertEquals(emptyList<CloudGift>(), gifts("""{"five":1,"week":0,"items":[{"kind":"five","source":"weekly"}]}"""))
+    }
+
+    @Test fun knowsWhichHolidayGiftsWereReceived() {
+        fun received(cards: String) = CloudState(Json.parseToJsonElement("""{"cards":$cards}""").jsonObject).received
+        assertEquals(listOf("newyear2027"), received("""{"items":[],"gifts":["newyear2027"]}"""))
+        assertEquals(emptyList<String>(), received("""{"items":[],"gifts":[]}"""))
+        assertNull("老服务器不说", received("""{"five":2,"week":1}"""))
+    }
+
+    @Test fun showsTheOldPriceOnlyDuringASale() {
+        fun pricing(text: String) = CloudPricing(Json.parseToJsonElement(text).jsonObject)
+        val normal = pricing("""{"tiers":{"free":{"price":0},"sponsor":{"label":"Pro","price":7.99}}}""")
+        assertEquals(listOf("sponsor" to ""), normal.tiers.map { it.id to it.originalPrice })
+        assertNull(normal.discount)
+
+        val sale = pricing("""{"tiers":{"sponsor":{"price":6.39,"originalPrice":7.99},"sponsor_plus":{"price":32.5,"originalPrice":32.5}},
+            "discount":{"name":"元旦优惠","percent":80,"until":1799078400000}}""")
+        assertEquals(listOf("7.99", ""), sale.tiers.map { it.originalPrice })
+        assertEquals(CloudDiscount("元旦优惠", 80.0, 1799078400000), sale.discount)
+        assertEquals("8 折", sale.discount?.label)
+        assertEquals("8.5 折", CloudDiscount("", 85.0, 0).label)
+        assertNull(pricing("""{"tiers":{},"discount":{"name":"元旦优惠","percent":100,"until":0}}""").discount)
+    }
+
     @Test fun fileLimitsFollowTheServer() {
         fun tier(extra: String) = CloudTier("free", Json.parseToJsonElement("""{"label":"免费"$extra}""").jsonObject)
         assertEquals(null, tier("").fileLimits)

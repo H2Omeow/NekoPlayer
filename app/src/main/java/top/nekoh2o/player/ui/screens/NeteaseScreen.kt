@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.model.NcAccountResp
 import top.nekoh2o.player.data.model.NcPlaylistItem
 import top.nekoh2o.player.data.model.NcRecordItem
@@ -98,7 +99,7 @@ fun NeteaseScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     0 -> NcPlaylistTab(vm, ncAccount, playlists, loading) { list ->
                         playlists = list
                     }
-                    1 -> NcLikeSongsTab(vm, ncAccount, likeSongs, loading) { songs ->
+                    1 -> NcLikeSongsTab(vm, ncAccount, likeSongs) { songs ->
                         likeSongs = songs
                     }
                     2 -> NcPlayRecordTab(vm, ncAccount, playRecords, loading) { records ->
@@ -240,24 +241,33 @@ private fun NcLikeSongsTab(
     vm: PlayerViewModel,
     account: NcAccountResp?,
     songs: List<Song>,
-    loading: Boolean,
     onLoaded: (List<Song>) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val uid = account?.profile?.userId ?: return
+    var loading by remember { mutableStateOf(songs.isEmpty()) }
+    var failed by remember { mutableStateOf(false) }
+    var attempts by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(uid) {
-        if (songs.isEmpty() && !loading) {
-            val list = vm.fetchNcLikeSongs(uid)
-            onLoaded(list)
-        }
+    LaunchedEffect(uid, attempts) {
+        if (songs.isNotEmpty()) return@LaunchedEffect
+        loading = true
+        val result = attempt { vm.fetchNcLikeSongs(uid) }
+        failed = result.isFailure
+        result.onSuccess(onLoaded)
+        loading = false
     }
 
     Column(Modifier.fillMaxSize()) {
         if (songs.isEmpty()) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
-                if (loading) CircularProgressIndicator()
-                else EmptyState(Icons.Filled.FavoriteBorder, tr("没有红心歌曲"))
+                when {
+                    loading -> CircularProgressIndicator()
+                    failed -> EmptyState(Icons.Filled.FavoriteBorder, tr("红心歌曲没有取到"), action = {
+                        Button(onClick = { attempts++ }) { Text(tr("重试")) }
+                    })
+                    else -> EmptyState(Icons.Filled.FavoriteBorder, tr("没有红心歌曲"))
+                }
             }
         } else {
             Row(

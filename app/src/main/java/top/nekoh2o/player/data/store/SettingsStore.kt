@@ -3,10 +3,12 @@ package top.nekoh2o.player.data.store
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import top.nekoh2o.player.data.festival.FestivalZone
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.AudioEffectEngine
 import top.nekoh2o.player.data.model.AudioEffectSettings
 import top.nekoh2o.player.data.model.BgSource
+import top.nekoh2o.player.data.model.FestivalTheme
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.i18n.NekoI18n
 
@@ -14,6 +16,10 @@ class SettingsStore(context: Context) {
 
     private val prefs = context.applicationContext
         .getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** 放到哪了、怎么循环。改得勤，不和整个播放列表放在一个文件里。 */
+    private val playback = context.applicationContext
+        .getSharedPreferences("playback", Context.MODE_PRIVATE)
 
     private val gson = Gson()
 
@@ -56,7 +62,11 @@ class SettingsStore(context: Context) {
         customFontPath = prefs.getString(KEY_CUSTOM_FONT, "") ?: "",
         customFontName = prefs.getString(KEY_CUSTOM_FONT_NAME, "") ?: "",
         socialPushEnabled = prefs.getBoolean(KEY_SOCIAL_PUSH, true),
-        language = prefs.getString(KEY_LANGUAGE, NekoI18n.SYSTEM) ?: NekoI18n.SYSTEM
+        language = prefs.getString(KEY_LANGUAGE, NekoI18n.SYSTEM) ?: NekoI18n.SYSTEM,
+        festivalTheme = FestivalTheme.entries.firstOrNull { it.name == prefs.getString(KEY_FESTIVAL_THEME, null) }
+            ?: FestivalTheme.AUTO,
+        festivalNetworkTime = prefs.getBoolean(KEY_FESTIVAL_NETWORK, true),
+        festivalZone = prefs.getString(KEY_FESTIVAL_ZONE, null) ?: FestivalZone.AUTO
     )
 
     fun save(s: AppSettings) {
@@ -94,6 +104,9 @@ class SettingsStore(context: Context) {
             .putString(KEY_CUSTOM_FONT_NAME, s.customFontName)
             .putBoolean(KEY_SOCIAL_PUSH, s.socialPushEnabled)
             .putString(KEY_LANGUAGE, s.language)
+            .putString(KEY_FESTIVAL_THEME, s.festivalTheme.name)
+            .putBoolean(KEY_FESTIVAL_NETWORK, s.festivalNetworkTime)
+            .putString(KEY_FESTIVAL_ZONE, s.festivalZone)
             .apply()
     }
 
@@ -131,11 +144,15 @@ class SettingsStore(context: Context) {
         private const val KEY_CUSTOM_FONT_NAME = "custom_font_name"
         private const val KEY_SOCIAL_PUSH = "social_push_enabled"
         private const val KEY_LANGUAGE = "language_tag"
+        private const val KEY_FESTIVAL_THEME = "festival_theme"
+        private const val KEY_FESTIVAL_NETWORK = "festival_network_time"
+        private const val KEY_FESTIVAL_ZONE = "festival_zone"
 
         // 播放状态保存
         private const val KEY_PLAY_QUEUE = "play_queue"
         private const val KEY_PLAY_INDEX = "play_index"
         private const val KEY_PLAY_POSITION = "play_position"
+        private const val KEY_PLAY_MODE = "play_mode"
     }
 
     // ==================== 播放状态保存/恢复 ====================
@@ -146,48 +163,35 @@ class SettingsStore(context: Context) {
         val position: Long
     )
 
+    /** 播放列表变了才存；空的就当没存过，下次打开不会又冒出来。 */
     fun savePlaybackState(queue: List<Song>, currentIndex: Int, position: Long) {
-        val json = gson.toJson(queue)
-        android.util.Log.d("SettingsStore", "保存播放状态到 SharedPreferences：队列 ${queue.size} 首，JSON 长度 ${json.length}")
-        prefs.edit()
-            .putString(KEY_PLAY_QUEUE, json)
-            .putInt(KEY_PLAY_INDEX, currentIndex)
-            .putLong(KEY_PLAY_POSITION, position)
-            .apply()
-        android.util.Log.d("SettingsStore", "播放状态已写入 SharedPreferences")
+        prefs.edit().run {
+            if (queue.isEmpty()) remove(KEY_PLAY_QUEUE) else putString(KEY_PLAY_QUEUE, gson.toJson(queue))
+        }.apply()
+        savePlaybackPosition(currentIndex, position)
     }
+
+    /** 放到哪了，播放时隔几秒就存一次。 */
+    fun savePlaybackPosition(currentIndex: Int, position: Long) =
+        playback.edit().putInt(KEY_PLAY_INDEX, currentIndex).putLong(KEY_PLAY_POSITION, position).apply()
 
     fun loadPlaybackState(): PlaybackState? {
-        val json = prefs.getString(KEY_PLAY_QUEUE, null)
-        if (json == null) {
-            android.util.Log.d("SettingsStore", "SharedPreferences 中没有保存的队列")
-            return null
-        }
-        val index = prefs.getInt(KEY_PLAY_INDEX, 0)
-        val position = prefs.getLong(KEY_PLAY_POSITION, 0)
-
-        android.util.Log.d("SettingsStore", "从 SharedPreferences 读取播放状态：JSON 长度 ${json.length}，索引 $index，进度 $position")
-        return try {
-            val type = object : TypeToken<List<Song>>() {}.type
-            val queue: List<Song> = gson.fromJson(json, type)
-            if (queue.isEmpty()) {
-                android.util.Log.w("SettingsStore", "解析后的队列为空")
-                null
-            } else {
-                android.util.Log.d("SettingsStore", "成功解析播放状态：队列 ${queue.size} 首")
-                PlaybackState(queue, index, position)
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("SettingsStore", "解析播放状态失败", e)
-            null
-        }
+        val json = prefs.getString(KEY_PLAY_QUEUE, null) ?: return null
+        val queue: List<Song> = runCatching {
+            gson.fromJson<List<Song>>(json, object : TypeToken<List<Song>>() {}.type)
+        }.getOrNull().orEmpty()
+        if (queue.isEmpty()) return null
+        return PlaybackState(
+            queue,
+            playback.getInt(KEY_PLAY_INDEX, prefs.getInt(KEY_PLAY_INDEX, 0)),
+            playback.getLong(KEY_PLAY_POSITION, prefs.getLong(KEY_PLAY_POSITION, 0))
+        )
     }
 
-    fun clearPlaybackState() {
-        prefs.edit()
-            .remove(KEY_PLAY_QUEUE)
-            .remove(KEY_PLAY_INDEX)
-            .remove(KEY_PLAY_POSITION)
-            .apply()
-    }
+    fun clearPlaybackState() = savePlaybackState(emptyList(), 0, 0)
+
+    /** 列表循环、单曲循环还是随机。 */
+    var playMode: String
+        get() = playback.getString(KEY_PLAY_MODE, "") ?: ""
+        set(value) = playback.edit().putString(KEY_PLAY_MODE, value).apply()
 }

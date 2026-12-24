@@ -35,7 +35,9 @@ data class MusicPlugin(
 data class PluginState(
     val subscriptions: List<PluginSubscription> = emptyList(),
     val plugins: List<MusicPlugin> = emptyList(),
-    val selectedSource: String = "netease"
+    val selectedSource: String = "netease",
+    /** 内置音源的服务停了，已经替用户关过一次。 */
+    val gatewayOff: Boolean = false
 )
 
 data class PluginSource(val id: String, val name: String, val plugin: MusicPlugin, val platform: String)

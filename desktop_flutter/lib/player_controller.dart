@@ -1,4 +1,3 @@
-import './i18n/tr.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -13,9 +12,61 @@ import 'domain/lyric_aligner.dart';
 import 'domain/lyric_source.dart';
 import 'domain/online_music.dart';
 import 'playback/playback_engine.dart';
+import 'playback/sound_handoff.dart';
 import 'download_controller.dart';
 import 'data/cloud_library.dart';
+import 'data/text_decoder.dart';
+import 'i18n/tr.dart';
 import 'video/bili_music.dart' show isBiliSong;
+
+/// 正在放、准备把声音交给音乐的视频。它变化时（进度、播放、暂停）要通知。
+abstract interface class PlayingVideo implements Listenable, SoundSide {
+  /// 音乐接上了，或者用户不要它了：停掉。
+  void release();
+}
+
+/// 视频正把声音交过来：界面已经是音乐的，声音和进度还是视频的。
+class _Incoming {
+  _Incoming(this.queue, this.index, this.video);
+
+  final List<Track> queue;
+  final int index;
+  final PlayingVideo video;
+  bool cancelled = false;
+
+  Track get track => queue[index];
+}
+
+/// 换声音时的音乐这一方。
+class _MusicSide implements SoundSide {
+  _MusicSide(this._music);
+
+  final PlayerController _music;
+  PlaybackEngine get _engine => _music.engine;
+
+  @override
+  Duration get position => _engine.livePosition;
+  @override
+  Duration get buffered => _engine.buffered;
+  @override
+  Duration get duration => _engine.duration;
+  @override
+  double get rate => _music.rate;
+  @override
+  bool get playing => _engine.playing;
+  @override
+  Future<void> play() async {
+    if (!playing) await _engine.toggle();
+  }
+
+  @override
+  Future<void> pause() => _engine.pause();
+  @override
+  Future<void> seek(Duration position) => _engine.seek(position);
+  @override
+  Future<void> setGain(double gain) =>
+      _engine.setVolume(_music._engineVolume = volumeForGain(_music.volume, gain));
+}
 
 class PlayerController extends ChangeNotifier {
   PlayerController({
@@ -57,13 +108,20 @@ class PlayerController extends ChangeNotifier {
   bool doubleLyrics = true;
   bool fadePlayback = true;
   int fadeMilliseconds = 300;
-  String? error;
+  String? _error;
+
+  /// 要给用户看的错误；歌放不了的原因由播放内核记着，放得了了就自己没了。
+  String? get error => _error ?? engine.error;
   String? _lyricPath;
+  bool _lyricWaiting = false;
   String? _historyPath;
   bool _disposed = false;
   bool _storageReadable = true;
   bool busy = false;
   Future<void> _writes = Future.value();
+
+  /// 排着队还没开始写的那次；期间的改动都由它一起带上，不用每改一下就把整个曲库编码一遍。
+  Future<void>? _nextWrite;
   Future<void> _commands = Future.value();
   Timer? _sleepTimer;
   DateTime? sleepDeadline;
@@ -72,8 +130,18 @@ class PlayerController extends ChangeNotifier {
   int _savedPosition = -1;
   double _engineVolume = 75;
   int _fadeToken = 0;
+  _Incoming? _incoming;
+  (int, bool)? _shown;
+  (String?, bool)? _reported;
 
   PlaybackSession? get _session {
+    if (_incoming case final incoming?) {
+      return PlaybackSession(
+        paths: incoming.queue.map((track) => track.path).toList(),
+        index: incoming.index,
+        position: incoming.video.position,
+      );
+    }
     if (_pendingSession != null) return _pendingSession;
     if (queue.isEmpty ||
         engine.currentPath == null ||
@@ -101,15 +169,19 @@ class PlayerController extends ChangeNotifier {
     'alac',
   ];
 
-  bool get sessionPending => _pendingSession != null;
-  int get queueIndex => _pendingSession?.index ?? engine.index;
-  Duration get position => _pendingSession?.position ?? engine.position;
-  Duration get duration => sessionPending ? Duration.zero : engine.duration;
+  bool get sessionPending => _pendingSession != null && _incoming == null;
+  bool get playing => _incoming?.video.playing ?? engine.playing;
+  int get queueIndex => _incoming?.index ?? _pendingSession?.index ?? engine.index;
+  Duration get position => _incoming?.video.position ?? _pendingSession?.position ?? engine.position;
+  Duration get duration => _incoming?.video.duration ?? (sessionPending ? Duration.zero : engine.duration);
+  Duration get buffered => _incoming?.video.buffered ?? engine.buffered;
   Track? get current {
+    if (_incoming case final incoming?) return incoming.track;
     final session = _pendingSession;
     if (session != null && session.index >= 0 && session.index < queue.length) {
       return queue[session.index];
     }
+    if (engine.currentTrack case final track?) return track;
     if (engine.currentPath == null) return null;
     if (engine.index >= 0 &&
         engine.index < queue.length &&
@@ -119,8 +191,19 @@ class PlayerController extends ChangeNotifier {
     return queue.where((track) => track.path == engine.currentPath).firstOrNull;
   }
 
+  /// 按路径找歌用的表，[tracks] 换了才重建。界面每次刷新都要查几百次，不能每次从头找。
+  Map<String, Track> _byPath = const {};
+  List<Track>? _indexed;
+  Map<String, Track> get _library {
+    if (!identical(_indexed, tracks)) {
+      _byPath = {for (final track in tracks) track.path: track};
+      _indexed = tracks;
+    }
+    return _byPath;
+  }
+
   List<Track> get recent => history
-      .map((path) => tracks.where((track) => track.path == path).firstOrNull)
+      .map((path) => _library[path])
       .nonNulls
       .toList();
 
@@ -233,7 +316,7 @@ class PlayerController extends ChangeNotifier {
       queue = session.paths.map((path) => merged[path]!).toList();
       _pendingSession = session;
       _savedPosition = -1;
-      error = null;
+      _error = null;
       _historyPath = null;
       _lyricPath = null;
       _clearLyrics();
@@ -242,7 +325,7 @@ class PlayerController extends ChangeNotifier {
       await write;
     });
     _commands = command.catchError((Object failure) {
-      error = failure is MusicSearchException
+      _error = failure is MusicSearchException
           ? failure.message
           : tr('播放队列导入未完成，请检查播放内核和存储空间。');
       _notify();
@@ -279,7 +362,7 @@ class PlayerController extends ChangeNotifier {
       }
     } catch (_) {
       _storageReadable = false;
-      error = tr('音乐库读取失败，已保留原数据；本次会话的修改不会覆盖它。');
+      _error = tr('音乐库读取失败，已保留原数据；本次会话的修改不会覆盖它。');
     }
     await perform(() async {
       await engine.setVolume(volume);
@@ -288,9 +371,10 @@ class PlayerController extends ChangeNotifier {
       await engine.setPreferredQuality(preferredQuality);
       await engine.setRepeatMode(repeat);
     });
-    _sessionTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (engine.currentPath == null || _pendingSession != null) return;
-      final position = engine.position.inSeconds;
+    // 正常退出时会存准确的位置，这里只防意外退出
+    _sessionTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_incoming == null && (engine.currentPath == null || _pendingSession != null)) return;
+      final position = this.position.inSeconds;
       if (position != _savedPosition) {
         _savedPosition = position;
         unawaited(_persist().catchError((Object _) {}));
@@ -299,16 +383,11 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _restoreSession({required bool play}) async {
+  Future<void> _restoreSession() async {
     final session = _pendingSession;
     if (session == null || queue.isEmpty) return;
-    await engine.open(queue, session.index, play: false);
-    final offset =
-        engine.duration > Duration.zero && session.position > engine.duration
-        ? engine.duration
-        : session.position;
-    if (offset > Duration.zero) await engine.seek(offset);
-    if (play) await _startWithFade(engine.toggle);
+    _error = null;
+    await _startWithFade(() => engine.open(queue, session.index, start: session.position, skip: true));
     _pendingSession = null;
     _playbackChanged();
     _notify();
@@ -381,13 +460,23 @@ class PlayerController extends ChangeNotifier {
       try {
         await action();
       } catch (failure) {
-        error = failure is MusicSearchException
-            ? failure.message
-            : engine.error ?? tr('操作未完成，请检查音频文件与播放设备。');
+        // 播放内核自己记下的不用再记一遍
+        if (failure is! MusicSearchException || failure.message != engine.error) {
+          _error = failure is MusicSearchException
+              ? failure.message
+              : engine.error ?? tr('操作未完成，请检查音频文件与播放设备。');
+        }
         _notify();
       }
     });
     return _commands;
+  }
+
+  /// 用户又点了别的：视频交接、正在打开的歌、没走完的淡入都不用等了。
+  void _hurry() {
+    cancelIncoming();
+    ++_fadeToken;
+    engine.giveUp();
   }
 
   Future<void> importFiles(List<String> files) async {
@@ -418,7 +507,7 @@ class PlayerController extends ChangeNotifier {
       tracks = imported.values.toList();
       _persist();
     } catch (_) {
-      error = tr('部分文件无法读取，请检查访问权限。');
+      _error = tr('部分文件无法读取，请检查访问权限。');
     } finally {
       busy = false;
       _notify();
@@ -448,60 +537,148 @@ class PlayerController extends ChangeNotifier {
           for (final existing in tracks) existing.path: existing,
           path: track,
         }.values.toList();
-        error = null;
+        _error = null;
         await _persist();
         _notify();
         if (play) await _play([track], 0);
       });
 
-  Future<void> play(List<Track> list, int index) =>
-      perform(() => _play(list, index));
+  /// 放 [list] 的第 [index] 首。[skip] 用在「播放全部」：那首放不了就从后面能放的开始。
+  Future<void> play(List<Track> list, int index, {bool skip = false}) {
+    _hurry();
+    return perform(() => _play(list, index, skip: skip));
+  }
 
-  /// 从 [position] 开始播，用在「视频转成音乐接着听」。
-  /// [play] 为假时只停在那里，不出声。
+  /// 从 [position] 开始播。[play] 为假时只停在那里，不出声。
   Future<void> playFrom(
     List<Track> list,
     int index,
     Duration position, {
     bool play = true,
-  }) => perform(() async {
-    await _play(list, index, position: position, play: play);
-  });
+  }) {
+    _hurry();
+    return perform(() => _play(list, index, position: position, play: play));
+  }
+
+  /// 从正在放的 [video] 手里接过声音，不断开、不重来：界面、歌词马上换成 [list] 里的第 [index] 首，
+  /// 声音先还是视频的，音乐在后面备好、对齐了才换过去。视频暂停着就停在同一处。
+  ///
+  /// 放不出来时一切照旧，视频接着放，返回 false；中途改放别的（切歌、换视频）也是 false。
+  Future<bool> takeOver(List<Track> list, int index, PlayingVideo video) async {
+    if (index < 0 || index >= list.length) return false;
+    cancelIncoming();
+    final incoming = _incoming = _Incoming(List.of(list), index, video);
+    void changed() => _onVideo(incoming);
+    video.addListener(changed);
+    _error = null;
+    _playbackChanged();
+    _notify();
+    var done = false;
+    await perform(() async {
+      if (!incoming.cancelled) done = await _receive(incoming);
+    });
+    video.removeListener(changed);
+    if (identical(_incoming, incoming)) _incoming = null;
+    _playbackChanged();
+    _persist();
+    _notify();
+    return done;
+  }
+
+  Future<bool> _receive(_Incoming incoming) async {
+    final video = incoming.video;
+    if (incoming.queue.length > PlaybackSession.maxQueueLength) {
+      throw MusicSearchException(tr('播放队列最多 100000 项。'));
+    }
+    final start = video.playing ? video.position + SoundHandoff.lead * video.rate : video.position;
+    ++_fadeToken;
+    engine.keepGoing = false;
+    try {
+      await engine.setRepeatMode(repeat);
+      await engine.setVolume(_engineVolume = 0);
+      await engine.open(incoming.queue, incoming.index, play: false, start: start);
+      final known = {for (final track in tracks) track.path: track};
+      for (final track in incoming.queue.where((track) => track.online != null)) {
+        known[track.path] = track;
+      }
+      tracks = known.values.toList();
+      queue = incoming.queue;
+      _pendingSession = null;
+      if (incoming.cancelled) return false;
+      final swapped = await SoundHandoff(
+        from: video,
+        to: _MusicSide(this),
+        cancelled: () => incoming.cancelled || _disposed,
+      ).run(start);
+      if (incoming.cancelled) return false;
+      final playing = video.playing;
+      final at = video.position;
+      video.release();
+      if (!swapped) {
+        // 视频停着，或者快放完、一直对不齐：直接在同一处接上
+        await engine.seek(at);
+        await engine.setVolume(_engineVolume = volume);
+        if (playing) await _startWithFade(engine.toggle);
+      }
+      return true;
+    } finally {
+      engine.keepGoing = true;
+      if (_engineVolume != volume && !_disposed) await engine.setVolume(_engineVolume = volume);
+      // 中途改主意时音乐可能已经静音跑起来了
+      if (incoming.cancelled && engine.playing) await engine.pause();
+    }
+  }
+
+  /// 视频每一帧都报进度，界面不用刷这么勤。
+  void _onVideo(_Incoming incoming) {
+    if (!identical(_incoming, incoming)) return;
+    final shown = (position.inMilliseconds ~/ 100, playing);
+    if (shown == _shown) return;
+    _shown = shown;
+    _notify();
+  }
+
+  /// 不等视频交接了（用户改放别的）：视频停掉；[keepVideo] 是回去接着看视频。
+  void cancelIncoming({bool keepVideo = false}) {
+    final incoming = _incoming;
+    if (incoming == null) return;
+    incoming.cancelled = true;
+    _incoming = null;
+    if (!keepVideo) incoming.video.release();
+  }
 
   Future<void> _play(
     List<Track> list,
     int index, {
     Duration position = Duration.zero,
     bool play = true,
+    bool skip = false,
   }) async {
     if (list.length > PlaybackSession.maxQueueLength) {
       throw       MusicSearchException(tr('播放队列最多 100000 项。'));
     }
     if (list.isEmpty || index < 0 || index >= list.length) return;
-    if (list[index].online == null && !await File(list[index].path).exists()) {
-      error = tr('文件已移动或删除，请重新导入。');
+    if (!skip && list[index].online == null && !await File(list[index].path).exists()) {
+      _error = tr('文件已移动或删除，请重新导入。');
       _notify();
       return;
     }
     final previousQueue = queue;
-    queue = List.of(list);
     final imported = {for (final track in tracks) track.path: track};
     for (final track in list.where((track) => track.online != null)) {
       imported[track.path] = track;
     }
     tracks = imported.values.toList();
-    error = null;
+    _error = null;
     _historyPath = null;
     await engine.setRepeatMode(repeat);
     try {
-      if (position > Duration.zero || !play) {
-        // 先停着打开、跳过去再出声，否则会先听到一小段开头
-        await engine.open(queue, index, play: false);
-        if (position > Duration.zero) await engine.seek(position);
-        if (play) await _startWithFade(engine.toggle);
-      } else {
-        await _startWithFade(() => engine.open(queue, index));
+      Future<void> open() {
+        queue = List.of(list);
+        return engine.open(queue, index, play: play, start: position, skip: skip);
       }
+
+      await (play ? _startWithFade(open) : open());
     } catch (_) {
       queue = previousQueue;
       rethrow;
@@ -512,36 +689,61 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> toggle() => perform(() async {
+  Future<void> toggle() {
+    // 声音还是视频的，暂停和继续也找视频；备好的音乐会停在同一处
+    if (_incoming?.video case final video?) return video.playing ? video.pause() : video.play();
+    if (engine.loading) return engine.toggle();
+    return perform(_toggle);
+  }
+
+  Future<void> _toggle() async {
     if (_pendingSession != null) {
-      await _restoreSession(play: true);
+      await _restoreSession();
     } else if (current == null) {
-      await _play(tracks, 0);
+      await _play(tracks, 0, skip: true);
     } else if (engine.playing) {
       await _pauseWithFade();
     } else {
       await _startWithFade(engine.toggle);
     }
-  });
+  }
 
-  Future<void> pause() => perform(() async {
-    if (!sessionPending || engine.playing) await _pauseWithFade();
-  });
+  Future<void> pause() async {
+    if (_incoming?.video case final video?) return video.pause();
+    if (engine.loading) return engine.pause();
+    await perform(() async {
+      if (!sessionPending || engine.playing) await _pauseWithFade();
+    });
+  }
 
-  Future<void> resume() => perform(() async {
+  Future<void> resume() async {
+    if (_incoming?.video case final video?) return video.play();
+    if (engine.loading) return engine.playing ? null : engine.toggle();
+    await perform(_resume);
+  }
+
+  Future<void> _resume() async {
     if (sessionPending) {
-      await _restoreSession(play: true);
+      await _restoreSession();
     } else if (current == null) {
-      await _play(tracks, 0);
+      await _play(tracks, 0, skip: true);
     } else if (!engine.playing) {
       await _startWithFade(engine.toggle);
     }
-  });
+  }
 
-  Future<void> next() => perform(() => _advance(1));
-  Future<void> previous() => perform(() => _advance(-1));
+  Future<void> next() {
+    _hurry();
+    return perform(() => _advance(1));
+  }
+
+  Future<void> previous() {
+    _hurry();
+    return perform(() => _advance(-1));
+  }
 
   Future<void> _advance(int direction) async {
+    _error = null;
     final session = _pendingSession;
     if (session == null) {
       if (direction > 0) {
@@ -562,10 +764,13 @@ class PlayerController extends ChangeNotifier {
     );
     _persist();
     _notify();
-    await _restoreSession(play: true);
+    await _restoreSession();
   }
 
-  Future<void> seek(Duration target) => perform(() => _seek(target));
+  Future<void> seek(Duration target) {
+    if (_incoming?.video case final video?) return video.seek(target);
+    return perform(() => _seek(target));
+  }
 
   Future<void> _seek(Duration target) async {
     if (current == null) return;
@@ -590,10 +795,13 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> stop() => perform(() async {
-    if (!sessionPending || engine.playing) await _pauseWithFade();
-    await _seek(Duration.zero);
-  });
+  Future<void> stop() {
+    cancelIncoming();
+    return perform(() async {
+      if (!sessionPending || engine.playing) await _pauseWithFade();
+      await _seek(Duration.zero);
+    });
+  }
 
   Future<void> enqueue(Track track) => perform(() async {
     if (queue.length >= PlaybackSession.maxQueueLength) {
@@ -607,7 +815,7 @@ class PlayerController extends ChangeNotifier {
         index: session.index,
         position: session.position,
       );
-      if (!tracks.any((item) => item.path == track.path)) {
+      if (!_library.containsKey(track.path)) {
         tracks = [...tracks, track];
       }
       _persist();
@@ -623,7 +831,7 @@ class PlayerController extends ChangeNotifier {
     await engine.replaceQueue(pending, selected);
     queue = pending;
     if (track.online != null &&
-        !tracks.any((item) => item.path == track.path)) {
+        !_library.containsKey(track.path)) {
       tracks = [...tracks, track];
     }
     _persist();
@@ -718,7 +926,7 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     if (index == selected) {
-      await _play(pending, index.clamp(0, pending.length - 1));
+      await _play(pending, index.clamp(0, pending.length - 1), play: engine.playing, skip: true);
       return;
     }
     await engine.replaceQueue(
@@ -744,7 +952,7 @@ class PlayerController extends ChangeNotifier {
   void Function(Track track, bool favorite)? onFavoriteChanged;
 
   void toggleFavorite(Track track) {
-    if (!tracks.any((item) => item.path == track.path)) {
+    if (!_library.containsKey(track.path)) {
       tracks = [...tracks, track];
     }
     final favorite = !favorites.remove(track.path);
@@ -755,10 +963,18 @@ class PlayerController extends ChangeNotifier {
     onFavoriteChanged?.call(track, favorite);
   }
 
-  String? createPlaylist(String name) {
+  /// 在这台设备上删掉了一个歌单（公开着的要跟着取消公开）。
+  void Function(String id)? onPlaylistDeleted;
+
+  String? createPlaylist(String name, {List<Track> songs = const []}) {
     if (name.trim().isEmpty) return null;
     final id = DateTime.now().microsecondsSinceEpoch.toString();
-    playlists = [...playlists, LocalPlaylist(id: id, name: name.trim())];
+    final added = {for (final track in songs) track.path: track};
+    tracks = [...tracks, ...added.values.where((track) => !_library.containsKey(track.path))];
+    playlists = [
+      ...playlists,
+      LocalPlaylist(id: id, name: name.trim(), paths: added.keys.toList()),
+    ];
     _touch('playlists');
     _persist();
     _notify();
@@ -770,11 +986,12 @@ class PlayerController extends ChangeNotifier {
     _touch('playlists');
     _persist();
     _notify();
+    onPlaylistDeleted?.call(id);
   }
 
   void addToPlaylist(String id, Track track) {
     if (!playlists.any((playlist) => playlist.id == id)) return;
-    if (!tracks.any((item) => item.path == track.path)) {
+    if (!_library.containsKey(track.path)) {
       tracks = [...tracks, track];
     }
     playlists = playlists
@@ -805,12 +1022,24 @@ class PlayerController extends ChangeNotifier {
   }
 
   List<Track> playlistTracks(LocalPlaylist playlist) => playlist.paths
-      .map((path) => tracks.where((track) => track.path == path).firstOrNull)
+      .map((path) => _library[path])
       .nonNulls
       .toList();
 
+  /// 取消静音时回到的音量。
+  double _unmuted = 75;
+  double? _heldVolume;
+
+  /// 开始和结束拖音量滑块。拖到头变成静音时，要记住的是拖之前的音量，不是快到头时的那一点点。
+  void holdVolume() => _heldVolume = volume > 0 ? volume : null;
+  void releaseVolume() => _heldVolume = null;
+
+  void toggleMute() => setVolume(volume > 0 ? 0 : _unmuted);
+
   void setVolume(double value) {
-    volume = value.clamp(0, 100);
+    final next = value.clamp(0, 100).toDouble();
+    if (next == 0 && volume > 0) _unmuted = _heldVolume ?? volume;
+    volume = next;
     ++_fadeToken;
     _engineVolume = volume;
     unawaited(perform(() => engine.setVolume(volume)));
@@ -898,6 +1127,9 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
+  /// 睡眠定时到了；视频不归这里管，靠它一起停。
+  VoidCallback? onSleep;
+
   void setSleepTimer(Duration? duration) {
     _sleepTimer?.cancel();
     sleepDeadline = duration == null ? null : DateTime.now().add(duration);
@@ -905,6 +1137,7 @@ class PlayerController extends ChangeNotifier {
       _sleepTimer = Timer(duration, () {
         sleepDeadline = null;
         unawaited(pause());
+        onSleep?.call();
         _notify();
       });
     }
@@ -912,38 +1145,42 @@ class PlayerController extends ChangeNotifier {
   }
 
   void dismissError() {
-    error = null;
+    _error = null;
+    engine.clearError();
     _notify();
   }
 
   void _playbackChanged() {
-    if (sessionPending) {
-      if (engine.error != null && engine.error != error) {
-        error = engine.error;
-        _notify();
-      }
-      return;
-    }
-    final track = current;
+    final track = sessionPending ? null : current;
     var changed = false;
-    if (track?.path != _lyricPath) {
+    if (!sessionPending && track?.path != _lyricPath) {
       changed = true;
       _lyricPath = track?.path;
       _clearLyrics();
-      if (track != null) unawaited(_readLyrics(track));
+      lyricLoading = _lyricWaiting = track != null;
     }
-    if (track != null && engine.playing && _historyPath != track.path) {
-      changed = true;
-      _historyPath = track.path;
-      history = [
-        track.path,
-        ...history.where((path) => path != track.path),
-      ].take(CloudLibrary.historyLimit).toList();
-      _touch('history');
-      _persist();
+    // 真的打开了再去取歌词、记历史：连点下一首时路过的不算
+    if (track != null && !engine.loading) {
+      if (_lyricWaiting) {
+        _lyricWaiting = false;
+        _error = null;
+        changed = true;
+        unawaited(_readLyrics(track));
+      }
+      if (playing && _historyPath != track.path) {
+        changed = true;
+        _historyPath = track.path;
+        history = [
+          track.path,
+          ...history.where((path) => path != track.path),
+        ].take(CloudLibrary.historyLimit).toList();
+        _touch('history');
+        _persist();
+      }
     }
-    if (engine.error != null && engine.error != error) {
-      error = engine.error;
+    final now = (engine.error, engine.loading);
+    if (now != _reported) {
+      _reported = now;
       changed = true;
     }
     if (changed) _notify();
@@ -960,7 +1197,7 @@ class PlayerController extends ChangeNotifier {
       } else {
         final file = File(paths.setExtension(path, '.lrc'));
         content = await file.exists() && await file.length() <= 2 * 1024 * 1024
-            ? await file.readAsString()
+            ? await decodeText(await file.readAsBytes())
             : '';
       }
       source = SongLyric.decode(content);
@@ -1065,10 +1302,14 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _persist() {
     if (!_storageReadable) return Future.value();
-    final encoded = snapshot.encode();
-    final write = _writes.then((_) => store.write(encoded));
+    if (_nextWrite case final queued?) return queued;
+    final write = _nextWrite = _writes.then((_) {
+      _nextWrite = null;
+      // 退出时已经把最后的状态另外存了，见 dispose
+      return _disposed ? null : store.write(snapshot.encode());
+    });
     _writes = write.catchError((Object failure) {
-      error = tr('保存音乐库失败，请检查磁盘空间与访问权限。');
+      _error = tr('保存音乐库失败，请检查磁盘空间与访问权限。');
       _notify();
     });
     return write;
@@ -1080,7 +1321,10 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
-    unawaited(_persist().catchError((Object _) {}));
+    if (_storageReadable) {
+      final last = snapshot.encode();
+      _writes = _writes.then((_) => store.write(last)).catchError((Object _) {});
+    }
     _disposed = true;
     _sessionTimer?.cancel();
     _sleepTimer?.cancel();

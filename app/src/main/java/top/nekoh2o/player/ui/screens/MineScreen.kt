@@ -27,9 +27,11 @@ import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +42,7 @@ import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.UiState
 import top.nekoh2o.player.ui.a11y.clickableRow
 import top.nekoh2o.player.ui.components.Artwork
+import top.nekoh2o.player.ui.components.AvatarFrame
 import top.nekoh2o.player.ui.components.ChipRow
 import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
 import top.nekoh2o.player.ui.components.DetailTopBar
@@ -71,9 +74,9 @@ class MineCallbacks(
     val onKugou: () -> Unit,
     val onCloudSync: () -> Unit,
     val onCloudFiles: () -> Unit,
-    val onOpenPlaylist: (Int) -> Unit,
+    val onOpenPlaylist: (Playlist) -> Unit,
     val onCreatePlaylist: () -> Unit,
-    val onDeletePlaylist: (Int) -> Unit
+    val onDeletePlaylist: (Playlist) -> Unit
 )
 
 private enum class MinePage { HOME, SETTINGS, NETEASE, KUGOU, KUGOU_LOGIN, CLOUD_SYNC, CLOUD_FILES }
@@ -86,19 +89,27 @@ fun MineScreen(
     onStartSsoLogin: () -> Unit,
     /** 从链接打开的文件分享口令，转到云存储里处理。 */
     cloudShare: String? = null,
-    onCloudShareOpened: () -> Unit = {}
+    onCloudShareOpened: () -> Unit = {},
+    /** 直接去看云存储的「额度」。 */
+    cloudQuota: Boolean = false,
+    onCloudQuotaOpened: () -> Unit = {}
 ) {
     val state by vm.ui.collectAsState()
     val sync by vm.cloudSync.state.collectAsState()
-    var page by remember { mutableStateOf(MinePage.HOME) }
-    LaunchedEffect(cloudShare) { if (cloudShare != null) page = MinePage.CLOUD_FILES }
-    var openedPlaylist by remember { mutableIntStateOf(-1) }
+    val social by vm.socialVm.state.collectAsState()
+    val published = social.published?.keys.orEmpty()
+    var page by rememberSaveable { mutableStateOf(MinePage.HOME) }
+    LaunchedEffect(cloudShare, cloudQuota) { if (cloudShare != null || cloudQuota) page = MinePage.CLOUD_FILES }
+    // 记编号不记位置：云端同步过来时歌单的顺序可能变
+    var openedPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Playlist?>(null) }
     val actions = remember(vm) { vm.songActions { addTarget = it } }
 
-    BackHandler(enabled = page != MinePage.HOME || openedPlaylist in state.playlists.indices) {
-        if (page != MinePage.HOME) page = MinePage.HOME else openedPlaylist = -1
+    val opened = state.playlists.firstOrNull { it.id == openedPlaylist }
+    BackHandler(enabled = page != MinePage.HOME || opened != null) {
+        if (page != MinePage.HOME) page = MinePage.HOME else openedPlaylist = null
     }
 
     when {
@@ -114,13 +125,17 @@ fun MineScreen(
         page == MinePage.CLOUD_FILES -> CloudFilesScreen(
             onLogin = onStartSsoLogin,
             sharedToken = cloudShare,
-            onSharedOpened = onCloudShareOpened
+            onSharedOpened = onCloudShareOpened,
+            showQuota = cloudQuota,
+            onQuotaShown = onCloudQuotaOpened
         ) { page = MinePage.HOME }
-        openedPlaylist in state.playlists.indices -> PlaylistDetail(
-            playlist = state.playlists[openedPlaylist],
+        opened != null -> PlaylistDetail(
+            playlist = opened,
             actions = actions,
-            onRemove = { vm.removeFromPlaylist(openedPlaylist, it) },
-            onBack = { openedPlaylist = -1 }
+            published = opened.id in published,
+            onPublish = { vm.socialVm.openPublish(opened.id) },
+            onRemove = { index, song -> vm.removeFromPlaylist(opened.id, index, song) },
+            onBack = { openedPlaylist = null }
         )
         else -> MineContent(
             state = state,
@@ -132,6 +147,8 @@ fun MineScreen(
             libraryTab = libraryTab,
             onLibraryTab = onLibraryTab,
             actions = actions,
+            published = published,
+            frame = social.preferences?.frame,
             callbacks = remember(vm) {
                 MineCallbacks(
                     onLogin = onStartSsoLogin,
@@ -145,15 +162,34 @@ fun MineScreen(
                     onKugou = { page = MinePage.KUGOU },
                     onCloudSync = { page = MinePage.CLOUD_SYNC },
                     onCloudFiles = { page = MinePage.CLOUD_FILES },
-                    onOpenPlaylist = { openedPlaylist = it },
+                    onOpenPlaylist = { openedPlaylist = it.id },
                     onCreatePlaylist = { creating = true },
-                    onDeletePlaylist = vm::deletePlaylist
+                    onDeletePlaylist = { deleting = it }
                 )
             }
         )
     }
 
     addTarget?.let { song -> AddToPlaylistDialog(vm, song) { addTarget = null } }
+    deleting?.let { playlist ->
+        NekoAlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(tr("删除歌单「{name}」？", "name" to playlist.name)) },
+            text = {
+                val count = "count" to playlist.songs.size
+                Text(
+                    if (playlist.id in published) tr("里面有 {count} 首歌，删除后不能恢复，也不再公开。", count)
+                    else tr("里面有 {count} 首歌，删除后不能恢复。", count)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; vm.deletePlaylist(playlist.id) }) {
+                    Text(tr("删除"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("取消")) } }
+        )
+    }
     if (creating) CreatePlaylistDialog(
         onCreate = { vm.createPlaylist(it) },
         onDismiss = { creating = false }
@@ -167,7 +203,11 @@ fun MineContent(
     libraryTab: LibraryTab,
     onLibraryTab: (LibraryTab) -> Unit,
     actions: SongActions,
-    callbacks: MineCallbacks
+    callbacks: MineCallbacks,
+    /** 公开着的歌单编号。 */
+    published: Set<String> = emptySet(),
+    /** 自己戴着的头像框。 */
+    frame: String? = null
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
         item {
@@ -180,6 +220,7 @@ fun MineContent(
         item {
             ProfileCard(
                 state = state,
+                frame = frame,
                 onLogin = callbacks.onLogin,
                 onLogout = callbacks.onLogout,
                 modifier = Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)
@@ -235,7 +276,7 @@ fun MineContent(
                 state.favorites, state, actions,
                 empty = { EmptyState(Icons.Filled.FavoriteBorder, tr("还没有收藏"), description = tr("点歌曲旁的心形即可收藏。")) }
             )
-            LibraryTab.PLAYLISTS -> playlistList(state.playlists, callbacks)
+            LibraryTab.PLAYLISTS -> playlistList(state.playlists, published, callbacks)
         }
     }
 }
@@ -243,6 +284,7 @@ fun MineContent(
 @Composable
 private fun ProfileCard(
     state: UiState,
+    frame: String?,
     onLogin: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
@@ -258,7 +300,10 @@ private fun ProfileCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NekoSpace.md)
         ) {
-            Artwork(user?.avatar, size = 56.dp, shape = CircleShape, thumbnail = null, placeholder = Icons.Filled.Person)
+            Box(contentAlignment = Alignment.Center) {
+                Artwork(user?.avatar, size = 56.dp, shape = CircleShape, thumbnail = null, placeholder = Icons.Filled.Person)
+                AvatarFrame(frame.takeIf { state.loggedIn }, 56.dp)
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     user?.nickname ?: user?.username ?: tr("未登录"),
@@ -325,7 +370,7 @@ private fun PlayAllRow(count: Int, onPlayAll: () -> Unit) {
     }
 }
 
-private fun LazyListScope.playlistList(playlists: List<Playlist>, callbacks: MineCallbacks) {
+private fun LazyListScope.playlistList(playlists: List<Playlist>, published: Set<String>, callbacks: MineCallbacks) {
     item {
         Row(
             Modifier
@@ -344,7 +389,7 @@ private fun LazyListScope.playlistList(playlists: List<Playlist>, callbacks: Min
     if (playlists.isEmpty()) item {
         EmptyState(Icons.AutoMirrored.Filled.QueueMusic, tr("还没有自己的歌单"), description = tr("新建歌单后，可以在歌曲菜单中把歌加进来。"))
     }
-    itemsIndexed(playlists) { index, playlist ->
+    items(playlists) { playlist ->
         Row(
             Modifier.fillMaxWidth().padding(start = NekoSpace.lg, end = NekoSpace.xs),
             verticalAlignment = Alignment.CenterVertically
@@ -353,7 +398,7 @@ private fun LazyListScope.playlistList(playlists: List<Playlist>, callbacks: Min
                 Modifier
                     .weight(1f)
                     .clickableRow(rowLabel = tr("{name}，{count} 首", "name" to playlist.name, "count" to playlist.songs.size), actionLabel = tr("打开歌单")) {
-                        callbacks.onOpenPlaylist(index)
+                        callbacks.onOpenPlaylist(playlist)
                     }
                     .padding(vertical = NekoSpace.sm),
                 verticalAlignment = Alignment.CenterVertically,
@@ -363,12 +408,16 @@ private fun LazyListScope.playlistList(playlists: List<Playlist>, callbacks: Min
                 Column(Modifier.weight(1f)) {
                     Text(playlist.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        tr("{count} 首", "count" to playlist.songs.size), style = MaterialTheme.typography.bodySmall,
+                        listOfNotNull(
+                            tr("{count} 首", "count" to playlist.songs.size),
+                            tr("已公开").takeIf { playlist.id in published }
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            IconButton(onClick = { callbacks.onDeletePlaylist(index) }) {
+            IconButton(onClick = { callbacks.onDeletePlaylist(playlist) }) {
                 Icon(Icons.Filled.Delete, contentDescription = tr("删除歌单"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -379,11 +428,21 @@ private fun LazyListScope.playlistList(playlists: List<Playlist>, callbacks: Min
 private fun PlaylistDetail(
     playlist: Playlist,
     actions: SongActions,
-    onRemove: (Int) -> Unit,
+    published: Boolean,
+    onPublish: () -> Unit,
+    onRemove: (Int, Song) -> Unit,
     onBack: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
-        DetailTopBar(playlist.name, onBack)
+        DetailTopBar(playlist.name, onBack) {
+            IconButton(onClick = onPublish) {
+                Icon(
+                    Icons.Outlined.Public,
+                    contentDescription = if (published) tr("已公开的歌单") else tr("公开歌单"),
+                    tint = if (published) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                )
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
             if (playlist.songs.isEmpty()) {
                 item { EmptyState(Icons.AutoMirrored.Filled.QueueMusic, tr("歌单是空的"), description = tr("在歌曲菜单中选择「加入歌单」。")) }
@@ -396,7 +455,7 @@ private fun PlaylistDetail(
                         onPlay = { actions.play(song) },
                         onFav = { actions.toggleFav(song) },
                         trailing = {
-                            IconButton(onClick = { onRemove(index) }) {
+                            IconButton(onClick = { onRemove(index, song) }) {
                                 Icon(
                                     Icons.Filled.RemoveCircleOutline, contentDescription = tr("从歌单移除"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant

@@ -10,6 +10,7 @@ import '../cloud_files_page.dart';
 import '../neko_theme.dart';
 import '../widgets/page_layout.dart';
 import '../widgets/horizontal_shelf.dart';
+import '../widgets/still_image.dart';
 import 'video_hub.dart';
 import 'video_login_dialog.dart';
 import 'video_mine_page.dart';
@@ -90,7 +91,7 @@ class _VideoPageState extends State<VideoPage> {
 
   void _onScroll() {
     // 翻页出错后不再随滚动自动重试（否则会一直打接口），由页脚的「重试」触发
-    if (!scrollController.hasClients || loading || !hasMore || error != null) return;
+    if (!mounted || !scrollController.hasClients || loading || !hasMore || error != null) return;
     final position = scrollController.position;
     if (position.pixels > position.maxScrollExtent - 480) {
       unawaited(_load(reset: false));
@@ -151,6 +152,8 @@ class _VideoPageState extends State<VideoPage> {
         loading = false;
         error = null;
       });
+      // 窗口很高时一页填不满，滚动条不会动，要主动接着加载
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
     } catch (failure) {
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -235,7 +238,7 @@ class _VideoPageState extends State<VideoPage> {
                       CircleAvatar(
                         radius: 15,
                         backgroundColor: colors.surfaceContainerHigh,
-                        foregroundImage: account.face.isEmpty ? null : NetworkImage(account.face),
+                        foregroundImage: account.face.isEmpty ? null : StillImage(biliImage(context, account.face, 30)),
                         child: Icon(Icons.person_outline, size: 17, color: colors.onSurfaceVariant),
                       ),
                       const SizedBox(width: 8),
@@ -339,52 +342,59 @@ class _VideoPageState extends State<VideoPage> {
     final colors = Theme.of(context).colorScheme;
     final firstLoad = items.isEmpty && loading;
     if (items.isEmpty && !loading) return _buildEmpty(context);
-    return CustomScrollView(
-      controller: scrollController,
-      slivers: [
-        if (keyword.isEmpty) SliverToBoxAdapter(child: _ContinueWatching(hub: hub, store: store!, gutter: gutter)),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(gutter, NekoSpace.sm, gutter, NekoSpace.lg),
-          sliver: SliverLayoutBuilder(
-            builder: (context, constraints) => SliverGrid(
-              gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
-              delegate: firstLoad
-                  // 首屏用占位卡片代替转圈，内容出来时版面不跳动
-                  ? SliverChildBuilderDelegate((context, index) => const _VideoCardSkeleton(), childCount: 12)
-                  : SliverChildBuilderDelegate(
-                      (context, index) => VideoGridCard(
-                        video: items[index],
-                        hub: hub,
-                        onTap: () => hub.openVideo(context, items[index]),
+    return NotificationListener<ScrollMetricsNotification>(
+      // 窗口变大以后一页又填不满了
+      onNotification: (_) {
+        _onScroll();
+        return false;
+      },
+      child: CustomScrollView(
+        controller: scrollController,
+        slivers: [
+          if (keyword.isEmpty) SliverToBoxAdapter(child: _ContinueWatching(hub: hub, store: store!, gutter: gutter)),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, NekoSpace.sm, gutter, NekoSpace.lg),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) => SliverGrid(
+                gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
+                delegate: firstLoad
+                    // 首屏用占位卡片代替转圈，内容出来时版面不跳动
+                    ? SliverChildBuilderDelegate((context, index) => const _VideoCardSkeleton(), childCount: 12)
+                    : SliverChildBuilderDelegate(
+                        (context, index) => VideoGridCard(
+                          video: items[index],
+                          hub: hub,
+                          onTap: () => hub.openVideo(context, items[index]),
+                        ),
+                        childCount: items.length,
                       ),
-                      childCount: items.length,
-                    ),
-            ),
-          ),
-        ),
-        if (!firstLoad)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: NekoSpace.xxl),
-              child: Center(
-                child: loading
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                    : error != null
-                        ? TextButton.icon(
-                            onPressed: () => unawaited(_load(reset: false)),
-                            icon: const Icon(Icons.refresh, size: 16),
-                            label: Text(tr('加载失败，点击重试')),
-                          )
-                        : !hasMore
-                            ? Text(
-                                tr('— 已经到底啦 —'),
-                                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
-                              )
-                            : const SizedBox(height: 22),
               ),
             ),
           ),
-      ],
+          if (!firstLoad)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: NekoSpace.xxl),
+                child: Center(
+                  child: loading
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                      : error != null
+                          ? TextButton.icon(
+                              onPressed: () => unawaited(_load(reset: false)),
+                              icon: const Icon(Icons.refresh, size: 16),
+                              label: Text(tr('加载失败，点击重试')),
+                            )
+                          : !hasMore
+                              ? Text(
+                                  tr('— 已经到底啦 —'),
+                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                                )
+                              : const SizedBox(height: 22),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

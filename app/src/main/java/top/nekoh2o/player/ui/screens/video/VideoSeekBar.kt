@@ -22,7 +22,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import top.nekoh2o.player.data.bilibili.BiliChapter
 import top.nekoh2o.player.i18n.NekoI18n.tr
+import top.nekoh2o.player.ui.festival.lanternThumb
+import top.nekoh2o.player.ui.theme.LocalFestive
 
 private val ThumbRadius = 8.dp
 
@@ -39,9 +42,12 @@ internal fun VideoSeekBar(
     /** 正在拖到的时间；松手或取消后为 null。 */
     onPreview: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 章节之间断开一点。 */
+    chapters: List<BiliChapter> = emptyList()
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val festive = LocalFestive.current
     val label = tr("播放进度")
     var dragging by remember { mutableStateOf(false) }
     val duration by rememberUpdatedState(durationMs)
@@ -104,14 +110,26 @@ internal fun VideoSeekBar(
         val span = (size.width - inset * 2).coerceAtLeast(0f)
         fun x(ms: Long): Float =
             if (durationMs <= 0L) inset else inset + span * (ms.toFloat() / durationMs).coerceIn(0f, 1f)
-        fun line(color: Color, to: Float) =
-            drawLine(color, Offset(inset, y), Offset(to, y), 3.dp.toPx(), StrokeCap.Round)
+        val gap = 1.dp.toPx()
+        val cuts = if (durationMs > 0L) chapters.drop(1).map { x(it.startMs) } else emptyList()
+        fun line(color: Color, to: Float) {
+            var from = inset
+            for (cut in cuts + (inset + span + gap)) {
+                val end = minOf(cut - gap, to)
+                if (end > from) {
+                    drawLine(color, Offset(from, y), Offset(end, y), 3.dp.toPx(), if (cuts.isEmpty()) StrokeCap.Round else StrokeCap.Butt)
+                }
+                from = maxOf(from, cut + gap)
+            }
+        }
 
         line(Color.White.copy(alpha = 0.28f), inset + span)
         if (durationMs > 0L) {
             line(Color.White.copy(alpha = 0.4f), x(bufferedMs))
             line(accent, x(positionMs))
-            drawCircle(Color.White, if (dragging) inset else inset * 0.7f, Offset(x(positionMs), y))
+            val thumb = Offset(x(positionMs), y)
+            if (festive) lanternThumb(thumb, (if (dragging) 21 else 17).dp.toPx())
+            else drawCircle(Color.White, if (dragging) inset else inset * 0.7f, thumb)
         }
     }
 }

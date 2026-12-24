@@ -17,7 +17,8 @@ import top.nekoh2o.player.data.repo.KugouRepository
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.plugins.PluginMusicRepository
 import top.nekoh2o.player.data.plugins.PluginStore
-import kotlinx.coroutines.CancellationException
+import java.io.IOException
+import top.nekoh2o.player.data.attempt
 
 /**
  * 搜索功能 ViewModel
@@ -32,8 +33,7 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestJob: Job? = null
     private var searchOffset = 0
     private var searchKeyword = ""
-    private var searchLoading = false
-    private var pluginPage = 1
+    private var page = 0
 
     /**
      * 搜索建议（防抖 300ms）
@@ -61,101 +61,35 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * 执行搜索
-     */
-    suspend fun search(
-        keyword: String,
-        searchType: SearchType,
-        musicSource: String
-    ): SearchResult {
+    /** 从头搜索。取不到时 [SearchResult.error] 说明原因，和「没有结果」分开。 */
+    suspend fun search(keyword: String, searchType: SearchType, musicSource: String): SearchResult {
         val kw = keyword.trim()
         if (kw.isEmpty()) return SearchResult()
-
         searchKeyword = kw
         searchOffset = 0
-        pluginPage = 1
-
-        if (PluginStore.isPluginSource(musicSource)) {
-            if (searchType != SearchType.SONG) return SearchResult(error = tr("此音源仅支持单曲搜索"))
-            return try {
-                val result = pluginRepo.search(musicSource, kw, pluginPage)
-                SearchResult(songs = result.songs, hasMore = result.hasMore)
-            } catch (failure: CancellationException) { throw failure }
-            catch (failure: Exception) { SearchResult(error = failure.message ?: tr("音源搜索失败")) }
-        }
-
-        return when (searchType) {
-            SearchType.SONG -> {
-                val list = if (musicSource == "kugou") {
-                    runCatching { kgRepo.search(kw, 1) }.getOrDefault(emptyList())
-                } else {
-                    runCatching { repo.search(kw, 0) }.getOrDefault(emptyList())
-                }
-                searchOffset = list.size
-                SearchResult(songs = list, hasMore = list.size >= 30)
-            }
-            SearchType.ARTIST -> {
-                val list = runCatching { repo.searchArtist(kw, 0) }.getOrDefault(emptyList())
-                searchOffset = list.size
-                SearchResult(artists = list, hasMore = list.size >= 30)
-            }
-            SearchType.ALBUM -> {
-                val list = runCatching { repo.searchAlbum(kw, 0) }.getOrDefault(emptyList())
-                searchOffset = list.size
-                SearchResult(albums = list, hasMore = list.size >= 30)
-            }
-        }
+        page = 0
+        return next(searchType, musicSource)
     }
 
-    /**
-     * 加载更多搜索结果
-     */
-    suspend fun loadMore(
-        searchType: SearchType,
-        musicSource: String,
-        hasMore: Boolean
-    ): SearchResult {
-        if (searchLoading || !hasMore || searchKeyword.isEmpty()) {
-            return SearchResult()
-        }
+    /** 接着上次搜索的后面加载。没取到时还能再试。 */
+    suspend fun loadMore(searchType: SearchType, musicSource: String): SearchResult = next(searchType, musicSource)
 
-        searchLoading = true
-        return try {
-            if (PluginStore.isPluginSource(musicSource)) {
-                val result = pluginRepo.search(musicSource, searchKeyword, pluginPage + 1)
-                pluginPage += 1
-                return SearchResult(songs = result.songs, hasMore = result.hasMore)
-            }
-            when (searchType) {
-                SearchType.SONG -> {
-                    val more = if (musicSource == "kugou") {
-                        val page = (searchOffset / 30) + 1
-                        runCatching { kgRepo.search(searchKeyword, page) }.getOrDefault(emptyList())
-                    } else {
-                        runCatching { repo.search(searchKeyword, searchOffset) }.getOrDefault(emptyList())
-                    }
-                    searchOffset += more.size
-                    SearchResult(songs = more, hasMore = more.size >= 30)
-                }
-                SearchType.ARTIST -> {
-                    val more = runCatching { repo.searchArtist(searchKeyword, searchOffset) }
-                        .getOrDefault(emptyList())
-                    searchOffset += more.size
-                    SearchResult(artists = more, hasMore = more.size >= 30)
-                }
-                SearchType.ALBUM -> {
-                    val more = runCatching { repo.searchAlbum(searchKeyword, searchOffset) }
-                        .getOrDefault(emptyList())
-                    searchOffset += more.size
-                    SearchResult(albums = more, hasMore = more.size >= 30)
-                }
-            }
-        } catch (failure: CancellationException) { throw failure }
-        catch (failure: Exception) { SearchResult(error = failure.message ?: tr("加载音源失败")) }
-        finally {
-            searchLoading = false
+    private suspend fun next(type: SearchType, source: String): SearchResult = attempt { fetch(type, source, page + 1) }
+        .onSuccess {
+            page++
+            searchOffset += it.songs.size + it.artists.size + it.albums.size
         }
+        .getOrElse { SearchResult(hasMore = page > 0, error = it.message?.ifBlank { null } ?: tr("搜索没有成功")) }
+
+    private suspend fun fetch(type: SearchType, source: String, page: Int): SearchResult = when {
+        PluginStore.isPluginSource(source) -> {
+            if (type != SearchType.SONG) throw IOException(tr("此音源仅支持单曲搜索"))
+            pluginRepo.search(source, searchKeyword, page).let { SearchResult(songs = it.songs, hasMore = it.hasMore) }
+        }
+        type == SearchType.ARTIST -> repo.searchArtist(searchKeyword, searchOffset).let { SearchResult(artists = it, hasMore = it.size >= PAGE) }
+        type == SearchType.ALBUM -> repo.searchAlbum(searchKeyword, searchOffset).let { SearchResult(albums = it, hasMore = it.size >= PAGE) }
+        else -> (if (source == "kugou") kgRepo.search(searchKeyword, page) else repo.search(searchKeyword, searchOffset))
+            .let { SearchResult(songs = it, hasMore = it.size >= PAGE) }
     }
 
     /**
@@ -176,22 +110,20 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 获取歌手热门歌曲
      */
-    suspend fun getArtistTopSongs(artistId: Long): List<Song> {
-        return runCatching { repo.artistTopSongs(artistId) }.getOrDefault(emptyList())
-    }
+    suspend fun getArtistTopSongs(artistId: Long): Result<List<Song>> = attempt { repo.artistTopSongs(artistId) }
 
     /**
      * 获取专辑详情
      */
-    suspend fun getAlbumDetail(albumId: Long): List<Song> {
-        return runCatching { repo.albumSongs(albumId) }.getOrDefault(emptyList())
-    }
+    suspend fun getAlbumDetail(albumId: Long): Result<List<Song>> = attempt { repo.albumSongs(albumId) }
 
     /**
      * 获取歌单详情
      */
-    suspend fun getPlaylistDetail(playlistId: Long): List<Song> {
-        return runCatching { repo.playlistTracks(playlistId) }.getOrDefault(emptyList())
+    suspend fun getPlaylistDetail(playlistId: Long): Result<List<Song>> = attempt { repo.playlistTracks(playlistId) }
+
+    private companion object {
+        const val PAGE = 30
     }
 }
 
@@ -204,7 +136,9 @@ data class SearchResult(
     val albums: List<AlbumItem> = emptyList(),
     val hasMore: Boolean = false,
     val error: String? = null
-)
+) {
+    val isEmpty get() = songs.isEmpty() && artists.isEmpty() && albums.isEmpty()
+}
 
 /**
  * 推荐结果

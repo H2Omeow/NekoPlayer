@@ -889,7 +889,8 @@ static void channel_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     const bool enable = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(args);
     if (enable) gtk_window_fullscreen(self->main_window);
     else gtk_window_unfullscreen(self->main_window);
-  } else if (method == "state") update(self, fl_method_call_get_args(call));
+  } else if (method == "show") gtk_window_present(self->main_window);
+  else if (method == "state") update(self, fl_method_call_get_args(call));
   else if (method == "notify") show_notification(self, fl_method_call_get_args(call));
   else if (method == "dispose") {
     stop_tray(self);

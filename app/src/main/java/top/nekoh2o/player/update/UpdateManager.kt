@@ -122,12 +122,15 @@ object UpdateManager {
     /** 手动检查：结果写进 [state]，忽略过的版本也照常显示。 */
     suspend fun checkNow(context: Context) {
         if (_state.value == UpdateState.Checking) return
+        val before = _state.value
         _state.value = UpdateState.Checking
         _state.value = try {
             val release = checker.latest(sources(context))
             if (UpdateChecker.isNewer(release.version, currentVersion(context))) UpdateState.Available(release)
             else UpdateState.UpToDate(release.version)
         } catch (e: CancellationException) {
+            // 离开了关于页：检查没做完，不能一直停在「正在检查…」，否则再也点不了
+            _state.value = before
             throw e
         } catch (e: Exception) {
             Log.w("UpdateManager", "检查更新失败", e)

@@ -1,9 +1,13 @@
 package top.nekoh2o.player.data.store
 
 import android.content.Context
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
+@Serializable
 data class WatchEntry(
     val bvid: String,
     val aid: Long = 0,
@@ -24,13 +28,14 @@ class VideoHistoryStore(context: Context) {
 
     private val prefs = context.applicationContext
         .getSharedPreferences("video_history", Context.MODE_PRIVATE)
-    private val gson = Gson()
+    private val entries = ListSerializer(WatchEntry.serializer())
 
     fun list(): List<WatchEntry> {
         val raw = prefs.getString(KEY, null) ?: return emptyList()
-        val type = object : TypeToken<List<WatchEntry>>() {}.type
-        return runCatching { gson.fromJson<List<WatchEntry>>(raw, type) }.getOrNull().orEmpty()
-            .sortedByDescending { it.updatedAt }
+        return runCatching {
+            val saved = StoredJson.parseToJsonElement(raw).jsonArray.map { it.jsonObject.withFieldNames(OLD_FIELDS) }
+            StoredJson.decodeFromJsonElement(entries, JsonArray(saved))
+        }.getOrDefault(emptyList()).sortedByDescending { it.updatedAt }
     }
 
     fun resumeCandidates(limit: Int = 10): List<WatchEntry> =
@@ -41,12 +46,15 @@ class VideoHistoryStore(context: Context) {
     fun upsert(entry: WatchEntry) {
         // 最新的放最前：记录满了以后砍掉的才是最旧的，而不是刚写进去的这条
         val updated = listOf(entry.copy(updatedAt = System.currentTimeMillis())) + list().filter { it.bvid != entry.bvid }
-        prefs.edit().putString(KEY, gson.toJson(updated.take(MAX))).apply()
+        save(updated.take(MAX))
     }
 
     fun remove(bvid: String) {
-        val updated = list().filter { it.bvid != bvid }
-        prefs.edit().putString(KEY, gson.toJson(updated)).apply()
+        save(list().filter { it.bvid != bvid })
+    }
+
+    private fun save(updated: List<WatchEntry>) {
+        prefs.edit().putString(KEY, StoredJson.encodeToString(entries, updated)).apply()
     }
 
     fun clear() {
@@ -56,5 +64,6 @@ class VideoHistoryStore(context: Context) {
     private companion object {
         const val KEY = "entries"
         const val MAX = 100
+        val OLD_FIELDS = listOf("bvid", "aid", "cid", "title", "cover", "upName", "durationSec", "positionMs", "updatedAt")
     }
 }

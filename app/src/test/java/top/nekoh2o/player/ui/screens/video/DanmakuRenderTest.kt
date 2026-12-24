@@ -48,7 +48,7 @@ class DanmakuRenderTest {
         val item = DanmakuItem(id = 1, progressMs = 1000, mode = 5, fontSize = 36, color = 0xFFFFFF, content = "IIII", weight = 10)
         activity.setContent {
             Box(Modifier.fillMaxSize().background(Color(0xFF2050A0))) {
-                DanmakuOverlay(listOf(item), settings, { 2000L })
+                DanmakuOverlay(listOf(item), settings, playing = false, positionProvider = { 2000L })
             }
         }
         val looper = shadowOf(Looper.getMainLooper())

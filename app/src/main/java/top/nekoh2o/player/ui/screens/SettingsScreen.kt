@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.AudioEffectEngine
 import top.nekoh2o.player.data.model.BgSource
+import top.nekoh2o.player.data.model.FestivalTheme
 import top.nekoh2o.player.diagnostics.AppDataExporter
 import top.nekoh2o.player.diagnostics.CrashLog
 import top.nekoh2o.player.diagnostics.DiagnosticsReporter
@@ -94,8 +96,8 @@ enum class SettingsDestination(private val rawTitle: String) {
 @Composable
 fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     val sync by vm.cloudSync.state.collectAsState()
-    // 子页面栈：从分类页进入缓存 / 下载管理后，返回时回到分类页
-    var stack by remember { mutableStateOf(listOf<SettingsDestination>()) }
+    // 子页面栈：从分类页进入缓存 / 下载管理后，返回时回到分类页。换语言会重建界面，要留在原来的页面
+    var stack by rememberSaveable { mutableStateOf(listOf<SettingsDestination>()) }
     var cookieProvider by remember { mutableStateOf<String?>(null) }
     val open: (SettingsDestination) -> Unit = { stack = stack + it }
     val back: () -> Unit = { stack = stack.dropLast(1) }
@@ -115,7 +117,7 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 if (it.first == NekoI18n.SYSTEM) tr("跟随系统") else it.second
             }
             val fxLabel = when (state.settings.audioEffects.engine) {
-                AudioEffectEngine.NONE -> tr("关闭")
+                AudioEffectEngine.NONE -> tr("已关闭")
                 AudioEffectEngine.SYSTEM -> tr("系统音效")
                 AudioEffectEngine.NATIVE_CPP -> tr("专业音效")
             }
@@ -320,6 +322,7 @@ private fun PersonalizationSettings(vm: PlayerViewModel, s: AppSettings) {
             }
         )
     }
+    FestivalThemeSetting(s.festivalTheme, vm::setFestivalTheme)
     SettingsSection(title = tr("布局")) {
         SettingsSwitchTile(
             title = tr("横屏模式"),
@@ -398,6 +401,26 @@ private fun PersonalizationSettings(vm: PlayerViewModel, s: AppSettings) {
             title = tr("模糊强度"), value = s.fpBlurRadius.toFloat(), valueLabel = "${s.fpBlurRadius}px",
             onValueChange = { vm.setFpBlurRadius(it.toInt()) }, valueRange = 0f..40f
         )
+    }
+}
+
+@Composable
+internal fun FestivalThemeSetting(theme: FestivalTheme, onChange: (FestivalTheme) -> Unit) {
+    SettingsSection(title = tr("节日")) {
+        SettingsControlTile(
+            title = tr("节日主题"),
+            subtitle = when (theme) {
+                FestivalTheme.AUTO -> tr("12 月 24 日到 1 月 3 日换上红金配色，主页显示跨年倒计时")
+                FestivalTheme.ALWAYS -> tr("一直用红金配色，倒计时只在元旦前后显示")
+                FestivalTheme.OFF -> tr("元旦前后也不换颜色，不显示倒计时")
+            }
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
+                NekoChip(tr("自动"), theme == FestivalTheme.AUTO, { onChange(FestivalTheme.AUTO) })
+                NekoChip(tr("一直打开"), theme == FestivalTheme.ALWAYS, { onChange(FestivalTheme.ALWAYS) })
+                NekoChip(tr("不开启"), theme == FestivalTheme.OFF, { onChange(FestivalTheme.OFF) })
+            }
+        }
     }
 }
 

@@ -10,6 +10,7 @@ import '../domain/online_music.dart';
 import 'kugou_account_page.dart';
 import 'neko_theme.dart';
 import 'widgets/settings_list.dart';
+import 'widgets/text_entry_dialog.dart';
 
 class AccountsPanel extends StatefulWidget {
   const AccountsPanel({super.key, required this.catalog});
@@ -121,45 +122,15 @@ class _AccountsPanelState extends State<AccountsPanel> {
   Future<void> importCookie(MusicProvider provider) async {
     generation++;
     setState(() => qr = null);
-    final input = TextEditingController();
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('导入{provider} Cookie', {'provider': provider.label})),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-                    Text(tr('仅导入你自己的账号凭据。凭据保存在系统密钥环，不上传至本站。')),
-              const SizedBox(height: 12),
-              TextField(
-                controller: input,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  labelText: 'Cookie',
-                  hintText: 'name=value; name=value',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child:       Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, input.text),
-            child:       Text(tr('导入')),
-          ),
-        ],
-      ),
+    final value = await showTextEntryDialog(
+      context,
+      title: tr('导入{provider} Cookie', {'provider': provider.label}),
+      note: tr('仅导入你自己的账号凭据。凭据保存在系统密钥环，不上传至本站。'),
+      label: 'Cookie',
+      hint: 'name=value; name=value',
+      confirm: tr('导入'),
+      secret: true,
     );
-    input.dispose();
     if (!mounted || value == null) return;
     await action(() async {
       final cookies = AccountStore.parseCookies(value);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
+import '../toast.dart';
 import 'video_login_dialog.dart';
 
 void showBiliLogin(BuildContext context, BiliClient client) => showDialog<void>(
@@ -33,13 +34,10 @@ String biliActionError(BiliClient client, String action, Object failure) {
 
 /// 提示互动失败；是登录的问题时直接给登录入口。
 void showBiliActionError(BuildContext context, BiliClient client, String action, Object failure) {
-  final needsLogin = failure is BiliException && (failure.needsLogin || failure.code == BiliException.noCsrf);
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(biliActionError(client, action, failure)),
-        action: needsLogin ? SnackBarAction(label: tr('登录'), onPressed: () => showBiliLogin(context, client)) : null,
-      ),
-    );
+  final message = biliActionError(client, action, failure);
+  if (failure is BiliException && (failure.needsLogin || failure.code == BiliException.noCsrf)) {
+    showActionToast(context, message, label: tr('登录'), onPressed: (context) => showBiliLogin(context, client));
+  } else {
+    showVideoToast(context, message);
+  }
 }

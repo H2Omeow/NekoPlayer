@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -186,6 +187,12 @@ fun AboutSettings() {
             subtitle = "player.nekoh2o.top",
             icon = Icons.Outlined.Language,
             onClick = { openLink(context, SITE_URL) }
+        )
+        SettingsTile(
+            title = tr("许可证"),
+            subtitle = tr("软件免费，源代码公开，不可二次分发。使用 PolyForm Strict 1.0.0 许可证，全文在 GitHub 项目页的 LICENSE 文件里。"),
+            icon = Icons.Outlined.Description,
+            onClick = { openLink(context, "${UpdateChecker.REPO_URL}/blob/main/LICENSE") }
         )
     }
 

@@ -13,10 +13,15 @@ const MAX_LINES = 1000;
 const KEEP_VERSIONS = 20;
 const WRITES_PER_HOUR = 60;
 const MAX_MINE = 1000;
+const MB = 1024 * 1024;
+const MAX_USER_BYTES = 20 * MB;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const TIMED = /^\[(?:\d{1,3}:\d{2}(?:[.:]\d{1,3})?|\d{1,9},\d{1,9})\]/;
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+
+/** 所有人的歌词加起来最多占多少，环境变量 LYRICS_MAX_MB 可以改。 */
+const totalLimit = () => (Number(process.env.LYRICS_MAX_MB) > 0 ? Number(process.env.LYRICS_MAX_MB) : 200) * MB;
 
 const videoKey = (value) => {
   const match = /^(BV[0-9A-Za-z]{10})(?:_p(\d{1,4}))?$/.exec(typeof value === 'string' ? value : '');
@@ -42,7 +47,7 @@ const identity = (user) => {
   return { id: String(user.id), name: String(user.username || '用户').slice(0, 80) };
 };
 
-export function createLyricStore(filename, { now = () => Date.now() } = {}) {
+export function createLyricStore(filename, { now = () => Date.now(), maxBytes = totalLimit(), maxUserBytes = MAX_USER_BYTES } = {}) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(filename);
   if (filename !== ':memory:') chmodSync(filename, 0o600);
@@ -58,6 +63,7 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
       created INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS lyric_video ON lyrics(video, version DESC);
+    CREATE INDEX IF NOT EXISTS lyric_author ON lyrics(author);
     CREATE TABLE IF NOT EXISTS my_lyrics (
       user TEXT NOT NULL,
       video TEXT NOT NULL,
@@ -91,6 +97,21 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
     if (used >= WRITES_PER_HOUR) fail(429, '操作过于频繁，请稍后再试');
     db.prepare('INSERT INTO lyric_writes VALUES(?,?)').run(uid, now());
   };
+  const bytes = Buffer.byteLength;
+  const SIZE = 'COALESCE(SUM(octet_length(lyric) + octet_length(translation)), 0) AS n';
+  const pragma = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
+  // 删掉的歌词会空出页来再用，不算占用
+  const used = () => (pragma('page_count') - pragma('freelist_count')) * pragma('page_size');
+  let warned = 0;
+  /** 满了就不收新的，已经存着的照常能看，也不删任何人的。 */
+  const checkTotal = (adding) => {
+    if (used() + adding <= maxBytes) return;
+    if (now() - warned > 3600 * 1000) {
+      warned = now();
+      console.error(`[歌词] 占用到了上限 ${Math.round(maxBytes / MB)} MB，新的歌词存不进去。要放宽就改 LYRICS_MAX_MB`);
+    }
+    fail(409, '服务器上存歌词的地方满了，暂时不能保存');
+  };
   return {
     get(video, user) { return dto(latest(videoKey(video)), user?.id ? String(user.id) : ''); },
     save({ video, lyric, translation } = {}, user) {
@@ -105,6 +126,10 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
         const current = latest(key);
         // 内容一样就不占一个版本
         if (current && current.lyric === main && current.translation === extra) return dto(current, auth.id);
+        const adding = bytes(main) + bytes(extra);
+        const own = db.prepare(`SELECT ${SIZE} FROM lyrics WHERE author=?`).get(auth.id).n;
+        if (own + adding > maxUserBytes) fail(409, '你共享的歌词已经满了');
+        checkTotal(adding);
         db.prepare('INSERT INTO lyrics(video,author,name,lyric,translation,created) VALUES(?,?,?,?,?,?)')
           .run(key, auth.id, auth.name, main, extra, now());
         db.prepare(`DELETE FROM lyrics WHERE video=? AND version NOT IN
@@ -135,7 +160,10 @@ export function createLyricStore(filename, { now = () => Date.now() } = {}) {
       return transaction(() => {
         throttle(auth.id);
         const count = db.prepare('SELECT COUNT(*) AS n FROM my_lyrics WHERE user=? AND video<>?').get(auth.id, key).n;
-        if (count >= MAX_MINE) fail(409, '账号里同步的歌词已经满了');
+        const adding = bytes(main) + bytes(extra);
+        const own = db.prepare(`SELECT ${SIZE} FROM my_lyrics WHERE user=? AND video<>?`).get(auth.id, key).n;
+        if (count >= MAX_MINE || own + adding > maxUserBytes) fail(409, '账号里同步的歌词已经满了');
+        checkTotal(adding);
         db.prepare(`INSERT INTO my_lyrics(user,video,lyric,translation,updated) VALUES(?,?,?,?,?)
           ON CONFLICT(user,video) DO UPDATE SET lyric=excluded.lyric, translation=excluded.translation, updated=excluded.updated`)
           .run(auth.id, key, main, extra, now());

@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../data/native_music_catalog.dart';
+import '../desktop_integration.dart' show VideoRemote;
 import '../diagnostics/crash_log.dart';
 import '../diagnostics/mpv_logging.dart';
 import '../domain/online_music.dart';
@@ -23,6 +24,7 @@ class MusicVideosPage extends StatefulWidget {
     required this.catalog,
     required this.pauseMusic,
     this.onOpenBili,
+    this.onRemote,
     this.provider = MusicProvider.netease,
     this.volume = 75,
   });
@@ -31,6 +33,8 @@ class MusicVideosPage extends StatefulWidget {
 
   /// B 站的视频用软件自己的视频页播放（清晰度、弹幕、评论都在那里）。
   final void Function(BuildContext context, MusicVideo video)? onOpenBili;
+  /// MV 开着时把它交给媒体键和系统媒体面板，否则按一下播放键，音乐会盖着 MV 响起来。
+  final void Function(VideoRemote? mv)? onRemote;
   final MusicProvider provider;
   final double volume;
   @override
@@ -40,7 +44,7 @@ class MusicVideosPage extends StatefulWidget {
 class _MusicVideosPageState extends State<MusicVideosPage> {
   late final VideoSearchController search = VideoSearchController(
     widget.catalog.searchVideos,
-    provider: widget.provider,
+    provider: MusicProvider.official.contains(widget.provider) ? widget.provider : MusicProvider.netease,
   );
   final input = TextEditingController();
   bool resolving = false;
@@ -66,8 +70,10 @@ class _MusicVideosPageState extends State<MusicVideosPage> {
         MaterialPageRoute<void>(
           builder: (_) => _VideoPlaybackPage(
             uri: uri,
-            title: video.title,
+            resolve: () => widget.catalog.videoUrl(video),
+            video: video,
             volume: widget.volume,
+            onRemote: widget.onRemote,
           ),
         ),
       );
@@ -127,7 +133,7 @@ class _MusicVideosPageState extends State<MusicVideosPage> {
                       spacing: NekoSpace.sm,
                       runSpacing: NekoSpace.sm,
                       children: [
-                        for (final provider in MusicProvider.values)
+                        for (final provider in MusicProvider.official)
                           ChoiceChip(
                             label: Text(provider.label),
                             selected: search.provider == provider,
@@ -153,7 +159,7 @@ class _MusicVideosPageState extends State<MusicVideosPage> {
                 child: EmptyState(
                   icon: Icons.smart_display_outlined,
                   title: tr('搜索音乐 MV'),
-                  description: tr('由内置 Animemusic 插件提供，无需登录本站。播放视频时会暂停音乐。'),
+                  description: tr('网易云、酷狗和 B站 的 MV 都能搜，播放时会暂停音乐。'),
                 ),
               )
             else ...[
@@ -273,12 +279,18 @@ class _VideoCard extends StatelessWidget {
 class _VideoPlaybackPage extends StatefulWidget {
   const _VideoPlaybackPage({
     required this.uri,
-    required this.title,
+    required this.resolve,
+    required this.video,
     required this.volume,
+    this.onRemote,
   });
   final Uri uri;
-  final String title;
+
+  /// 地址会过期，重试时重新取一个。
+  final Future<Uri> Function() resolve;
+  final MusicVideo video;
   final double volume;
+  final void Function(VideoRemote? mv)? onRemote;
   @override
   State<_VideoPlaybackPage> createState() => _VideoPlaybackPageState();
 }
@@ -286,10 +298,11 @@ class _VideoPlaybackPage extends StatefulWidget {
 class _VideoPlaybackPageState extends State<_VideoPlaybackPage> {
   late final Player player;
   late final VideoController video;
-  StreamSubscription<String>? errors;
-  StreamSubscription<PlayerLog>? logs;
-  late final Future<void> ready;
+  late final List<StreamSubscription<void>> subscriptions;
+  late Future<void> ready;
+  late final remote = _MvRemote(player, widget.video);
   String? error;
+  Duration troubleAt = Duration.zero;
 
   @override
   void initState() {
@@ -303,37 +316,70 @@ class _VideoPlaybackPageState extends State<_VideoPlaybackPage> {
     );
     video = createDesktopVideoController(
       player,
-      onOutputError: () {
-        if (mounted) {
-          setState(() => error = tr('视频解码失败，请检查视频地址与播放依赖。'));
-        }
-      },
+      onOutputError: () => showTrouble(tr('视频解码失败，请检查视频地址与播放依赖。')),
     );
-    logs = attachMpvLog(player, 'mpv-video');
-    errors = player.stream.error.listen((message) {
-      CrashLog.error('mpv-video', 'playback error: $message');
-      if (mounted) setState(() => error = tr('视频解码失败，请检查视频地址与播放依赖。'));
+    subscriptions = [
+      attachMpvLog(player, 'mpv-video'),
+      player.stream.error.listen((message) {
+        CrashLog.error('mpv-video', 'playback error: $message');
+        showTrouble(tr('视频解码失败，请检查视频地址与播放依赖。'));
+      }),
+      player.stream.playing.listen((_) => widget.onRemote?.call(remote)),
+      // 报过错但还在往前放，就是自己好了
+      player.stream.position.listen((position) {
+        remote.moved();
+        if (error != null && position - troubleAt > const Duration(seconds: 1)) {
+          setState(() => error = null);
+        }
+      }),
+    ];
+    ready = open();
+  }
+
+  void showTrouble(String message) {
+    if (!mounted) return;
+    setState(() {
+      error = message;
+      troubleAt = player.state.position;
     });
-    ready =
-        (() async {
-          await video.platform.future;
-          await player.setVolume(widget.volume.clamp(0, 100));
-          await player.open(Media(widget.uri.toString()));
-        })().catchError((Object failure, StackTrace stack) {
-          CrashLog.error(
-            'mpv-video',
-            'Video open failed',
-            error: failure,
-            stack: stack,
-          );
-          if (mounted) setState(() => error = tr('视频无法播放，请稍后重试。'));
-        });
+  }
+
+  Future<void> open({Duration? resumeAt}) async {
+    try {
+      await video.platform.future;
+      final uri = resumeAt == null ? widget.uri : await widget.resolve();
+      if (!mounted) return;
+      await player.setVolume(widget.volume.clamp(0, 100));
+      await player.open(Media('$uri', start: resumeAt));
+    } catch (failure, stack) {
+      CrashLog.error(
+        'mpv-video',
+        'Video open failed',
+        error: failure,
+        stack: stack,
+      );
+      showTrouble(
+        failure is MusicSearchException
+            ? failure.message
+            : tr('视频无法播放，请稍后重试。'),
+      );
+    }
+  }
+
+  void retry() {
+    final at = player.state.position;
+    setState(() => error = null);
+    ready = ready.then((_) => open(resumeAt: at));
   }
 
   @override
   void dispose() {
-    unawaited(errors?.cancel());
-    unawaited(logs?.cancel());
+    for (final subscription in subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    // 离开时界面树是锁定的，放到之后再通知
+    final onRemote = widget.onRemote;
+    scheduleMicrotask(() => onRemote?.call(null));
     // The Video widget is already unmounted here; wait for any pending open
     // before tearing down libmpv and the render context.
     unawaited(
@@ -355,7 +401,7 @@ class _VideoPlaybackPageState extends State<_VideoPlaybackPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(title: Text(widget.video.title)),
     body: Stack(
       children: [
         Video(controller: video),
@@ -363,10 +409,67 @@ class _VideoPlaybackPageState extends State<_VideoPlaybackPage> {
           Center(
             child: Padding(
               padding: const EdgeInsets.all(NekoSpace.xl),
-              child: InlineNotice(message, error: true),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InlineNotice(message, error: true),
+                  const SizedBox(height: NekoSpace.md),
+                  FilledButton.tonalIcon(
+                    onPressed: retry,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: Text(tr('重试')),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
     ),
   );
+}
+
+/// 正在放的 MV，给媒体键和系统媒体面板用。
+class _MvRemote extends ChangeNotifier implements VideoRemote {
+  _MvRemote(this._player, this._video);
+
+  final Player _player;
+  final MusicVideo _video;
+
+  void moved() => notifyListeners();
+
+  @override
+  Listenable get progress => this;
+  @override
+  String get id => 'mv:${_video.key}';
+  @override
+  String get title => _video.title;
+  @override
+  String get artist => _video.artist;
+  @override
+  bool get playing => _player.state.playing;
+  @override
+  Duration get position => _player.state.position;
+  @override
+  Duration get duration => _player.state.duration;
+  @override
+  double get volume => _player.state.volume;
+  @override
+  double get rate => _player.state.rate;
+
+  @override
+  Future<void> play() => _player.play();
+  @override
+  Future<void> pause() => _player.pause();
+  @override
+  Future<void> toggle() => _player.playOrPause();
+  @override
+  Future<void> next() async {}
+  @override
+  Future<void> previous() async {}
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+  @override
+  void setVolume(double value) => unawaited(_player.setVolume(value.clamp(0, 100)));
+  @override
+  void setRate(double value) => unawaited(_player.setRate(value.clamp(0.5, 2)));
 }

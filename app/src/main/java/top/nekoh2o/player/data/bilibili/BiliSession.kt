@@ -100,6 +100,23 @@ object BiliSession {
         }
     }
 
+    /** 换登录态之前记下现在的，新的用不了时放回去。 */
+    internal class Saved(val account: BiliAccount, val values: Map<String, Any?>)
+
+    internal fun save() = Saved(_account.value, prefs?.all.orEmpty())
+
+    internal fun restore(saved: Saved) {
+        val edit = prefs?.edit()?.clear() ?: return
+        saved.values.forEach { (key, value) ->
+            when (value) {
+                is String -> edit.putString(key, value)
+                is Long -> edit.putLong(key, value)
+            }
+        }
+        edit.apply()
+        _account.value = saved.account
+    }
+
     fun logout() {
         prefs?.edit()?.clear()?.apply()
         _account.value = BiliAccount()

@@ -2,11 +2,11 @@
 
 # NekoPlayer
 
-A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
+A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music and KuGou; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
 NekoPlayer is free and its source code is public. Redistribution is not allowed. See [License](#license).
 
-The current release is **v1.8.3** (Android `versionCode 49`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.8.3 release notes (Chinese)](docs/RELEASE_v1.8.3.md)
+The current release is **v2.0.0** (Android `versionCode 50`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v2.0.0 release notes (Chinese)](docs/RELEASE_v2.0.0.md)
 
 ## Download and install
 
@@ -16,22 +16,18 @@ The current release is **v1.8.3** (Android `versionCode 49`). The desktop app ha
 | Windows x64 / ARM64 | `*-windows-*-setup.exe` | Choose the installer for your architecture. |
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.3/NekoPlayer-v1.8.3.apk) · [v1.8.3 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.3) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v2.0.0/NekoPlayer-v2.0.0.apk) · [v2.0.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v2.0.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
-> **Known issues in v1.8.3**
->
-> - The built-in aggregated sources (marked "Built-in", such as Kuwo, QQ, Migu, and Qishui) and music video search do not work for now. The third-party service behind them has shut down, and we are preparing a replacement. NetEase Cloud Music, KuGou, and Bilibili are not affected.
-> - On Windows, the app crashes when you close its window. This does not affect playback, and the app exits by itself after a few seconds. v2.0.0 will fix this and is planned for release before New Year.
+## What's new in v2.0.0
 
-## What's new in v1.8.3
+- New Year edition (December 24 to January 3): a countdown, a song timed to hit midnight, a New Year avatar frame, a red envelope, and a daily song draw. You can turn it off.
+- Community: following and follower lists, public playlists, and separate privacy settings for each kind of activity.
+- Video: Bilibili subtitles and chapters, and switching from video to music without a gap. Android adds portrait fullscreen and picture-in-picture.
+- Music: music video search, trending searches, and suggestions now use official interfaces. Songs that cannot be played are explained and skipped. The third-party service behind the "Built-in" sources has shut down, so they are off by default; songs saved from built-in NetEase and KuGou still play.
+- Windows: the app no longer crashes when you close it, and it runs more smoothly in large windows and at high resolutions.
+- Cloud storage: free accounts no longer have limits on the number of files or the size of a single file.
 
-- Community: the Following feed shows what the people you follow are listening to right now. Tap "Listen together" to play the same song from their position. Favorites and site comments also appear in the feed.
-- Profiles show what someone is listening to now, what they played recently, and what they play most. Tap a name or avatar in site comments to open that profile.
-- New community privacy settings: choose who can see your listening history and your activity. By default, only people who follow each other can see them.
-- The app shows your saved sign-in right away at startup and checks it in the background, instead of showing you as signed out at first.
-- The upload note in file storage now shows the file size limits set on the server.
-
-See the [v1.8.3 release notes](docs/RELEASE_v1.8.3.md) (Chinese). For the previous release, see the [v1.8.2 release notes](docs/RELEASE_v1.8.2.md) (Chinese).
+See the [v2.0.0 release notes](docs/RELEASE_v2.0.0.md) (Chinese). For the previous release, see the [v1.8.3 release notes](docs/RELEASE_v1.8.3.md) (Chinese).
 
 ## Features
 
@@ -39,7 +35,8 @@ See the [v1.8.3 release notes](docs/RELEASE_v1.8.3.md) (Chinese). For the previo
 
 - The dedicated video tab offers search, recommendations, popular videos, category filters, and direct BV input. Resume videos from the home page. After signing in, browse your Bilibili history, favorites, watch later list, and followed creators.
 - The player supports quality switching, playback speed, fullscreen, resume, multi-part videos and collections, interactive videos, and related videos. Comments can be liked and replied to. Videos keep playing in the bottom bar after you leave the page.
-- Videos can be played as music and added to the queue, playlists, and favorites.
+- Bilibili subtitles (with language selection) and chapters. Android also supports portrait fullscreen and picture-in-picture.
+- Videos can be played as music without interrupting the sound, and added to the queue, playlists, and favorites.
 - Danmaku supports scrolling, top, and bottom modes, with controls for font size, speed, opacity, display area, density, outline, shadow, and color. Android also supports keyword blocking and duplicate merging.
 - Bilibili sign-in supports QR codes and cookie import. Android also supports in-app web sign-in. Signing in lets you send danmaku and comments, like videos, give coins, add favorites, and follow creators.
 - On Android, the player can refresh the video URL and switch to a lower quality after a network playback error.
@@ -47,7 +44,8 @@ See the [v1.8.3 release notes](docs/RELEASE_v1.8.3.md) (Chinese). For the previo
 ### Music
 
 - Streaming from NetEase Cloud Music and KuGou, with downloads, caching, queue, playback modes, and speed control.
-- Source switching for KuGou, KuWo, NetEase, QQ, Migu, and Bilibili, with the source shown on each card.
+- Separate search for NetEase, KuGou, and Bilibili, with the source shown on each card. Music video search, trending searches, and suggestions use their official interfaces too.
+- You can import your own source subscriptions.
 - Lyrics: scrolling, word-by-word highlight, translation, floating and desktop lyrics.
 - Audio effects: system effects follow the device audio session; the professional chain is a local C++ DSP with a 10-band EQ, reverb, and 20 signature mastering presets.
 - Accounts: NetEase login, KuGou SMS and QR login, with separate sessions for the standard and concept editions.
@@ -64,7 +62,7 @@ See the [v1.8.3 release notes](docs/RELEASE_v1.8.3.md) (Chinese). For the previo
 | Max (¥32.5/mo) | 106 GB | 5.3 GB | 53 GB |
 | Ultra (¥64.8/mo) | 212 GB | 10.6 GB | 106 GB |
 
-- Free accounts can store up to 50 files: video ≤50 MB, image ≤5 MB, audio ≤25 MB, custom file ≤1 GB (counts as five files). Supporters have no limit on file count or size.
+- No tier limits the number of files or the size of a single file; only the total storage counts.
 - Downloads pause when the quota runs out. Borrow from the weekly quota or use a reset card to continue. Reset cards come from weekly tasks and supporter plans.
 - Sharing: web page links (the recipient signs in and uses their own quota) or direct file links (no sign-in, uses the sharer's quota), valid for 1, 7, 30, or 365 days with an optional download limit.
 - Cloud storage requires a Skland binding; QR code, SMS, phone password, and a web-login fallback are supported.
@@ -75,6 +73,7 @@ See the [v1.8.3 release notes](docs/RELEASE_v1.8.3.md) (Chinese). For the previo
 - One-to-one messaging with text and song cards, follows, follower feeds, user search, and public profiles.
 - Online presence in conversations and profiles (15-second heartbeat, 70-second window).
 - Public share pages with web playback and deep links; files can be sent to friends in one tap.
+- Following and follower lists and public playlists. Choose separately who sees what you are listening to, your listening history, favorites, comments, and public playlists.
 - Message scope, blocking, push notifications, and unread counts.
 
 ### Sync

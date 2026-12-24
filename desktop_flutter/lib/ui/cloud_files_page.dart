@@ -20,6 +20,7 @@ import 'cloud/cloud_sponsor_tab.dart';
 import 'cloud/cloud_transfers_tab.dart';
 import 'cloud/meme_text.dart';
 import 'neko_theme.dart';
+import 'toast.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/empty_state.dart';
 
@@ -135,9 +136,13 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     if (_tabs.index == 3) _reload(quiet: true);
   }
 
-  void _snack(String text, {SnackBarAction? action}) {
+  void _snack(String text, {String? action, VoidCallback? onAction}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), action: action));
+    if (action != null && onAction != null) {
+      showActionToast(context, text, label: action, onPressed: (_) => mounted ? onAction() : null);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   Future<void> _reload({bool quiet = false}) async {
@@ -237,7 +242,8 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     _stopSelecting();
     _snack(
       tr('已加入下载：{count} 个文件', {'count': files.length}),
-      action: SnackBarAction(label: tr('查看'), onPressed: () => _tabs.animateTo(1)),
+      action: tr('查看'),
+      onAction: () => _tabs.animateTo(1),
     );
   }
 
@@ -365,12 +371,8 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       await Clipboard.setData(ClipboardData(text: link));
       _snack(
         tr('分享链接已复制：{link}', {'link': link}),
-        action: widget.social == null
-            ? null
-            : SnackBarAction(
-                label: tr('发送给好友'),
-                onPressed: () => _sendToFriend(link, file.name),
-              ),
+        action: widget.social == null ? null : tr('发送给好友'),
+        onAction: () => _sendToFriend(link, file.name),
       );
     } on CloudException catch (error) {
       _snack(tr(error.message));
@@ -1059,10 +1061,10 @@ class _NoticesDialog extends StatelessWidget {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      item.title,
+                      tr(item.title),
                       style: TextStyle(fontWeight: item.read ? null : FontWeight.w700),
                     ),
-                    subtitle: Text('${item.body}\n${cloudDateLabel(item.createdAt)}'),
+                    subtitle: Text('${tr(item.body)}\n${cloudDateLabel(item.createdAt)}'),
                   ),
               ],
             ),
@@ -1180,6 +1182,7 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
   final code = TextEditingController();
   final password = TextEditingController();
   bool busy = false;
+  bool polling = false;
   int countdown = 0;
 
   @override
@@ -1198,9 +1201,15 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
   }
 
   Future<void> _start() async {
+    timer?.cancel();
+    setState(() {
+      ticket = null;
+      state = 'loading';
+      message = '';
+    });
     try {
       final value = await widget.client.sklandStart();
-      if (!mounted) return;
+      if (!mounted || mode != _SklandMode.scan) return;
       setState(() {
         ticket = value;
         state = 'waiting';
@@ -1218,22 +1227,29 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
 
   Future<void> _poll() async {
     final value = ticket;
-    if (value == null) return;
+    // 上一次还没回来就不再问：同时回来两个「绑定成功」会多关掉一个页面
+    if (value == null || polling) return;
+    polling = true;
     try {
       final next = await widget.client.sklandPoll(value.sid);
-      if (!mounted) return;
+      if (!mounted || ticket != value || mode != _SklandMode.scan) return;
       setState(() => state = next);
       if (next == 'ok') {
-        timer?.cancel();
-        await widget.onBound();
-        if (mounted) Navigator.pop(context);
+        await _bound();
       } else if (next == 'expired' || next == 'login_required') {
         timer?.cancel();
       }
-    } on CloudException catch (error) {
-      if (!mounted) return;
-      setState(() => message = error.message);
+    } on CloudException {
+      // 过两秒还会再问
+    } finally {
+      polling = false;
     }
+  }
+
+  Future<void> _bound() async {
+    timer?.cancel();
+    await widget.onBound();
+    if (mounted) Navigator.pop(context);
   }
 
   Future<void> _sendCode() async {
@@ -1272,10 +1288,7 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
           ? await widget.client.sklandPasswordVerify(phone.text.trim(), password.text)
           : await widget.client.sklandSmsVerify(phone.text.trim(), code.text.trim());
       if (!mounted) return;
-      if (result == 'ok') {
-        await widget.onBound();
-        if (mounted) Navigator.pop(context);
-      }
+      if (result == 'ok') await _bound();
     } on CloudException catch (error) {
       if (mounted) setState(() => message = error.message);
     } finally {
@@ -1325,7 +1338,15 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
               Center(
                 child: ticket != null
                     ? QrImageView(data: ticket!.url, size: 200, backgroundColor: Colors.white)
-                    : const SizedBox(width: 200, height: 200, child: Center(child: CircularProgressIndicator())),
+                    : SizedBox(
+                        width: 200,
+                        height: 200,
+                        child: Center(
+                          child: state == 'error'
+                              ? const Icon(Icons.cloud_off_rounded, size: 40)
+                              : const CircularProgressIndicator(),
+                        ),
+                      ),
               ),
               const SizedBox(height: NekoSpace.md),
               Text(scanLabel, textAlign: TextAlign.center),
@@ -1361,9 +1382,11 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
                 ),
               const SizedBox(height: NekoSpace.sm),
               Text(
-                mode == _SklandMode.password
+                message.isNotEmpty
+                    ? message
+                    : mode == _SklandMode.password
                     ? tr('密码只在内存中使用一次以换取凭证，服务器不会保存。')
-                    : (message.isEmpty ? tr('验证码会发送到该手机号，只用于换取森空岛凭证。') : message),
+                    : tr('验证码会发送到该手机号，只用于换取森空岛凭证。'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: NekoSpace.md),
@@ -1376,8 +1399,8 @@ class _SklandBindDialogState extends State<_SklandBindDialog> {
         ),
       ),
       actions: [
-        if (mode == _SklandMode.scan && state == 'expired')
-          TextButton(onPressed: _start, child: Text(tr('重新生成'))),
+        if (mode == _SklandMode.scan && (state == 'expired' || state == 'error'))
+          TextButton(onPressed: _start, child: Text(state == 'error' ? tr('重试') : tr('重新生成'))),
         TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('关闭'))),
       ],
     );

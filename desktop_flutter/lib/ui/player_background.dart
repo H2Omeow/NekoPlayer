@@ -6,6 +6,10 @@ import '../appearance_controller.dart';
 import '../domain/library.dart';
 import 'widgets/blurred_image.dart';
 
+/// 全屏播放页自己铺满了窗口，应用的壁纸不用再画。
+/// Windows 上每一帧都要重画整个窗口，4K 屏上少铺两层省得多。
+final playerCoversWindow = ValueNotifier<bool>(false);
+
 class PlayerBackdrop extends StatelessWidget {
   const PlayerBackdrop({
     super.key,
@@ -36,24 +40,17 @@ class PlayerBackdrop extends StatelessWidget {
           image = ResizeImage(FileImage(File(appearance.wallpaper!)), width: 1280, height: 720);
         }
     }
+    if (image == null) return fallback;
     return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // 播放页有转动的唱片和滚动歌词，会持续重绘；模糊只算一次（见 BlurredImage）
-          if (image == null)
-            fallback
-          else
-            BlurredImage(
-              image: image,
-              sigma: appearance.effectiveBlur(
-                appearance.playerBlur,
-                MediaQuery.devicePixelRatioOf(context),
-              ),
-              fallback: fallback,
-            ),
-          ColoredBox(color: base.withValues(alpha: appearance.playerMask)),
-        ],
+      // 播放页有转动的唱片和滚动歌词，会持续重绘；模糊只算一次（见 BlurredImage）
+      child: BlurredImage(
+        image: image,
+        sigma: appearance.effectiveBlur(
+          appearance.playerBlur,
+          MediaQuery.devicePixelRatioOf(context),
+        ),
+        overlay: base.withValues(alpha: appearance.playerMask),
+        fallback: fallback,
       ),
     );
   }

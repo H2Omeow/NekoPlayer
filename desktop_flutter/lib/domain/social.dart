@@ -8,6 +8,7 @@ class SocialProfile {
     this.username = '',
     this.nickname = '',
     this.avatar = '',
+    this.frame = '',
     this.bio = '',
     this.followers = 0,
     this.following = 0,
@@ -15,12 +16,15 @@ class SocialProfile {
     this.followsYou = false,
     this.isSelf = false,
     this.blocked = false,
+    this.blockedByMe = false,
     this.listeningHidden = false,
     this.activityHidden = false,
+    this.playlistsHidden = false,
     this.listening,
     this.recentSongs = const [],
     this.topSongs = const [],
     this.activities = const [],
+    this.playlists = const [],
   });
 
   factory SocialProfile.fromJson(Map<String, dynamic> json) => SocialProfile(
@@ -28,6 +32,7 @@ class SocialProfile {
     username: json['username']?.toString() ?? '',
     nickname: json['nickname']?.toString() ?? '',
     avatar: json['avatar']?.toString() ?? '',
+    frame: json['frame']?.toString() ?? '',
     bio: json['bio']?.toString() ?? '',
     followers: (json['followers'] as num?)?.toInt() ?? 0,
     following: (json['following'] as num?)?.toInt() ?? 0,
@@ -35,35 +40,47 @@ class SocialProfile {
     followsYou: json['followsYou'] == true,
     isSelf: json['isSelf'] == true,
     blocked: json['blocked'] == true,
+    // 旧服务器只说有没有拉黑关系，不说是谁拉黑谁
+    blockedByMe: (json['blockedByMe'] ?? json['blocked']) == true,
     listeningHidden: json['listeningHidden'] == true,
     activityHidden: json['activityHidden'] == true,
+    playlistsHidden: json['playlistsHidden'] == true,
     listening: json['listening'] is Map<String, dynamic>
         ? SocialListening.fromJson(json['listening'] as Map<String, dynamic>)
         : null,
     recentSongs: [for (final row in socialMaps(json['recentSongs'])) SocialPlay.fromJson(row)],
     topSongs: [for (final row in socialMaps(json['topSongs'])) SocialPlay.fromJson(row)],
     activities: [for (final row in socialMaps(json['activities'])) SocialFeedItem.fromJson(row)],
+    playlists: [for (final row in socialMaps(json['playlists'])) SocialPlaylist.fromJson(row)],
   );
 
   final String id;
   final String username;
   final String nickname;
   final String avatar;
+
+  /// 戴着的头像框，没戴是空。
+  final String frame;
   final String bio;
   final int followers;
   final int following;
   final bool isFollowing;
   final bool followsYou;
   final bool isSelf;
-  final bool blocked;
 
-  /// 对方没有对你公开听歌记录 / 动态。
+  /// 双方有一方拉黑了另一方；[blockedByMe] 是我拉黑了对方，这时才能「取消拉黑」。
+  final bool blocked;
+  final bool blockedByMe;
+
+  /// 对方没有对你公开听歌记录 / 动态 / 歌单。
   final bool listeningHidden;
   final bool activityHidden;
+  final bool playlistsHidden;
   final SocialListening? listening;
   final List<SocialPlay> recentSongs;
   final List<SocialPlay> topSongs;
   final List<SocialFeedItem> activities;
+  final List<SocialPlaylist> playlists;
 
   String get displayName => nickname.isNotEmpty
       ? nickname
@@ -71,29 +88,56 @@ class SocialProfile {
       ? username
       : tr('用户');
 
-  SocialProfile copyWith({
-    int? followers,
-    bool? isFollowing,
-    bool? blocked,
-  }) => SocialProfile(
-    id: id,
-    username: username,
-    nickname: nickname,
-    avatar: avatar,
-    bio: bio,
-    followers: followers ?? this.followers,
-    following: following,
-    isFollowing: isFollowing ?? this.isFollowing,
-    followsYou: followsYou,
-    isSelf: isSelf,
-    blocked: blocked ?? this.blocked,
-    listeningHidden: listeningHidden,
-    activityHidden: activityHidden,
-    listening: listening,
-    recentSongs: recentSongs,
-    topSongs: topSongs,
-    activities: activities,
+}
+
+/// 一个公开的歌单。列表里只有概况，[songs] 要打开歌单才有。
+class SocialPlaylist {
+  const SocialPlaylist({
+    required this.id,
+    this.owner,
+    this.localId = '',
+    this.name = '',
+    this.description = '',
+    this.cover = '',
+    this.count = 0,
+    this.createdAt = 0,
+    this.updatedAt = 0,
+    this.owned = false,
+    this.songs = const [],
+  });
+
+  factory SocialPlaylist.fromJson(Map<String, dynamic> json) => SocialPlaylist(
+    id: json['id']?.toString() ?? '',
+    owner: json['owner'] is Map<String, dynamic>
+        ? SocialProfile.fromJson(json['owner'] as Map<String, dynamic>)
+        : null,
+    localId: json['localId']?.toString() ?? '',
+    name: json['name']?.toString() ?? '',
+    description: json['description']?.toString() ?? '',
+    cover: json['cover']?.toString() ?? '',
+    count: (json['count'] as num?)?.toInt() ?? 0,
+    createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
+    updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+    owned: json['owned'] == true,
+    songs: socialMaps(json['songs']),
   );
+
+  final String id;
+  final SocialProfile? owner;
+
+  /// 自己公开的才有：对应本机的哪个歌单。
+  final String localId;
+  final String name;
+  final String description;
+  final String cover;
+  final int count;
+  final int createdAt;
+  final int updatedAt;
+  final bool owned;
+  final List<Map<String, dynamic>> songs;
+
+  /// 当前版本放得了的歌。
+  List<Track> get tracks => songs.map(CloudLibrary.decodeSong).nonNulls.toList();
 }
 
 Map<String, dynamic> _songMap(Object? value) => value is Map<String, dynamic> ? value : const {};
@@ -156,13 +200,14 @@ class SocialPlay {
   Track? get track => _track(song);
 }
 
-/// 动态里的一条：分享（[share]），或收藏、评论了一首歌（[song]、[text]）。
+/// 动态里的一条：分享（[share]），收藏、评论了一首歌（[song]、[text]），或公开了一个歌单（[playlist]）。
 class SocialFeedItem {
   const SocialFeedItem({
     required this.type,
     required this.id,
     this.user,
     this.share,
+    this.playlist,
     this.song = const {},
     this.text = '',
     this.createdAt = 0,
@@ -176,6 +221,9 @@ class SocialFeedItem {
         : null,
     share: json['share'] is Map<String, dynamic>
         ? SocialShare.fromJson(json['share'] as Map<String, dynamic>)
+        : null,
+    playlist: json['playlist'] is Map<String, dynamic>
+        ? SocialPlaylist.fromJson(json['playlist'] as Map<String, dynamic>)
         : null,
     song: _songMap(json['song']),
     text: json['text']?.toString() ?? '',
@@ -196,6 +244,7 @@ class SocialFeedItem {
   final String id;
   final SocialProfile? user;
   final SocialShare? share;
+  final SocialPlaylist? playlist;
   final Map<String, dynamic> song;
   final String text;
   final int createdAt;
@@ -204,8 +253,11 @@ class SocialFeedItem {
   Track? get track => share?.track ?? _track(song);
 }
 
-/// 听歌记录和动态的公开范围。
+/// 能选的公开范围。
 const socialVisibilities = ['none', 'mutual', 'followers', 'everyone'];
+
+/// 分别设置公开范围的几类：正在听、听歌记录、收藏动态、评论动态、公开歌单。
+const socialScopes = ['listening', 'history', 'favorites', 'comments', 'playlists'];
 
 class SocialProgress {
   const SocialProgress({this.positionMs = 0, this.durationMs = 0});
@@ -344,6 +396,19 @@ class SocialMessage {
   final bool owned;
 
   Track? get track => song.isEmpty ? null : CloudLibrary.decodeSong(song);
+
+  /// 撤回以后：只剩一条「撤回了」。
+  SocialMessage get withdrawn => SocialMessage(
+    id: id,
+    conversationId: conversationId,
+    seq: seq,
+    sender: sender,
+    senderId: senderId,
+    kind: kind,
+    createdAt: createdAt,
+    deleted: true,
+    owned: owned,
+  );
 }
 
 class SocialConversation {
@@ -380,12 +445,12 @@ class SocialConversation {
   final int updatedAt;
   final int createdAt;
 
-  SocialConversation withPeer(SocialProfile value) => SocialConversation(
+  SocialConversation withUnread(int value) => SocialConversation(
     id: id,
-    peer: value,
+    peer: peer,
     peerId: peerId,
     lastMessage: lastMessage,
-    unread: unread,
+    unread: value,
     updatedAt: updatedAt,
     createdAt: createdAt,
   );
@@ -394,32 +459,39 @@ class SocialConversation {
 class SocialPreferences {
   const SocialPreferences({
     this.dmPolicy = 'everyone',
-    this.listening = 'mutual',
-    this.activity = 'mutual',
+    this.scopes = const {},
+    this.frame = '',
+    this.frames = const [],
   });
 
   factory SocialPreferences.fromJson(Map<String, dynamic> json) {
-    String visibility(Object? value) =>
-        socialVisibilities.contains(value) ? value as String : 'mutual';
+    // 旧服务器只有两项：「听歌」管正在听和听歌记录，「动态」管收藏和评论
+    const older = {'history': 'listening', 'favorites': 'activity', 'comments': 'activity'};
     return SocialPreferences(
       dmPolicy: json['dmPolicy']?.toString() ?? 'everyone',
-      listening: visibility(json['listening']),
-      activity: visibility(json['activity']),
+      scopes: {
+        for (final scope in socialScopes)
+          if (socialVisibilities.contains(json[scope] ?? json[older[scope]]))
+            scope: (json[scope] ?? json[older[scope]]) as String,
+      },
+      frame: json['frame']?.toString() ?? '',
+      frames: [
+        if (json['frames'] case final List<Object?> frames)
+          for (final frame in frames)
+            if (frame is String && frame.isNotEmpty) frame,
+      ],
     );
   }
 
   final String dmPolicy;
-  final String listening;
-  final String activity;
+  final Map<String, String> scopes;
 
-  SocialPreferences copyWith({String? dmPolicy, String? listening, String? activity}) =>
-      SocialPreferences(
-        dmPolicy: dmPolicy ?? this.dmPolicy,
-        listening: listening ?? this.listening,
-        activity: activity ?? this.activity,
-      );
+  /// 正戴着的头像框，没戴是空；[frames] 是已经有的。
+  final String frame;
+  final List<String> frames;
 
-  Map<String, dynamic> toJson() => {'dmPolicy': dmPolicy, 'listening': listening, 'activity': activity};
+  /// [scope] 这一类给谁看，默认只给互相关注的人。
+  String of(String scope) => scopes[scope] ?? 'mutual';
 }
 
 List<Map<String, dynamic>> socialMaps(Object? value) => value is List

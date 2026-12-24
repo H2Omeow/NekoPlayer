@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../data/app_http.dart';
 import '../../domain/library.dart';
 import '../neko_theme.dart';
 
@@ -59,7 +60,7 @@ class Artwork extends StatelessWidget {
         child: uri == null
             ? placeholder
             : Image.network(
-                uri.toString(),
+                sizedArtwork(uri, size > 100 ? 600 : 160),
                 cacheWidth: size > 100 ? 600 : 160,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,

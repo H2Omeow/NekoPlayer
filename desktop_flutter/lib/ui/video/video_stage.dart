@@ -8,6 +8,7 @@ import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
 import '../neko_theme.dart';
 import '../widgets/buffering.dart';
+import '../widgets/paced.dart';
 import 'danmaku_overlay.dart';
 import 'video_player_controls.dart';
 import 'video_session.dart';
@@ -65,6 +66,9 @@ class VideoStageState extends State<VideoStage> {
 
   /// 拖动进度条时的预览位置；松手才真正 seek，避免拖动过程中连续触发几十次跳转。
   final dragPreview = ValueNotifier<double?>(null);
+
+  /// 控制条上显示的进度；控制条收起来时不走。
+  late final shownPosition = PacedPosition(session.positionTick);
   int _openPopups = 0;
 
   /// 用键盘调音量时在画面中间闪一下当前数值。
@@ -86,6 +90,7 @@ class VideoStageState extends State<VideoStage> {
     hideTimer?.cancel();
     _volumeHintTimer?.cancel();
     dragPreview.dispose();
+    shownPosition.dispose();
     volumeHint.dispose();
     super.dispose();
   }
@@ -100,13 +105,18 @@ class VideoStageState extends State<VideoStage> {
   void reveal() {
     if (!mounted) return;
     hideTimer?.cancel();
-    if (!showControls) setState(() => showControls = true);
+    if (!showControls) _setControls(true);
     if (!playing) return;
     hideTimer = Timer(const Duration(seconds: 3), () {
       // 正在拖进度、开着清晰度之类的面板、全屏里正在打字时都不收
       final busy = dragPreview.value != null || _openPopups > 0 || (fullscreen && widget.danmakuFocus.hasFocus);
-      if (mounted && playing && !busy) setState(() => showControls = false);
+      if (mounted && playing && !busy) _setControls(false);
     });
+  }
+
+  void _setControls(bool visible) {
+    setState(() => showControls = visible);
+    shownPosition.active = visible;
   }
 
   bool _bufferPopup = false;
@@ -151,7 +161,7 @@ class VideoStageState extends State<VideoStage> {
               fit: StackFit.expand,
               children: [
                 ?session.surface?.view,
-                if (!mini)
+                if (!mini && settings.danmaku.enabled && session.danmaku.isNotEmpty)
                   RepaintBoundary(
                     child: ValueListenableBuilder<Duration>(
                       valueListenable: session.positionTick,
@@ -163,23 +173,12 @@ class VideoStageState extends State<VideoStage> {
                       ),
                     ),
                   ),
+                if (!mini) _buildSubtitle(),
                 if (session.loading)
                   const Center(child: CircularProgressIndicator(color: Colors.white70))
                 else if (mini && session.stalled)
                   const Center(child: CircularProgressIndicator(color: Colors.white70)),
-                if (session.error != null)
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(NekoSpace.xl),
-                      child: Text(
-                        tr('播放失败：') + session.error!,
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white70),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
+                if (session.error case final reason?) _buildError(reason),
               ],
             ),
           ),
@@ -196,6 +195,84 @@ class VideoStageState extends State<VideoStage> {
           ],
         ],
       ),
+    ),
+  );
+
+  Widget _buildError(String reason) {
+    void retry() {
+      widget.onFocus();
+      unawaited(session.retry());
+    }
+
+    if (mini) {
+      return Center(
+        child: PlayerIconButton(icon: Icons.refresh, size: 28, tooltip: tr('播放失败，点击重试'), onPressed: retry),
+      );
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(NekoSpace.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                tr('播放失败：') + reason,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: NekoSpace.md),
+            FilledButton.tonalIcon(
+              onPressed: retry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: Text(tr('重试')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 字幕在画面底部，控制条出来时让开。
+  Widget _buildSubtitle() => IgnorePointer(
+    child: ValueListenableBuilder<String>(
+      valueListenable: session.subtitleText,
+      builder: (context, text, _) => text.isEmpty
+          ? const SizedBox.shrink()
+          : LayoutBuilder(
+              builder: (context, box) => AnimatedPadding(
+                duration: const Duration(milliseconds: 180),
+                padding: EdgeInsets.fromLTRB(
+                  NekoSpace.xl,
+                  0,
+                  NekoSpace.xl,
+                  showControls ? 76 : box.maxHeight * .05,
+                ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: DecoratedBox(
+                    key: const ValueKey('video-subtitle'),
+                    decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(4)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: (box.maxHeight * .042).clamp(14, 44).toDouble(),
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
     ),
   );
 
@@ -348,10 +425,11 @@ class VideoStageState extends State<VideoStage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 VideoProgressBar(
-                  position: session.positionTick,
+                  position: shownPosition,
                   buffered: session.bufferTick,
                   duration: session.duration,
                   preview: dragPreview,
+                  chapters: session.chapters,
                   onSeek: (target) => unawaited(session.seek(target)),
                   onDragging: (_) => reveal(),
                 ),
@@ -380,6 +458,7 @@ class VideoStageState extends State<VideoStage> {
                     const SizedBox(width: NekoSpace.sm),
                     if (fullscreen && box.maxWidth >= 860) ...[
                       _buildClock(context),
+                      _buildChapters(context),
                       ..._buildDanmakuButtons(),
                       const SizedBox(width: NekoSpace.sm),
                       Expanded(
@@ -399,12 +478,18 @@ class VideoStageState extends State<VideoStage> {
                             fit: BoxFit.scaleDown,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
-                              children: [_buildClock(context), if (fullscreen) ..._buildDanmakuButtons()],
+                              children: [
+                                _buildClock(context),
+                                if (box.maxWidth >= 480) _buildChapters(context),
+                                if (fullscreen) ..._buildDanmakuButtons(),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     const SizedBox(width: NekoSpace.sm),
+                    if (box.maxWidth >= 480 && (session.subtitles.isNotEmpty || session.subtitlesFailed))
+                      _buildSubtitleButton(),
                     _buildQualityButton(context),
                     _buildRateButton(context),
                     _buildVolumeButton(),
@@ -436,11 +521,11 @@ class VideoStageState extends State<VideoStage> {
   ];
 
   Widget _buildClock(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session.positionTick, dragPreview]),
+    listenable: Listenable.merge([shownPosition, dragPreview]),
     builder: (context, _) {
       final drag = dragPreview.value;
       final shown = drag == null
-          ? session.positionTick.value
+          ? shownPosition.value
           : Duration(milliseconds: (session.duration.inMilliseconds * drag).round());
       return Text(
         '${formatDuration(shown.inSeconds)} / ${formatDuration(session.duration.inSeconds)}',
@@ -459,6 +544,7 @@ class VideoStageState extends State<VideoStage> {
     child: Text(
       text,
       maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13, color: Colors.white),
     ),
   );
@@ -548,6 +634,72 @@ class VideoStageState extends State<VideoStage> {
     );
   }
 
+  Widget _buildSubtitleButton() => PlayerPopup(
+    tooltip: tr('字幕'),
+    onOpenChanged: _onPopup,
+    button: Icon(
+      session.subtitle == null ? Icons.closed_caption_off_outlined : Icons.closed_caption_rounded,
+      color: Colors.white,
+      size: 22,
+    ),
+    popup: (context, close) => PlayerMenuList(
+      width: 208,
+      items: [
+        if (session.subtitlesFailed)
+          PlayerMenuItem(
+            label: tr('没取到字幕，点击重试'),
+            selected: false,
+            onTap: () {
+              close();
+              unawaited(session.loadSubtitles());
+            },
+          )
+        else
+          for (final track in [null, ...session.subtitles])
+            PlayerMenuItem(
+              label: track?.name ?? tr('关闭字幕'),
+              selected: track == session.subtitle,
+              onTap: () {
+                close();
+                unawaited(session.selectSubtitle(track));
+              },
+            ),
+      ],
+    ),
+  );
+
+  /// 正放到哪一段；点开能跳到别的段。
+  Widget _buildChapters(BuildContext context) {
+    final chapters = session.chapters;
+    if (chapters.isEmpty) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: session.chapterIndex,
+      builder: (context, current, _) => PlayerPopup(
+        tooltip: tr('章节'),
+        onOpenChanged: _onPopup,
+        button: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: _barLabel(context, chapters[math.max(0, current)].title),
+        ),
+        popup: (context, close) => PlayerMenuList(
+          width: 280,
+          items: [
+            for (final (index, chapter) in chapters.indexed)
+              PlayerMenuItem(
+                label: chapter.title,
+                time: formatDuration(chapter.start.inSeconds),
+                selected: index == current,
+                onTap: () {
+                  close();
+                  unawaited(session.seek(chapter.start));
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildRateButton(BuildContext context) => PlayerPopup(
     tooltip: tr('倍速'),
     onOpenChanged: _onPopup,
@@ -581,7 +733,7 @@ class VideoStageState extends State<VideoStage> {
       color: Colors.white,
       size: 22,
     ),
-    popup: (context, _) => PlayerVolumePanel(volume: session.volume, onChanged: session.setVolume),
+    popup: (context, _) => PlayerVolumePanel(session: session),
   );
 }
 

@@ -127,6 +127,23 @@ class AppearancePage extends StatelessWidget {
                   (value) => controller.update(themeMode: value),
                 ),
               ),
+              SettingsControlTile(
+                title: tr('节日主题'),
+                subtitle: switch (controller.festivalTheme) {
+                  FestivalTheme.auto => tr('12 月 24 日到 1 月 3 日换上红金配色，主页显示跨年倒计时'),
+                  FestivalTheme.on => tr('一直用红金配色，倒计时只在元旦前后显示'),
+                  FestivalTheme.off => tr('元旦前后也不换颜色，不显示倒计时'),
+                },
+                child: choices(
+                  [
+                    (FestivalTheme.auto, tr('自动')),
+                    (FestivalTheme.on, tr('一直打开')),
+                    (FestivalTheme.off, tr('关闭')),
+                  ],
+                  controller.festivalTheme,
+                  (value) => controller.update(festivalMode: value),
+                ),
+              ),
               slider(
                 tr('界面文字缩放'),
                 controller.scale,

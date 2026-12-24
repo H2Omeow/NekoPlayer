@@ -1,15 +1,19 @@
 import 'bili_client.dart';
 import 'bili_story.dart';
 
-/// 播放器接口里用得到的部分：上次看到哪里、互动视频的剧情图版本。
+/// UP 主给视频分的段。
+typedef BiliChapter = ({Duration start, Duration end, String title});
+
+/// 播放器接口里用得到的部分：上次看到哪里、互动视频的剧情图版本、分段。
 class BiliPlayerInfo {
-  const BiliPlayerInfo({this.lastPlayMs = 0, this.lastPlayCid = 0, this.graphVersion = 0});
+  const BiliPlayerInfo({this.lastPlayMs = 0, this.lastPlayCid = 0, this.graphVersion = 0, this.chapters = const []});
 
   final int lastPlayMs;
   final int lastPlayCid;
 
   /// 互动视频才有；0 表示没有。
   final int graphVersion;
+  final List<BiliChapter> chapters;
 }
 
 class BiliPlayerApi {
@@ -28,7 +32,23 @@ class BiliPlayerApi {
       lastPlayMs: asInt(data['last_play_time']),
       lastPlayCid: asInt(data['last_play_cid']),
       graphVersion: interaction is Map ? asInt(interaction['graph_version']) : 0,
+      chapters: parseChapters(data['view_points']),
     );
+  }
+
+  /// 只要 UP 主自己分的段（类型 2）；只有一段等于没分。
+  static List<BiliChapter> parseChapters(Object? raw) {
+    final found = <BiliChapter>[
+      if (raw is List)
+        for (final row in raw)
+          if (row is Map && asInt(row['type']) == 2 && asInt(row['to']) > asInt(row['from']) && '${row['content'] ?? ''}'.trim().isNotEmpty)
+            (
+              start: Duration(seconds: asInt(row['from'])),
+              end: Duration(seconds: asInt(row['to'])),
+              title: '${row['content']}'.trim(),
+            ),
+    ]..sort((left, right) => left.start.compareTo(right.start));
+    return found.length > 1 ? found : const [];
   }
 
   /// 互动视频的一个节点；不给 [edgeId] 就是开头。

@@ -97,8 +97,11 @@ object NekoI18n {
     /** Apply the selected language to an activity base context (API 24+). */
     fun wrap(context: Context): Context {
         val tag = effectiveTag(selectedTag)
-        val config = Configuration(context.resources.configuration)
-        config.setLocale(Locale.forLanguageTag(tag))
+        // 只改语言。整份配置都写进去的话，屏幕方向、尺寸也被定死，转屏后界面还按打开时的方向排
+        val config = Configuration().apply {
+            fontScale = 0f
+            setLocale(Locale.forLanguageTag(tag))
+        }
         return context.createConfigurationContext(config)
     }
 

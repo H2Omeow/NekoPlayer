@@ -7,6 +7,7 @@ import '../../domain/lyric_draft.dart';
 import '../../i18n/tr.dart';
 import '../../player_controller.dart';
 import '../neko_theme.dart';
+import '../widgets/paced.dart';
 import 'lyric_tuning.dart';
 
 /// 「01:23.4」，编辑时显示用。
@@ -112,9 +113,10 @@ class _LyricEditorDialogState extends State<LyricEditorDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, controller.engine]),
-    builder: (context, _) {
+  Widget build(BuildContext context) => PlaybackProgress(
+    controller: controller,
+    step: const Duration(milliseconds: 100),
+    builder: (context) {
       final theme = Theme.of(context);
       final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
       final now = controller.position;
@@ -230,9 +232,9 @@ class _LyricEditorDialogState extends State<LyricEditorDialog> {
                             ),
                             const SizedBox(width: NekoSpace.sm),
                             IconButton.filled(
-                              tooltip: controller.engine.playing ? tr('暂停') : tr('播放'),
+                              tooltip: controller.playing ? tr('暂停') : tr('播放'),
                               onPressed: () => unawaited(controller.toggle()),
-                              icon: Icon(controller.engine.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                              icon: Icon(controller.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
                             ),
                             const SizedBox(width: NekoSpace.sm),
                             IconButton(

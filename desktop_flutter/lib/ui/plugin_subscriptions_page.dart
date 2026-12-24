@@ -289,9 +289,11 @@ class _PluginSubscriptionsPageState extends State<PluginSubscriptionsPage> {
                                   style: text.titleMedium,
                                 ),
                                 Text(
-                                  tr('{count} 个音源', {
-                                    'count': subscription.sources.length,
-                                  }),
+                                  subscription.builtin && !subscription.enabled
+                                      ? tr('这个服务已经停了，先帮你关着。等它恢复了再打开。')
+                                      : tr('{count} 个音源', {
+                                          'count': subscription.sources.length,
+                                        }),
                                   style: text.bodySmall,
                                 ),
                               ],

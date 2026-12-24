@@ -309,4 +309,93 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('点赞、回复、删除只改那一条，翻到哪里还在哪里', (tester) async {
+    final catalog = CommentCatalog();
+    await catalog.accounts.update(siteToken: 'site-token-valid-123');
+    final lists = <String>[];
+    String? failure;
+    final repository = CommentsRepository(
+      catalog,
+      site: SiteClient(
+        transport: (request) async {
+          if (failure case final value?) throw MusicSearchException(value);
+          if (request.method != 'GET') return {'code': 200};
+          final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
+          lists.add('$offset');
+          return {
+            'code': 200,
+            'comments': [
+              for (var i = offset; i < offset + 20; i++)
+                {
+                  'id': '$i',
+                  'userName': '用户 $i',
+                  'content': '评论 $i',
+                  'owned': i == 30 || i == 31,
+                  'replies': i == 31 ? 2 : 0,
+                  'likes': 3,
+                },
+            ],
+            'more': offset < 40,
+          };
+        },
+      ),
+    );
+    await tester.pumpWidget(MaterialApp(home: CommentsPage(repository: repository, song: song)));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).first;
+    Finder inComment(int index, Finder child) => find.descendant(
+      of: find.ancestor(of: find.text('评论 $index'), matching: find.byType(Column)).first,
+      matching: child,
+    );
+
+    // 第二页读不出来：在底下说，能再点
+    await tester.scrollUntilVisible(find.text('加载更多'), 400, scrollable: list);
+    failure = '服务器忙';
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('服务器忙').hitTestable(), findsOneWidget);
+    failure = null;
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('服务器忙'), findsNothing);
+
+    await tester.scrollUntilVisible(find.text('评论 30'), 200, scrollable: list);
+    await tester.pumpAndSettle();
+    await tester.tap(inComment(30, find.byIcon(Icons.thumb_up_outlined)));
+    await tester.pumpAndSettle();
+    expect(inComment(30, find.byIcon(Icons.thumb_up_rounded)), findsOneWidget);
+    expect(inComment(30, find.text('4')), findsOneWidget);
+
+    failure = '服务器忙';
+    await tester.tap(inComment(30, find.byIcon(Icons.thumb_up_rounded)));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(SnackBar, '服务器忙'), findsOneWidget);
+    expect(inComment(30, find.text('4')), findsOneWidget, reason: '没成功就不变');
+    failure = null;
+
+    await tester.tap(inComment(30, find.text('回复')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '说得对');
+    await tester.tap(find.text('确认发布'));
+    await tester.pumpAndSettle();
+    expect(inComment(30, find.text('1 条回复')), findsOneWidget);
+
+    Future<void> delete(int index) async {
+      await tester.scrollUntilVisible(find.text('评论 $index'), 200, scrollable: list);
+      await tester.ensureVisible(inComment(index, find.text('删除')));
+      await tester.pumpAndSettle();
+      await tester.tap(inComment(index, find.text('删除')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '删除'));
+      await tester.pumpAndSettle();
+    }
+
+    await delete(31);
+    expect(find.text('评论 31'), findsNothing);
+    expect(find.text('评论已删除'), findsOneWidget, reason: '下面还有回复，留个位置');
+    expect(find.text('评论 32'), findsOneWidget);
+    expect(lists, ['0', '20'], reason: '一次也没有从头再读');
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -26,9 +26,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.model.LyricLine
+import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.repo.SongLyricLoader
+import top.nekoh2o.player.data.repo.delayedBy
 import top.nekoh2o.player.data.store.SettingsStore
 import top.nekoh2o.player.ui.theme.CustomFont
 
@@ -55,7 +60,6 @@ class FloatingLyricService : Service() {
             Log.e("FloatingLyricService", "更新悬浮歌词失败", error)
         }
     )
-    private var collectJob: Job? = null
 
     // 拖动状态
     private var initialX = 0
@@ -152,40 +156,57 @@ class FloatingLyricService : Service() {
     private fun startCollecting() {
         val settingsStore = SettingsStore(this)
 
-        collectJob = scope.launch {
-            // 主歌词 + 翻译 + 下一句 + 逐字进度
-            combine(
-                FloatingLyricState.lineFlow,
-                FloatingLyricState.translationFlow,
-                FloatingLyricState.nextLineFlow,
-                FloatingLyricState.progressFlow
-            ) { line, trans, next, progress -> LyricFrame(line, trans, next, progress) }
-                .collectLatest { f ->
-                    val cfg = settingsStore.load()
-                    val showTrans = cfg.floatingLyricShowTranslation
-                    val doubleRow = cfg.floatingLyricDoubleRow
-
-                    mainTv?.setLine(f.line.ifBlank { "♪" }, f.progress)
-
-                    secondTv?.let { tv ->
-                        // 第二行内容：优先翻译，无翻译则用下一句兜底
-                        val second = when {
-                            showTrans && f.trans.isNotBlank() -> f.trans
-                            f.next.isNotBlank() -> f.next
-                            else -> ""
-                        }
-                        val visible = doubleRow && second.isNotBlank()
-                        tv.visibility = if (visible) View.VISIBLE else View.GONE
-                        if (visible) tv.text = second
-                    }
+        scope.launch {
+            FloatingLyricState.frame.collectLatest { f ->
+                val cfg = settingsStore.load()
+                mainTv?.setLine(f.line.ifBlank { "♪" }, f.progress)
+                secondTv?.let { tv ->
+                    // 第二行优先放翻译，没有翻译就用下一句
+                    val second = f.translation.takeIf { cfg.floatingLyricShowTranslation && it.isNotBlank() } ?: f.next
+                    val visible = cfg.floatingLyricDoubleRow && second.isNotBlank()
+                    tv.visibility = if (visible) View.VISIBLE else View.GONE
+                    if (visible) tv.text = second
                 }
+            }
+        }
+        scope.launch { feedWithoutUi() }
+    }
+
+    /** 软件被划掉后音乐还在放，这时没有界面送歌词过来，按正在放的歌自己取。 */
+    private suspend fun feedWithoutUi() {
+        val loader by lazy { SongLyricLoader(applicationContext) }
+        var song: Song? = null
+        var lines = emptyList<LyricLine>()
+        var loading: Job? = null
+        while (true) {
+            delay(100)
+            if (FloatingLyricState.feeder != null) {
+                song = null
+                continue
+            }
+            val (current, position) = PlaybackService.nowPlaying() ?: continue
+            if (current != song) {
+                song = current
+                lines = emptyList()
+                loading?.cancel()
+                loading = scope.launch {
+                    loader.load(current) { lines = it.lines.delayedBy(loader.fixes.offset(current, it.lines)) }
+                }
+            }
+            FloatingLyricState.show(lines, position)
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    // 进程被系统杀掉后不单独拉起来：没有歌在放，只剩一个空的悬浮窗
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+
+    /** 软件被划掉时没有在放歌，悬浮窗也一起收走。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (PlaybackService.nowPlaying() == null) stopSelf()
+    }
 
     override fun onDestroy() {
-        collectJob?.cancel()
+        scope.cancel()
         mainTv?.release()
         container?.let { v -> runCatching { windowManager?.removeView(v) } }
         container = null
@@ -194,10 +215,6 @@ class FloatingLyricService : Service() {
         FloatingLyricState.setEnabled(false)
         super.onDestroy()
     }
-
-    private data class LyricFrame(
-        val line: String, val trans: String, val next: String, val progress: Float
-    )
 
     /**
      * 逐字卡拉OK歌词视图。

@@ -15,6 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import java.util.concurrent.TimeUnit
 
@@ -144,13 +145,18 @@ class BiliClient(
             }
     }
 
-    /** 按 6 分钟一段并发受限地拉取整片弹幕。 */
+    /** 按 6 分钟一段依次拉取整片弹幕。个别段没取到就少那一段，全都没取到才算失败。 */
     suspend fun allDanmaku(cid: Long, aid: Long, durationSec: Int): List<DanmakuItem> {
         val segments = ((durationSec + 359) / 360).coerceIn(1, 60)
         val out = ArrayList<DanmakuItem>(512)
+        var failure: Throwable? = null
+        var loaded = 0
         for (i in 1..segments) {
-            out += danmakuSegment(cid, aid, i)
+            attempt { danmakuSegment(cid, aid, i) }
+                .onSuccess { out += it; loaded++ }
+                .onFailure { failure = it }
         }
+        if (loaded == 0) failure?.let { throw it }
         return out.sortedBy { it.progressMs }
     }
 
@@ -176,7 +182,7 @@ class BiliClient(
     suspend fun followings(mid: Long, page: Int = 1): List<BiliFollowItem> {
         val text = getJson("https://api.bilibili.com/x/relation/followings?vmid=$mid&pn=$page&ps=12&order=desc")
         val resp = json.decodeFromString<BiliResp<BiliFollowingsData>>(text)
-        if (resp.code != 0) return emptyList()
+        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
         return resp.data?.list.orEmpty()
     }
 
@@ -212,7 +218,7 @@ class BiliClient(
         val ups = followings(mid).take(limitUps)
         val out = ArrayList<VideoItem>(ups.size * perUp)
         for (up in ups) {
-            val videos = runCatching { spaceVideos(up.mid, size = perUp) }.getOrDefault(emptyList())
+            val videos = attempt { spaceVideos(up.mid, size = perUp) }.getOrDefault(emptyList())
             videos.forEach { v ->
                 out += v.copy(
                     upName = up.uname,
@@ -636,9 +642,10 @@ class BiliClient(
         /** MP4 直链（fnval=1）：一个地址同时带音视频，B 站只给 360P/720P。 */
         internal fun pickDurl(d: BiliPlayData): PlaySource {
             val first = d.durl.firstOrNull() ?: throw BiliHttpException(-404, "无播放地址")
+            val urls = steadyFirst(listOf(first.url) + first.backupUrl)
             return PlaySource(
-                url = first.url,
-                backupUrl = first.backupUrl.firstOrNull().orEmpty(),
+                url = urls.firstOrNull().orEmpty(),
+                backupUrl = urls.getOrNull(1).orEmpty(),
                 quality = d.quality,
                 qualityLabel = labelFor(d, d.quality),
                 acceptQuality = d.acceptQuality,

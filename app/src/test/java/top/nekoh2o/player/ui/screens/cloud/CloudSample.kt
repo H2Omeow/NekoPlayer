@@ -1,9 +1,12 @@
 package top.nekoh2o.player.ui.screens.cloud
 
 import androidx.compose.runtime.Composable
+import top.nekoh2o.player.data.cloud.CloudDiscount
 import top.nekoh2o.player.data.cloud.CloudFile
+import top.nekoh2o.player.data.cloud.CloudGift
 import top.nekoh2o.player.data.cloud.CloudMeter
 import top.nekoh2o.player.data.cloud.CloudOrder
+import top.nekoh2o.player.data.cloud.CloudPricing
 import top.nekoh2o.player.data.cloud.CloudShare
 import top.nekoh2o.player.data.cloud.CloudState
 import top.nekoh2o.player.data.cloud.CloudTasks
@@ -41,9 +44,9 @@ private val tiers = listOf(
     CloudTier("sponsor_pro", "Ultra", "64.8", 212 * GB, 11381663334, 106 * GB, 30, "= Max × 2", "= Max × 2")
 )
 
-/** 云存储各标签页套上假数据，给截图用。 */
+/** 云存储各标签页套上假数据，给截图用；[festive] 是元旦期间：打折，还送了重置卡。 */
 @Composable
-internal fun CloudSample(tab: CloudTab) = CloudFrame(tab, {}, running = 3, unread = 1, ready = true, onBack = {}) {
+internal fun CloudSample(tab: CloudTab, festive: Boolean = false) = CloudFrame(tab, {}, running = 3, unread = 1, ready = true, onBack = {}) {
     when (tab) {
         CloudTab.FILES -> CloudFilesContent(files, state, FileActions({}, {}, {}, {}, {}, {}, {}))
         CloudTab.TRANSFERS -> ScrollingTab {
@@ -65,10 +68,14 @@ internal fun CloudSample(tab: CloudTab) = CloudFrame(tab, {}, running = 3, unrea
                 ), {}, {}, {}
             )
         }
-        CloudTab.QUOTA -> ScrollingTab { CloudQuotaContent(state, false, {}, {}, {}, {}, {}, {}, {}) }
+        CloudTab.QUOTA -> ScrollingTab { CloudQuotaContent(if (festive) state.copy(weekCards = 2, gifts = listOf(CloudGift("five", "gift:newyear2027"), CloudGift("week", "gift:newyear2027"))) else state, false, {}, {}, {}, {}, {}, {}, {}) }
         CloudTab.SPONSOR -> ScrollingTab {
             CloudSponsorContent(
-                tiers, listOf(CloudOrder("NP20261217", "sponsor", 3, "23.97", "pending", NOW, false, "")), "free", { _, _ -> }, {}, {}
+                if (festive) CloudPricing(
+                    tiers.zip(listOf("6.39", "26", "51.84")) { tier, price -> tier.copy(price = price, originalPrice = tier.price) },
+                    CloudDiscount("元旦优惠", 80.0, 1_798_992_000_000)
+                ) else CloudPricing(tiers),
+                listOf(CloudOrder("NP20261217", "sponsor", 3, "23.97", "pending", NOW, false, "")), "free", { _, _ -> }, {}, {}
             )
         }
     }

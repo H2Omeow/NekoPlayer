@@ -43,26 +43,12 @@ extension VideoMusicActions on VideoHub {
     return biliTrack(detail.video, part: session.part, multiPart: !detail.interactive && session.parts.length > 1);
   }
 
-  /// 「听视频」：从当前进度接着放音频，视频停掉，放起来后打开全屏播放器。
+  /// 「听视频」：换成音乐播放器接着放，声音不断。
   Future<void> listen(BuildContext context) async {
     final track = currentTrack;
-    final music = this.music;
-    final session = this.session;
-    if (track == null || music == null || session == null) return;
-    final at = session.position;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) navigator.pop();
-    await session.close();
-    // 取播放地址要等一下，先说一声在做什么
-    _toast(messenger, tr('正在转为音乐播放…'));
-    await music.playFrom([track], 0, at);
-    if (music.current?.path == track.path) {
-      messenger?.hideCurrentSnackBar();
-      openPlayer?.call();
-    } else {
-      _toast(messenger, music.error ?? tr('播放失败'));
-    }
+    if (track == null || music == null) return;
+    if (!await switchToMusic([track], 0) && music?.error != null) _toast(messenger, music!.error!);
   }
 
   /// 正在放的视频能不能转成音乐；互动视频要看画面选剧情，不行。
@@ -71,7 +57,7 @@ extension VideoMusicActions on VideoHub {
     return music != null && session?.detail != null && !session!.interactive;
   }
 
-  /// 点了底部播放条里的视频：从当前位置转成音乐接着放，暂停着的就保持暂停。
+  /// 点了底部播放条里的视频：换成音乐播放器接着放，暂停着的就保持暂停。
   /// 只是想打开播放器，所以不清空原来的播放列表，插在正在放的歌后面。
   /// 放不出来时视频照旧，返回 false。
   Future<bool> continueAsMusic() async {
@@ -84,20 +70,11 @@ extension VideoMusicActions on VideoHub {
       for (final part in parts) biliTrack(detail.video, part: part, multiPart: parts.length > 1),
     ];
     if (tracks.isEmpty) return false;
-    final playing = session.playing;
     final target = tracks[session.partIndex.clamp(0, tracks.length - 1)];
     final (queue, index) = insertIntoQueue(music.queue, music.queueIndex, tracks, target);
     // 停在片尾时从头放，不然一打开就跳到下一首
-    final ended = session.duration > Duration.zero && session.position >= session.duration;
-    final at = ended ? Duration.zero : session.position;
-    await session.pause();
-    await music.playFrom(queue, index, at, play: playing);
-    if (music.current?.path != target.path) {
-      if (playing && session.active && !session.playing) await session.toggle();
-      return false;
-    }
-    closeVideo();
-    return true;
+    if (session.duration > Duration.zero && session.position >= session.duration) await session.seek(Duration.zero);
+    return switchToMusic(queue, index);
   }
 
   Future<void> playAsMusic(BuildContext context, BiliVideo video) async {
@@ -109,7 +86,7 @@ extension VideoMusicActions on VideoHub {
 
   Future<void> playAllAsMusic(List<BiliVideo> videos) async {
     if (videos.isEmpty) return;
-    await music?.play([for (final video in videos) biliTrack(video)], 0);
+    await music?.play([for (final video in videos) biliTrack(video)], 0, skip: true);
   }
 
   Future<void> enqueueTracks(BuildContext context, Future<List<Track>> loading) async {

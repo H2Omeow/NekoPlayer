@@ -102,7 +102,7 @@ class PluginVmTest(unittest.TestCase):
                        "({toString(){for(;;){}}})", "throw {toString(){for(;;){}}}",
                        "Promise.resolve().then(()=>{for(;;){}})"]:
             started = time.monotonic()
-            self.assertIn("750", self.error(script))
+            self.assertIn("time limit", self.error(script))
             self.assertLess(time.monotonic() - started, 2.5)
             self.assertEqual(self.value("6*7"), "42")
 

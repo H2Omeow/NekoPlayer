@@ -3,6 +3,7 @@ package top.nekoh2o.player.ui.screens.video
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.NekoBottomSheet
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -129,7 +130,7 @@ fun PlayerSettingsSheet(
                 ) { v -> set { it.copy(doubleTapSeekSec = v.toInt()) } }
                 ChoiceRow(
                     tr("长按倍速"),
-                    listOf("1.5×" to 1.5f, "2.0×" to 2f, "3.0×" to 3f, tr("关闭") to 1f),
+                    listOf("1.5×" to 1.5f, "2.0×" to 2f, "3.0×" to 3f, tr("不开启") to 1f),
                     p.longPressSpeed
                 ) { v -> set { it.copy(longPressSpeed = v) } }
                 SliderRow(tr("控制条自动隐藏"), p.autoHideControlsSec.toFloat(), 1f..10f, tr("{seconds} 秒", "seconds" to p.autoHideControlsSec)) { v ->
@@ -138,6 +139,9 @@ fun PlayerSettingsSheet(
                 SwitchRow(tr("横屏自动全屏"), p.autoFullscreen) { v -> set { it.copy(autoFullscreen = v) } }
                 SwitchRow(tr("自动连播分 P 和合集"), p.autoPlayNext) { v -> set { it.copy(autoPlayNext = v) } }
                 SwitchRow(tr("返回后接着放"), p.keepPlaying) { v -> set { it.copy(keepPlaying = v) } }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    SwitchRow(tr("离开软件时用小窗播放"), p.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
+                }
                 SwitchRow(tr("记住播放进度"), p.rememberProgress) { v -> set { it.copy(rememberProgress = v) } }
                 SwitchRow(tr("同步观看记录到 B 站"), p.syncHistory) { v -> set { it.copy(syncHistory = v) } }
             }

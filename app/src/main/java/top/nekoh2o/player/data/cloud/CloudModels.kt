@@ -4,6 +4,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import top.nekoh2o.player.i18n.NekoI18n
+import top.nekoh2o.player.i18n.NekoI18n.tr
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -39,7 +41,9 @@ data class CloudTier(
     val trafficNote: String = "",
     val expiresAt: Long = 0,
     /** 单个视频、图片、音乐、自定义文件的大小上限，0 表示不限；服务器没给时为空。 */
-    val fileLimits: List<Long>? = null
+    val fileLimits: List<Long>? = null,
+    /** 打折前的价格，没打折时为空。 */
+    val originalPrice: String = ""
 ) {
     val free: Boolean get() = id == "free"
 
@@ -47,12 +51,33 @@ data class CloudTier(
         id, json.text("label").ifEmpty { id }, json.text("price"), json.long("storageBytes"), json.long("fiveBytes"),
         if ("weekBytes" in json) json.long("weekBytes") else json.long("trafficBytes"), json.int("weekCardDays"),
         json.child("notes").text("storage"), json.child("notes").text("traffic"), json.long("expiresAt"),
-        LIMIT_KEYS.takeIf { keys -> keys.all { it in json } }?.map(json::long)
+        LIMIT_KEYS.takeIf { keys -> keys.all { it in json } }?.map(json::long),
+        json.text("originalPrice").takeIf { it != json.text("price") }.orEmpty()
     )
 
     private companion object {
         val LIMIT_KEYS = listOf("maxVideo", "maxImage", "maxAudio", "maxCustom")
     }
+}
+
+/** 正在进行的打折活动：[percent] 是付原价的百分之几，80 就是 8 折；[until] 是结束时间，没写时为 0。 */
+data class CloudDiscount(val name: String, val percent: Double, val until: Long) {
+    /** 中文写「8 折」，别的语言写便宜了多少。 */
+    val label: String get() =
+        if (NekoI18n.currentLocale().language == "zh") tr("{fold} 折", "fold" to number(percent / 10))
+        else tr("便宜 {off}%", "off" to number(100 - percent))
+
+    private fun number(value: Double) = "%.1f".format(Locale.ROOT, value).removeSuffix(".0")
+}
+
+/** 除免费以外的档位和正在进行的活动。 */
+data class CloudPricing(val tiers: List<CloudTier>, val discount: CloudDiscount? = null) {
+    constructor(json: JsonObject) : this(
+        json.child("tiers").entries.filter { it.key != "free" }
+            .mapNotNull { (id, value) -> (value as? JsonObject)?.let { CloudTier(id, it) } },
+        json.child("discount").let { CloudDiscount(it.text("name"), it.text("percent").toDoubleOrNull() ?: 0.0, it.long("until")) }
+            .takeIf { it.name.isNotEmpty() && it.percent > 0 && it.percent < 100 }
+    )
 }
 
 data class CloudMeter(val used: Long, val limit: Long, val resetAt: Long = 0) {
@@ -107,6 +132,9 @@ data class CloudTasks(
     val listened: Boolean get() = listenNeed in 1..listenSeconds
 }
 
+/** 活动送的一张重置卡：[kind] 是 five 或 week，[source] 如 gift:newyear2027。 */
+data class CloudGift(val kind: String, val source: String)
+
 /** 账号当前的额度、重置卡和任务。 */
 data class CloudState(
     val tier: CloudTier,
@@ -124,7 +152,11 @@ data class CloudState(
     val borrowDays: Int,
     val fiveCards: Int,
     val weekCards: Int,
-    val tasks: CloudTasks
+    val tasks: CloudTasks,
+    /** 手里活动送的重置卡。 */
+    val gifts: List<CloudGift> = emptyList(),
+    /** 领过哪些节日的礼物，如 newyear2027，卡用掉了也在里面；老服务器不说，是 null。 */
+    val received: List<String>? = null
 ) {
     constructor(json: JsonObject) : this(
         tier = json.child("tier").let { CloudTier(it.text("id").ifEmpty { "free" }, it) },
@@ -142,7 +174,10 @@ data class CloudState(
         borrowDays = json.child("borrow").int("days"),
         fiveCards = json.child("cards").int("five"),
         weekCards = json.child("cards").int("week"),
-        tasks = CloudTasks(json.child("tasks"))
+        tasks = CloudTasks(json.child("tasks")),
+        gifts = json.child("cards")["items"].objects().map { CloudGift(it.text("kind"), it.text("source")) }
+            .filter { it.source.startsWith("gift:") },
+        received = (json.child("cards")["gifts"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
     )
 }
 
@@ -173,7 +208,12 @@ data class CloudOrder(
     val createdAt: Long,
     val hasReceipt: Boolean,
     val rejectReason: String
-)
+) {
+    constructor(json: JsonObject) : this(
+        json.text("id"), json.text("tier"), json.int("months"), json.text("amount"), json.text("status"),
+        json.long("created_at"), json.text("receipt_key").isNotEmpty(), json.text("reject_reason")
+    )
+}
 
 private val SHARE_LINK = Regex("(?:https?://player\\.nekoh2o\\.top/[cds]/|nekoplayer://cloud/)([A-Za-z0-9_-]{8,64})")
 

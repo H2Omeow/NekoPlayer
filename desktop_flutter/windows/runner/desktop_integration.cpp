@@ -1,14 +1,17 @@
 #include "desktop_integration.h"
+#include "overlay_layout.h"
 #include "resource.h"
 
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 #include <SystemMediaTransportControlsInterop.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/base.h>
 #include <dxgi.h>
+#include <flutter_windows.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -28,6 +31,7 @@ namespace {
 constexpr UINT kMediaAction = WM_APP + 47;
 constexpr UINT kTrayAction = WM_APP + 48;
 constexpr UINT kMediaSetting = WM_APP + 49;
+constexpr UINT_PTR kQuitTimer = 47;
 constexpr wchar_t kLyricsClass[] = L"NekoPlayerFlutterLyrics";
 
 std::string Utf8(const wchar_t* value) {
@@ -39,27 +43,33 @@ std::string Utf8(const wchar_t* value) {
   return std::string(buffer.data(), static_cast<size_t>(length - 1));
 }
 
-EncodableMap DeviceInfo() {
+// Name of the adapter that the window's monitor is plugged into. DXGI cannot
+// tell: with two adapters it lists the outputs under the one that renders.
+std::string DisplayAdapter(HWND window) {
+  MONITORINFOEXW monitor{};
+  monitor.cbSize = sizeof(monitor);
+  if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) return {};
+  DISPLAY_DEVICEW device{};
+  device.cb = sizeof(device);
+  for (DWORD index = 0; EnumDisplayDevicesW(nullptr, index, &device, 0); ++index) {
+    if (wcscmp(device.DeviceName, monitor.szDevice) == 0) return Utf8(device.DeviceString);
+    device.cb = sizeof(device);
+  }
+  return {};
+}
+
+// The adapter that Flutter draws on. On a computer with two of them it is
+// often neither the first one nor the one that shows the picture.
+EncodableMap DeviceInfo(flutter::FlutterEngine* engine, HWND window) {
   EncodableMap info;
   try {
-    winrt::com_ptr<IDXGIFactory1> factory;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), factory.put_void())) || !factory) return info;
-    for (UINT index = 0;; ++index) {
-      winrt::com_ptr<IDXGIAdapter1> adapter;
-      if (factory->EnumAdapters1(index, adapter.put()) == DXGI_ERROR_NOT_FOUND) break;
-      if (!adapter) continue;
-      DXGI_ADAPTER_DESC1 description{};
-      if (FAILED(adapter->GetDesc1(&description))) continue;
-      if ((description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0) continue;
-      info[EncodableValue("gpu")] = EncodableValue(Utf8(description.Description));
-      info[EncodableValue("vendorId")] = EncodableValue(static_cast<int64_t>(description.VendorId));
-      info[EncodableValue("deviceId")] = EncodableValue(static_cast<int64_t>(description.DeviceId));
-      info[EncodableValue("dedicatedVideoMemoryMb")] = EncodableValue(
-          static_cast<int64_t>(description.DedicatedVideoMemory / (1024 * 1024)));
-      info[EncodableValue("sharedSystemMemoryMb")] = EncodableValue(
-          static_cast<int64_t>(description.SharedSystemMemory / (1024 * 1024)));
-      break;
-    }
+    winrt::com_ptr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC description{};
+    if (!engine->GetGraphicsAdapter(adapter.put()) || FAILED(adapter->GetDesc(&description))) return info;
+    info[EncodableValue("gpu")] = EncodableValue(Utf8(description.Description));
+    info[EncodableValue("dedicatedVideoMemoryMb")] = EncodableValue(
+        static_cast<int64_t>(description.DedicatedVideoMemory / (1024 * 1024)));
+    info[EncodableValue("displayGpu")] = EncodableValue(DisplayAdapter(window));
   } catch (...) {
     // Adapter enumeration is diagnostic only; never fail a method call.
   }
@@ -152,6 +162,8 @@ struct DesktopIntegration::State {
   bool show_controls = false;
   bool locked = false;
   bool visible = false;
+  // 正在用鼠标拖动悬浮歌词；这时不替用户改位置。
+  bool moving_lyrics = false;
   std::string metadata_key;
   NOTIFYICONDATAW tray{};
   UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
@@ -162,6 +174,7 @@ struct DesktopIntegration::State {
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
   bool close_to_tray = false;
   bool quitting = false;
+  enum class Quit { kNo, kAsking, kReady } quit = Quit::kNo;
   // Share / chat URL shown in the last balloon; forwarded to Dart on click.
   std::string notification_uri;
   std::string tray_tooltip_text = "NekoPlayer — 点击显示播放器";
@@ -180,6 +193,30 @@ struct DesktopIntegration::State {
   double lyrics_x = 0;
   double lyrics_y = 0;
   std::string lyrics_window_title = "NekoPlayer 桌面歌词";
+
+  // Flutter lets the Dart side save before quitting only if the main window is
+  // the last top-level window of the process. The floating lyrics are another
+  // one, and so are the hidden windows of WebView2, so ask here as well.
+  void AskToQuit() {
+    quit = Quit::kAsking;
+    SetTimer(main_window, kQuitTimer, 4000, nullptr);
+    const auto answered = [this, alive = alive]() {
+      if (*alive) FinishQuit();
+    };
+    channel->InvokeMethod(
+        "quit", nullptr,
+        std::make_unique<flutter::MethodResultFunctions<EncodableValue>>(
+            [answered](const EncodableValue*) { answered(); },
+            [answered](const std::string&, const std::string&, const EncodableValue*) { answered(); },
+            [answered]() { answered(); }));
+  }
+
+  void FinishQuit() {
+    KillTimer(main_window, kQuitTimer);
+    if (quit != Quit::kAsking) return;
+    quit = Quit::kReady;
+    PostMessage(main_window, WM_CLOSE, 0, 0);
+  }
 
   void ApplyLabels(const EncodableMap& values) {
     const auto* found = Find(values, "labels");
@@ -221,39 +258,62 @@ struct DesktopIntegration::State {
   }
 
 
-  int OverlayHeight() const {
-    int height = 20;
-    if (show_title) height += 22;
-    height += font_size * 3 / 2 + font_size;
-    if (show_progress) height += 24;
-    if (show_controls) height += 38;
-    return std::max(100, height);
+  OverlayLayout Layout(UINT dpi) const {
+    OverlayLayout layout;
+    if (dpi > 0) layout.dpi = static_cast<int>(dpi);
+    layout.font_size = font_size;
+    layout.show_title = show_title;
+    layout.show_progress = show_progress;
+    layout.show_controls = show_controls;
+    return layout;
   }
 
-  RECT ControlsRect(const RECT& area) const {
-    const int width = 72 * 3 + 12 * 2;
-    const int top = area.bottom - 38;
-    return RECT{(area.right - width) / 2, top, (area.right + width) / 2, top + 28};
+  OverlayLayout Layout() const { return Layout(GetDpiForWindow(lyrics_window)); }
+
+  // 按窗口所在显示器的缩放定大小。inside：整个窗口都要留在屏幕里。
+  void PlaceLyrics(int x, int y, bool inside) {
+    if (lyrics_window == nullptr) return;
+    const OverlayLayout layout = Layout();
+    RECT frame{x, y, x + layout.Px(760), y + layout.Height()};
+    MONITORINFO info{};
+    info.cbSize = sizeof(MONITORINFO);
+    if (!GetMonitorInfo(MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST), &info)) return;
+    const int width = layout.Width(info.rcMonitor.right - info.rcMonitor.left);
+    const int height = layout.Height();
+    if (inside) {
+      x = OverlayLayout::Inside(x, width, info.rcMonitor.left, info.rcMonitor.right);
+      y = OverlayLayout::Inside(y, height, info.rcMonitor.top, info.rcMonitor.bottom);
+    }
+    SetWindowPos(lyrics_window, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(lyrics_window, nullptr, FALSE);
   }
 
   void ResizeLyrics() {
     if (lyrics_window == nullptr) return;
     RECT frame{};
     GetWindowRect(lyrics_window, &frame);
-    const int height = OverlayHeight();
+    const int height = Layout().Height();
     if (height == frame.bottom - frame.top) return;
-    const int width = frame.right - frame.left;
-    SetWindowPos(lyrics_window, nullptr, frame.left, frame.bottom - height, width, height,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    PlaceLyrics(frame.left, frame.bottom - height, !moving_lyrics);
   }
 
-  void PaintControls(HDC buffer, const RECT& area) {
-    const RECT row = ControlsRect(area);
-    const int width = 72;
-    const wchar_t* labels[3] = {L"◀◀", playing ? L"II" : L"▶", L"▶▶"};
-    for (int index = 0; index < 3; index++) {
-      RECT button{row.left + index * (width + 12), row.top,
-                  row.left + index * (width + 12) + width, row.bottom};
+  // 按在悬浮歌词的某个按钮上时执行它。
+  bool PressLyrics(POINT point) {
+    RECT area{};
+    GetClientRect(lyrics_window, &area);
+    switch (Layout().ButtonAt(point.x, point.y, area.right, area.bottom)) {
+      case 0: Action("previous"); return true;
+      case 1: Action("toggle"); return true;
+      case 2: Action("next"); return true;
+      default: return false;
+    }
+  }
+
+  void PaintControls(HDC buffer, const RECT& area, const OverlayLayout& layout) {
+    const wchar_t* labels[OverlayLayout::kButtons] = {L"◀◀", playing ? L"II" : L"▶", L"▶▶"};
+    for (int index = 0; index < OverlayLayout::kButtons; index++) {
+      const auto box = layout.Button(index, area.right, area.bottom);
+      RECT button{box.left, box.top, box.right, box.bottom};
       HBRUSH shade = CreateSolidBrush(index == 1 ? RGB(255, 140, 150) : RGB(46, 42, 54));
       FillRect(buffer, &button, shade);
       DeleteObject(shade);
@@ -460,28 +520,32 @@ struct DesktopIntegration::State {
       case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
       case WM_MOVE: self->ReportLyricsPosition(); return 0;
       case WM_NCHITTEST: return self->locked ? HTTRANSPARENT : HTCLIENT;
+      case WM_ENTERSIZEMOVE: self->moving_lyrics = true; return 0;
+      case WM_EXITSIZEMOVE: self->moving_lyrics = false; return 0;
+      case WM_DPICHANGED: {
+        // 拖到了另一台显示器，或者用户改了缩放。
+        const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+        self->PlaceLyrics(suggested->left, suggested->top, !self->moving_lyrics);
+        return 0;
+      }
+      case WM_DISPLAYCHANGE:
+        // 所在的显示器被拔掉了：回到还在的那一台上。
+        if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) == nullptr) {
+          RECT frame{};
+          GetWindowRect(window, &frame);
+          self->PlaceLyrics(frame.left, frame.top, true);
+        }
+        return 0;
       case WM_LBUTTONDOWN:
-        if (!self->locked) {
-          RECT area;
-          GetClientRect(window, &area);
-          const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-          if (self->show_controls) {
-            const RECT row = self->ControlsRect(area);
-            if (PtInRect(&row, point)) {
-              const int button_width = 72;
-              const int index =
-                  (point.x - row.left) / (button_width + 12);
-              if (index >= 0 && index <= 2 && point.x < row.left + index * (button_width + 12) + button_width) {
-                self->Action(index == 0 ? "previous" : index == 1 ? "toggle" : "next");
-                return 0;
-              }
-            }
-          }
+        if (!self->locked && !self->PressLyrics(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)})) {
           ReleaseCapture();
           SendMessage(window, WM_NCLBUTTONDOWN, HTCAPTION, lparam);
         }
         return 0;
-      case WM_LBUTTONDBLCLK: self->Action("toggle"); return 0;
+      case WM_LBUTTONDBLCLK:
+        // 连点「下一首」时第二下是双击消息，仍然算按了那个按钮。
+        if (!self->PressLyrics(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)})) self->Action("toggle");
+        return 0;
       case WM_CLOSE:
         ShowWindow(window, SW_HIDE);
         self->visible = false;
@@ -500,18 +564,18 @@ struct DesktopIntegration::State {
         FillRect(buffer, &area, background);
         DeleteObject(background);
         SetBkMode(buffer, TRANSPARENT);
-        const int dpi = GetDpiForWindow(window);
-        const auto font = [dpi](int points, int weight) {
-          return CreateFont(-MulDiv(points, dpi, 96), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+        const OverlayLayout layout = self->Layout(GetDpiForWindow(window));
+        const auto font = [](int size, int weight) {
+          return CreateFont(-size, 0, 0, 0, weight, FALSE, FALSE, FALSE,
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                             CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei");
         };
-        HFONT title_font = font(std::max(11, self->font_size * 2 / 5), FW_NORMAL);
-        HFONT primary = font(self->font_size, FW_BOLD);
-        HFONT secondary = font(self->font_size * 2 / 3, FW_NORMAL);
-        HFONT small_font = font(12, FW_NORMAL);
-        const int padding = 12;
-        int y = 10;
+        HFONT title_font = font(layout.TitleFont(), FW_NORMAL);
+        HFONT primary = font(layout.PrimaryFont(), FW_BOLD);
+        HFONT secondary = font(layout.SecondaryFont(), FW_NORMAL);
+        HFONT small_font = font(layout.SmallFont(), FW_NORMAL);
+        const int padding = layout.Padding();
+        int y = layout.Top();
         const auto line = [&](const std::wstring& text, HFONT font_handle, COLORREF color, int height) {
           const auto previous = SelectObject(buffer, font_handle);
           SetTextColor(buffer, color);
@@ -520,9 +584,9 @@ struct DesktopIntegration::State {
           SelectObject(buffer, previous);
           y += height;
         };
-        if (self->show_title) line(self->title_line, title_font, RGB(157, 148, 173), 22);
-        line(self->lyric, primary, RGB(255, 140, 150), self->font_size * 3 / 2);
-        line(self->next_lyric, secondary, RGB(202, 194, 220), self->font_size);
+        if (self->show_title) line(self->title_line, title_font, RGB(157, 148, 173), layout.TitleHeight());
+        line(self->lyric, primary, RGB(255, 140, 150), layout.PrimaryHeight());
+        line(self->next_lyric, secondary, RGB(202, 194, 220), layout.SecondaryHeight());
         if (self->show_progress) {
           const auto previous = SelectObject(buffer, small_font);
           wchar_t left[16];
@@ -536,11 +600,13 @@ struct DesktopIntegration::State {
           clock(self->position, left, 16);
           clock(self->duration, right, 16);
           swprintf_s(both, L"%s / %s", left, right);
-          const int text_width = 96;
-          RECT time_rect{area.right - padding - text_width, y, area.right - padding, y + 20};
+          RECT measured{};
+          DrawText(buffer, both, -1, &measured, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+          const int text_width = std::max(layout.Px(96), static_cast<int>(measured.right - measured.left));
+          RECT time_rect{area.right - padding - text_width, y, area.right - padding, y + layout.Px(20)};
           SetTextColor(buffer, RGB(157, 148, 173));
           DrawText(buffer, both, -1, &time_rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-          RECT track{padding, y + 8, area.right - padding - text_width - 8, y + 14};
+          RECT track{padding, y + layout.Px(8), area.right - padding - text_width - layout.Px(8), y + layout.Px(14)};
           HBRUSH back = CreateSolidBrush(RGB(60, 55, 70));
           FillRect(buffer, &track, back);
           DeleteObject(back);
@@ -553,11 +619,10 @@ struct DesktopIntegration::State {
           FillRect(buffer, &filled, accent);
           DeleteObject(accent);
           SelectObject(buffer, previous);
-          y += 24;
         }
         if (self->show_controls) {
           const auto previous = SelectObject(buffer, small_font);
-          self->PaintControls(buffer, area);
+          self->PaintControls(buffer, area, layout);
           SelectObject(buffer, previous);
         }
         BitBlt(target, 0, 0, area.right, area.bottom, buffer, 0, 0, SRCCOPY);
@@ -582,11 +647,7 @@ struct DesktopIntegration::State {
         has_lyrics_position = true;
         lyrics_x = x;
         lyrics_y = y;
-        if (lyrics_window != nullptr) {
-          SetWindowPos(lyrics_window, nullptr, static_cast<int>(std::lround(lyrics_x)),
-                       static_cast<int>(std::lround(lyrics_y)), 0, 0,
-                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
+        PlaceLyrics(static_cast<int>(std::lround(lyrics_x)), static_cast<int>(std::lround(lyrics_y)), true);
       }
     }
     const std::wstring artist = Wide(Text(values, "artist"));
@@ -608,19 +669,26 @@ struct DesktopIntegration::State {
       registration.style = CS_DBLCLKS;
       registration.hCursor = LoadCursor(nullptr, IDC_ARROW);
       RegisterClass(&registration);
-      const HMONITOR monitor = MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST);
-      MONITORINFO info{sizeof(MONITORINFO)};
+      const POINT saved{static_cast<LONG>(std::lround(lyrics_x)), static_cast<LONG>(std::lround(lyrics_y))};
+      const HMONITOR monitor = has_lyrics_position
+          ? MonitorFromPoint(saved, MONITOR_DEFAULTTONEAREST)
+          : MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO info{};
+      info.cbSize = sizeof(MONITORINFO);
       GetMonitorInfo(monitor, &info);
-      const int width = std::min(760L, info.rcWork.right - info.rcWork.left);
-      const int height = OverlayHeight();
+      const OverlayLayout layout = Layout(FlutterDesktopGetDpiForMonitor(monitor));
+      const int width = layout.Width(info.rcWork.right - info.rcWork.left);
+      const int height = layout.Height();
       const int x = has_lyrics_position
-          ? static_cast<int>(std::lround(lyrics_x))
+          ? saved.x
           : info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
       const int y = has_lyrics_position
-          ? static_cast<int>(std::lround(lyrics_y))
-          : info.rcWork.bottom - 50 - height;
+          ? saved.y
+          : info.rcWork.bottom - layout.Px(50) - height;
       lyrics_window = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kLyricsClass, Wide(lyrics_window_title).c_str(), WS_POPUP,
         x, y, width, height, nullptr, nullptr, registration.hInstance, this);
+      // 上次的位置可能来自另一台显示器，或者分辨率、缩放已经变了。
+      PlaceLyrics(x, y, true);
     }
     if (lyrics_window == nullptr) return;
     LONG_PTR style = GetWindowLongPtr(lyrics_window, GWL_EXSTYLE);
@@ -666,10 +734,10 @@ struct DesktopIntegration::State {
   }
 };
 
-DesktopIntegration::DesktopIntegration(flutter::BinaryMessenger* messenger, HWND window) : state_(std::make_unique<State>()) {
+DesktopIntegration::DesktopIntegration(flutter::FlutterEngine* engine, HWND window) : state_(std::make_unique<State>()) {
   state_->main_window = window;
-  state_->channel = std::make_unique<flutter::MethodChannel<EncodableValue>>(messenger, "top.nekoh2o/desktop", &flutter::StandardMethodCodec::GetInstance());
-  state_->channel->SetMethodCallHandler([this](const auto& call, auto result) {
+  state_->channel = std::make_unique<flutter::MethodChannel<EncodableValue>>(engine->messenger(), "top.nekoh2o/desktop", &flutter::StandardMethodCodec::GetInstance());
+  state_->channel->SetMethodCallHandler([this, engine](const auto& call, auto result) {
     try {
       if (call.method_name() == "initialize") {
         state_->StartTray();
@@ -687,8 +755,11 @@ DesktopIntegration::DesktopIntegration(flutter::BinaryMessenger* messenger, HWND
         const auto* values = call.arguments() == nullptr ? nullptr : std::get_if<EncodableMap>(call.arguments());
         if (values == nullptr) { result->Error("invalid_state", "Expected state map"); return; }
         state_->Update(*values); result->Success();
+      } else if (call.method_name() == "show") {
+        state_->ShowMain();
+        result->Success();
       } else if (call.method_name() == "deviceInfo") {
-        result->Success(EncodableValue(DeviceInfo()));
+        result->Success(EncodableValue(DeviceInfo(engine, state_->main_window)));
       } else if (call.method_name() == "notify") {
         const auto* values = call.arguments() == nullptr ? nullptr : std::get_if<EncodableMap>(call.arguments());
         if (values != nullptr) state_->Notify(Text(*values, "title"), Text(*values, "body"), Text(*values, "uri"));
@@ -719,8 +790,17 @@ bool DesktopIntegration::HandleMessage(UINT message, WPARAM wparam, LPARAM lpara
     state_->TrayChanged();
     return true;
   }
-  if (message == WM_CLOSE && state_->close_to_tray && state_->tray_available && !state_->quitting) {
-    ShowWindow(state_->main_window, SW_HIDE);
+  if (message == WM_CLOSE && state_->quit != State::Quit::kReady) {
+    if (state_->quit == State::Quit::kAsking) return true;
+    if (state_->close_to_tray && state_->tray_available && !state_->quitting) {
+      ShowWindow(state_->main_window, SW_HIDE);
+    } else {
+      state_->AskToQuit();
+    }
+    return true;
+  }
+  if (message == WM_TIMER && wparam == kQuitTimer) {
+    state_->FinishQuit();
     return true;
   }
   if (message == kTrayAction) {

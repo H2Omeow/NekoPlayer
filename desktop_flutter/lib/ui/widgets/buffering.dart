@@ -74,7 +74,7 @@ class MusicBufferingHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller.engine,
+    listenable: controller.engine.status,
     builder: (context, _) => StallBuilder(
       stalled: controller.engine.playing && controller.engine.buffering,
       builder: (context, stage) {
@@ -84,11 +84,14 @@ class MusicBufferingHint extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
-              child: Text(
-                bufferingLabel(controller.engine.bufferSpeed),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
+              child: ListenableBuilder(
+                listenable: controller.engine,
+                builder: (context, _) => Text(
+                  bufferingLabel(controller.engine.bufferSpeed),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
               ),
             ),
             if (stage == StallStage.long && controller.canLowerQuality)

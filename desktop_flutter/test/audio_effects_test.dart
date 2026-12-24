@@ -305,14 +305,21 @@ void main() {
               expect(engine.playing, isFalse);
               await engine.setRate(2);
               expect(engine.position.inMilliseconds, closeTo(200, 25));
+              var furthest = Duration.zero;
+              engine.addListener(() {
+                if (engine.position > furthest) furthest = engine.position;
+              });
               await engine.toggle();
               final deadline = DateTime.now().add(const Duration(seconds: 5));
-              while (engine.playing && DateTime.now().isBefore(deadline)) {
+              // 停下来以后还要看有没有下一首，才回到开头
+              while ((engine.playing || engine.position > Duration.zero) &&
+                  DateTime.now().isBefore(deadline)) {
                 await Future<void>.delayed(const Duration(milliseconds: 20));
               }
               expect(engine.playing, isFalse);
               expect(engine.error, isNull);
-              expect(engine.position.inMilliseconds, closeTo(1000, 50));
+              expect(furthest.inMilliseconds, closeTo(1000, 50));
+              expect(engine.position, Duration.zero, reason: '列表放完回到开头');
               await engine.stop();
             } finally {
               ticker.cancel();

@@ -32,6 +32,10 @@ class LocalStore(context: Context) {
     private val _changes = MutableSharedFlow<SyncSection>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val changes: SharedFlow<SyncSection> = _changes
 
+    /** 用户在本机删掉的歌单；云端同步过来的删除不算。 */
+    private val _deletedPlaylists = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val deletedPlaylists: SharedFlow<String> = _deletedPlaylists
+
     val history = mutableListOf<Song>()
     val favorites = mutableListOf<Song>()
     val playlists = mutableListOf<Playlist>()
@@ -96,25 +100,28 @@ class LocalStore(context: Context) {
     private fun persistFav() = prefs.edit().putString(KEY_FAV, json.encodeToString(favorites.toList())).apply()
 
     // ---------- 自定义歌单 ----------
-    fun createPlaylist(name: String): Playlist {
-        val pl = Playlist(id = System.currentTimeMillis().toString(), name = name)
+    fun createPlaylist(name: String, songs: List<Song> = emptyList()): Playlist {
+        val pl = Playlist(id = System.currentTimeMillis().toString(), name = name, songs = songs.toMutableList())
         playlists.add(pl)
         savePlaylists()
         return pl
     }
-    fun deletePlaylist(index: Int) {
-        if (index in playlists.indices) { playlists.removeAt(index); savePlaylists() }
+    fun deletePlaylist(id: String) {
+        if (!playlists.removeAll { it.id == id }) return
+        savePlaylists()
+        _deletedPlaylists.tryEmit(id)
     }
-    fun addToPlaylist(index: Int, song: Song): Boolean {
-        val pl = playlists.getOrNull(index) ?: return false
+    fun addToPlaylist(playlistId: String, song: Song): Boolean {
+        val pl = playlists.firstOrNull { it.id == playlistId } ?: return false
         val key = songKey(song)
         if (pl.songs.any { songKey(it) == key }) return false
         pl.songs.add(song); savePlaylists(); return true
     }
-    fun removeFromPlaylist(plIndex: Int, songIndex: Int) {
-        playlists.getOrNull(plIndex)?.songs?.let {
-            if (songIndex in it.indices) { it.removeAt(songIndex); savePlaylists() }
-        }
+    fun removeFromPlaylist(playlistId: String, songIndex: Int, song: Song) {
+        val songs = playlists.firstOrNull { it.id == playlistId }?.songs ?: return
+        if (songs.getOrNull(songIndex) != song) return
+        songs.removeAt(songIndex)
+        savePlaylists()
     }
     fun savePlaylists() { persistPlaylists(); touch(SyncSection.PLAYLISTS) }
     private fun persistPlaylists() = prefs.edit().putString(KEY_PL, json.encodeToString(playlists.toList())).apply()

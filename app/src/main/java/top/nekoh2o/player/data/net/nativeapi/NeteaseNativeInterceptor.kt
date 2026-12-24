@@ -34,6 +34,7 @@ class NeteaseNativeInterceptor(private val prefs: ProviderPreferences) : Interce
             "song/url" -> { path="/api/song/enhance/player/url"; val ids=JsonArray(arg("id").split(',').map(::JsonPrimitive)).toString(); data=obj("ids" to ids, "br" to number("br",320000)) }
             "song/music/detail" -> { path="/api/song/music/detail/get"; data=obj("songId" to arg("id")) }
             "song/download/url/v1" -> { path="/api/song/enhance/download/url/v1"; data=obj("id" to arg("id"), "level" to arg("level"), "immerseType" to "c51") }
+            "mv/url" -> { path="/api/song/enhance/play/mv/url"; data=obj("id" to arg("id"),"r" to number("r",1080));weapi=true }
             "lyric/new" -> { path="/api/song/lyric/v1"; data=obj("id" to arg("id"),"cp" to false,"tv" to 0,"lv" to 0,"rv" to 0,"kv" to 0,"yv" to 0,"ytv" to 0,"yrv" to 0) }
             "lyric" -> { path="/api/song/lyric"; data=obj("id" to arg("id"),"tv" to -1,"lv" to -1,"rv" to -1,"kv" to -1,"_nmclfl" to 1) }
             "personalized" -> { path="/api/personalized/playlist"; data=obj("limit" to number("limit",30),"total" to true,"n" to 1000);weapi=true }
@@ -49,10 +50,7 @@ class NeteaseNativeInterceptor(private val prefs: ProviderPreferences) : Interce
             "login/qr/key" -> { path="/api/login/qrcode/unikey"; data=obj("type" to 3) }
             "login/qr/check" -> { path="/api/login/qrcode/client/login"; data=obj("key" to arg("key"),"type" to 3) }
             "register/anonimous" -> {
-                val magic="3go8&\$8*3*3h0k(2)2"
-                val xor=device.mapIndexed { i,c -> (c.code xor magic[i%magic.length].code).toChar() }.joinToString("")
-                val digest=java.security.MessageDigest.getInstance("MD5").digest(xor.toByteArray())
-                path="/api/register/anonimous";data=obj("username" to Crypto.b64((device+" "+Crypto.b64(digest)).toByteArray()));weapi=true
+                path="/api/register/anonimous";data=obj("username" to neteaseGuestName(device));weapi=true
             }
             "comment/music" -> { path="/api/v1/resource/comments/R_SO_4_"+number("id");data=obj("rid" to arg("id"),"limit" to number("limit",20),"offset" to number("offset"),"beforeTime" to number("before"));weapi=true }
             "comment" -> {
@@ -101,4 +99,16 @@ class NeteaseNativeInterceptor(private val prefs: ProviderPreferences) : Interce
             response.newBuilder().request(original).removeHeader("Content-Encoding").body(result.toString().toResponseBody("application/json".toMediaType())).build()
         }
     }
+}
+
+/**
+ * 访客登录用的名字。校验码必须是 URL 安全的写法（`-_`，不是 `+/`），
+ * 不然校验码里恰好有这两个字符的设备（约一半）会一直被拒绝。
+ */
+internal fun neteaseGuestName(device: String): String {
+    val magic = "3go8&\$8*3*3h0k(2)2"
+    val xor = device.mapIndexed { i, c -> (c.code xor magic[i % magic.length].code).toChar() }.joinToString("")
+    val digest = java.security.MessageDigest.getInstance("MD5").digest(xor.toByteArray())
+    val check = Crypto.b64(digest).replace('+', '-').replace('/', '_')
+    return Crypto.b64("$device $check".toByteArray())
 }

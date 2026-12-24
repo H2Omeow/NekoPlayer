@@ -107,7 +107,7 @@ class CrashLog {
         buffer.writeln('  (previous entry repeated $pending more times)');
       }
       buffer.writeln('${now.toIso8601String()} [$level] [$tag] $body');
-      _append(now, buffer.toString());
+      _append(now, buffer.toString(), flush: level != 'WARN' && level != 'INFO');
     } catch (failure) {
       stderr.writeln('crash log write failed: $failure');
     }
@@ -131,7 +131,8 @@ class CrashLog {
     } catch (_) {}
   }
 
-  void _append(DateTime now, String text) {
+  /// 逐条等落盘很慢，解码出问题时警告又很密，会让界面一顿一顿的；只有错误才等。
+  void _append(DateTime now, String text, {bool flush = false}) {
     final path = paths.join(root.path, _fileName(now));
     if (path != _path) {
       _path = path;
@@ -143,11 +144,11 @@ class CrashLog {
       _rotate(path, now);
       _writeRaw(path, _header());
     }
-    _writeRaw(path, text);
+    _writeRaw(path, text, flush: flush);
   }
 
-  void _writeRaw(String path, String text) {
-    File(path).writeAsStringSync(text, mode: FileMode.append, flush: true);
+  void _writeRaw(String path, String text, {bool flush = false}) {
+    File(path).writeAsStringSync(text, mode: FileMode.append, flush: flush);
     _size += text.length;
   }
 

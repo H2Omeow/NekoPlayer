@@ -12,15 +12,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Person
@@ -41,7 +44,10 @@ import top.nekoh2o.player.data.model.ArtistItem
 import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.bilibili.BiliMusic
+import top.nekoh2o.player.data.plugins.PluginState
 import top.nekoh2o.player.data.plugins.PluginStore
+import top.nekoh2o.player.data.repo.MvRepository
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.UiState
 import top.nekoh2o.player.ui.a11y.clickableRow
@@ -102,7 +108,7 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
                 artwork = artist.picUrl ?: artist.img1v1Url,
                 artworkShape = CircleShape,
                 subtitle = { count -> tr("{count} 首热门歌曲", "count" to count) },
-                load = { done -> vm.loadArtistSongs(artist.id, done) },
+                load = { vm.artistSongs(artist.id) },
                 key = artist.id,
                 actions = actions,
                 onBack = { detailArtist = null }
@@ -114,7 +120,7 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
                 artwork = album.picUrl,
                 artworkShape = RoundedCornerShape(NekoRadius.artwork),
                 subtitle = { count -> listOfNotNull(album.artist?.name, tr("{count} 首", "count" to count)).joinToString(" · ") },
-                load = { done -> vm.loadAlbumSongs(album.id, done) },
+                load = { vm.albumSongs(album.id) },
                 key = album.id,
                 actions = actions,
                 onBack = { detailAlbum = null }
@@ -122,8 +128,7 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
         }
         else -> MusicContent(
             state = state,
-            sources = listOf(MusicSource("netease", tr("网易云音乐")), MusicSource("kugou", tr("酷狗音乐"))) +
-                PluginStore.sources(plugins).map { MusicSource(it.id, it.name) },
+            sources = musicSources(plugins),
             actions = actions,
             callbacks = remember(vm) {
                 MusicCallbacks(
@@ -151,6 +156,11 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
     addTarget?.let { song -> AddToPlaylistDialog(vm, song) { addTarget = null } }
 }
 
+/** 能搜歌的来源：三个一直都有，后面是装了的音源。 */
+internal fun musicSources(plugins: PluginState): List<MusicSource> = listOf(
+    MusicSource("netease", tr("网易云音乐")), MusicSource("kugou", tr("酷狗音乐")), MusicSource(BiliMusic.SOURCE, tr("B站"))
+) + PluginStore.sources(plugins).map { MusicSource(it.id, it.name) }
+
 @Composable
 fun MusicContent(
     state: UiState,
@@ -158,7 +168,7 @@ fun MusicContent(
     actions: SongActions,
     callbacks: MusicCallbacks
 ) {
-    val hasMv = state.musicSource in listOf("netease", "kugou") || state.musicSource.startsWith("animemusic-")
+    val hasMv = state.musicSource in MvRepository.sources
     // 当前分类没有结果但有歌曲结果时仍显示歌曲结果，与切换分类前一致
     val resultType = when {
         state.searchType == SearchType.ARTIST && state.artistResults.isNotEmpty() -> SearchType.ARTIST
@@ -198,7 +208,7 @@ fun MusicContent(
         if (state.suggestions.isNotEmpty()) item {
             Suggestions(state.suggestions) { callbacks.onSearch(it) }
         }
-        item {
+        if (state.musicSource == "netease") item {
             ChipRow(
                 items = SearchType.entries,
                 selected = state.searchType,
@@ -212,13 +222,25 @@ fun MusicContent(
         }
         when {
             resultType != null -> searchResults(resultType, state, actions, callbacks)
-            !state.searching -> recommendations(state, actions, callbacks)
+            state.searching -> Unit
+            state.searchNotice != null -> item { SearchNotice(state.searchNotice) { callbacks.onSearch(null) } }
+            else -> recommendations(state, actions, callbacks)
         }
     }
 }
 
+/** 没有搜到，或者没有搜成。 */
 @Composable
-private fun SearchField(
+private fun SearchNotice(reason: String, onRetry: () -> Unit) {
+    if (reason.isEmpty()) EmptyState(
+        Icons.Filled.SearchOff, tr("没有搜到相关内容"), description = tr("换个关键词，或者换一个音源再试试。")
+    ) else EmptyState(Icons.Filled.CloudOff, tr("搜索没有成功"), description = reason) {
+        Button(onClick = onRetry) { Text(tr("重试")) }
+    }
+}
+
+@Composable
+internal fun SearchField(
     query: String,
     placeholder: String,
     onQuery: (String) -> Unit,
@@ -318,9 +340,12 @@ private fun LazyListScope.searchResults(
         SearchType.SONG -> state.results.size
     }
     if (state.hasMore && count > 0) item(key = "load_more") {
-        LaunchedEffect(count) { callbacks.onLoadMore() }
         Box(Modifier.fillMaxWidth().padding(NekoSpace.lg), Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            if (state.moreFailed) TextButton(onClick = callbacks.onLoadMore) { Text(tr("加载失败，点击重试")) }
+            else {
+                LaunchedEffect(count) { callbacks.onLoadMore() }
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            }
         }
     }
 }
@@ -420,14 +445,20 @@ private fun SongsDetailScreen(
     artwork: String?,
     artworkShape: Shape,
     subtitle: (Int) -> String,
-    load: ((List<Song>) -> Unit) -> Unit,
+    load: suspend () -> Result<List<Song>>,
     key: Long,
     actions: SongActions,
     onBack: () -> Unit
 ) {
     var songs by remember(key) { mutableStateOf<List<Song>?>(null) }
-    LaunchedEffect(key) { load { songs = it } }
-    SongsDetailContent(title, artwork, artworkShape, songs, subtitle, actions, onBack)
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var attempt by remember(key) { mutableIntStateOf(0) }
+    LaunchedEffect(key, attempt) {
+        error = null
+        load().onSuccess { songs = it.distinctBy(::songKey) }
+            .onFailure { error = it.message?.ifBlank { null } ?: tr("加载失败，请检查网络后重试") }
+    }
+    SongsDetailContent(title, artwork, artworkShape, songs, subtitle, actions, onBack, error = error, onRetry = { attempt++ })
 }
 
 @Composable
@@ -439,7 +470,9 @@ fun SongsDetailContent(
     subtitle: (Int) -> String,
     actions: SongActions,
     onBack: () -> Unit,
-    artworkSize: Dp = 168.dp
+    artworkSize: Dp = 168.dp,
+    error: String? = null,
+    onRetry: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(title, onBack)
@@ -469,6 +502,11 @@ fun SongsDetailContent(
                 }
             }
             when {
+                error != null -> item {
+                    EmptyState(Icons.Filled.CloudOff, tr("加载失败"), description = error) {
+                        Button(onClick = onRetry) { Text(tr("重试")) }
+                    }
+                }
                 songs == null -> item {
                     Box(Modifier.fillMaxWidth().padding(NekoSpace.xxl), Alignment.Center) { CircularProgressIndicator() }
                 }
@@ -498,7 +536,7 @@ fun AddToPlaylistDialog(vm: PlayerViewModel, song: Song, onDismiss: () -> Unit) 
         onDismissRequest = onDismiss,
         title = { Text(tr("添加到歌单")) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 ListItem(
                     headlineContent = { Text(tr("播放队列")) },
                     leadingContent = { Icon(Icons.Filled.Add, null) },
@@ -512,13 +550,13 @@ fun AddToPlaylistDialog(vm: PlayerViewModel, song: Song, onDismiss: () -> Unit) 
                     modifier = Modifier.clickable { creating = true }
                 )
                 if (state.playlists.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = NekoSpace.xs))
-                state.playlists.forEachIndexed { i, pl ->
+                state.playlists.forEach { pl ->
                     ListItem(
                         headlineContent = { Text(pl.name) },
                         supportingContent = { Text(tr("{count} 首", "count" to pl.songs.size)) },
                         leadingContent = { Artwork(pl.songs.firstOrNull()?.pc, size = 40.dp) },
                         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                        modifier = Modifier.clickable { vm.addToPlaylist(i, song); onDismiss() }
+                        modifier = Modifier.clickable { vm.addToPlaylist(pl.id, song); onDismiss() }
                     )
                 }
             }
@@ -543,9 +581,8 @@ fun AddToPlaylistDialog(vm: PlayerViewModel, song: Song, onDismiss: () -> Unit) 
                 TextButton(
                     onClick = {
                         if (newName.isNotBlank()) {
-                            vm.createPlaylist(newName.trim())
-                            val idx = vm.ui.value.playlists.lastIndex
-                            if (idx >= 0) vm.addToPlaylist(idx, song)
+                            vm.createPlaylist(newName.trim(), listOf(song))
+                            vm.toast(tr("已添加到歌单"))
                         }
                         newName = ""; creating = false; onDismiss()
                     }

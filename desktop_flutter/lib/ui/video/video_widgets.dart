@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../neko_theme.dart';
+import '../widgets/still_image.dart';
 import 'video_hub.dart';
 import 'video_music_actions.dart';
 
@@ -13,21 +14,37 @@ const biliImageHeaders = {
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
 };
 
+/// B 站图片 CDN 的缩略图地址；别的网站或已经带参数的原样返回。
+String thumbnailUrl(String url, int width) =>
+    url.contains('.hdslb.com/') && !url.contains('@') && !url.endsWith('.gif') ? '$url@${width}w.webp' : url;
+
+/// 最多显示 [width] 这么宽（逻辑像素）的 B 站图片：只下载、解码到这么大。
+/// 原图常有两三千像素宽，一页几十张会占掉几百兆内存和显存。
+ImageProvider biliImage(BuildContext context, String url, double width) {
+  final pixels = (width * MediaQuery.devicePixelRatioOf(context)).ceil();
+  return ResizeImage(NetworkImage(thumbnailUrl(url, pixels), headers: biliImageHeaders), width: pixels);
+}
+
 /// 统一的封面图：带 B 站需要的 Referer，加载失败退化成占位块。
 class VideoCoverImage extends StatelessWidget {
-  const VideoCoverImage({super.key, required this.url, this.fit = BoxFit.cover});
+  const VideoCoverImage({super.key, required this.url, this.width, this.fit = BoxFit.cover});
 
   final String url;
+
+  /// 最多显示多宽；不给就取原图。
+  final double? width;
   final BoxFit fit;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     if (url.isEmpty) return Container(color: colors.surfaceContainerHigh);
-    return Image.network(
-      url,
+    return Image(
+      image: switch (width) {
+        final width? => biliImage(context, url, width),
+        null => NetworkImage(url, headers: biliImageHeaders),
+      },
       fit: fit,
-      headers: biliImageHeaders,
       errorBuilder: (_, _, _) => Container(
         color: colors.surfaceContainerHigh,
         child: Icon(Icons.movie_outlined, color: colors.onSurfaceVariant.withValues(alpha: 0.6)),
@@ -38,7 +55,7 @@ class VideoCoverImage extends StatelessWidget {
   }
 }
 
-/// 圆形头像；没有地址或加载失败时是一个人形图标。
+/// 圆形头像；没有地址或加载失败时是一个人形图标。动态头像只显示第一帧。
 class VideoAvatar extends StatelessWidget {
   const VideoAvatar({super.key, required this.url, required this.radius});
 
@@ -51,7 +68,7 @@ class VideoAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: colors.surfaceContainerHigh,
-      foregroundImage: url.isEmpty ? null : NetworkImage(url, headers: biliImageHeaders),
+      foregroundImage: url.isEmpty ? null : StillImage(biliImage(context, url, radius * 2)),
       // 头像取不到很常见，退回图标就行，不用当成程序错误记进日志
       onForegroundImageError: url.isEmpty ? null : (_, _) {},
       child: Icon(Icons.person_outline, size: radius * 0.9, color: colors.onSurfaceVariant),
@@ -282,7 +299,7 @@ class _VideoGridCardState extends State<VideoGridCard> {
                         scale: hovered ? 1.04 : 1,
                         duration: const Duration(milliseconds: 180),
                         curve: Curves.easeOut,
-                        child: VideoCoverImage(url: video.cover),
+                        child: VideoCoverImage(url: video.cover, width: 480),
                       ),
                       AnimatedOpacity(
                         opacity: hovered ? 1 : 0,
@@ -386,7 +403,7 @@ class VideoCoverThumb extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              VideoCoverImage(url: video.cover),
+              VideoCoverImage(url: video.cover, width: width),
               if (video.durationSec > 0)
                 Positioned(
                   right: 6,

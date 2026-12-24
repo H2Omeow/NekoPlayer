@@ -2,8 +2,8 @@ package top.nekoh2o.player.data.social
 
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import top.nekoh2o.player.data.model.Song
 
@@ -13,23 +13,51 @@ data class SocialProfile(
     val username: String = "",
     val nickname: String = "",
     val avatar: String = "",
+    /** 戴着的头像框，没戴是空的。 */
+    val frame: String = "",
     val bio: String = "",
     val followers: Int = 0,
     val following: Int = 0,
     val isFollowing: Boolean = false,
     val followsYou: Boolean = false,
     val isSelf: Boolean = false,
+    /** 两人之间有拉黑，不管是谁拉黑谁。 */
     val blocked: Boolean = false,
-    /** 对方没有对你公开听歌记录 / 动态。 */
+    /** 是我拉黑了对方；旧服务器不给这一项。 */
+    val blockedByMe: Boolean? = null,
+    /** 对方没有对你公开听歌记录 / 动态 / 歌单。 */
     val listeningHidden: Boolean = false,
     val activityHidden: Boolean = false,
+    val playlistsHidden: Boolean = false,
     val listening: SocialListening? = null,
     val recentSongs: List<SocialPlay> = emptyList(),
     val topSongs: List<SocialPlay> = emptyList(),
-    val activities: List<SocialFeedItem> = emptyList()
+    val activities: List<SocialFeedItem> = emptyList(),
+    val playlists: List<SocialPlaylist> = emptyList()
 ) {
     val displayName: String get() = nickname.ifBlank { username.ifBlank { tr("用户") } }
+    val blockedByYou: Boolean get() = blockedByMe ?: blocked
 }
+
+/** 公开的歌单。列表里只有概要，打开时才有 [songs]。 */
+@Serializable
+data class SocialPlaylist(
+    val id: String = "",
+    val owner: SocialProfile? = null,
+    /** 自己的歌单才有：对应本机的哪一个。 */
+    val localId: String = "",
+    val name: String = "",
+    val description: String = "",
+    val cover: String = "",
+    val count: Int = 0,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+    val owned: Boolean = false,
+    val songs: List<SocialSong> = emptyList()
+)
+
+@Serializable
+data class PublishPlaylistRequest(val name: String, val description: String, val songs: JsonArray)
 
 /** 某人正在听的歌，[positionMs] 是 [updatedAt] 那一刻的进度。 */
 @Serializable
@@ -57,13 +85,14 @@ data class SocialPlay(
     val lastAt: Long = 0
 )
 
-/** 动态里的一条：分享（[share]），或收藏、评论了一首歌（[song]、[text]）。 */
+/** 动态里的一条：分享（[share]），公开歌单（[playlist]），或收藏、评论了一首歌（[song]、[text]）。 */
 @Serializable
 data class SocialFeedItem(
     val type: String = "share",
     val id: String = "",
     val user: SocialProfile? = null,
     val share: SocialShare? = null,
+    val playlist: SocialPlaylist? = null,
     val song: SocialSong? = null,
     val platform: String = "",
     val text: String = "",
@@ -87,13 +116,22 @@ data class ActivityRequest(
     val removed: Boolean = false
 )
 
-/** 听歌记录和动态的公开范围。 */
+/** 公开范围，从严到宽。 */
 object SocialVisibility {
     const val NONE = "none"
     const val MUTUAL = "mutual"
     const val FOLLOWERS = "followers"
     const val EVERYONE = "everyone"
-    val all = listOf(NONE, MUTUAL, FOLLOWERS, EVERYONE)
+}
+
+/** 分别决定给谁看的几类内容。 */
+object SocialScope {
+    const val LISTENING = "listening"
+    const val HISTORY = "history"
+    const val FAVORITES = "favorites"
+    const val COMMENTS = "comments"
+    const val PLAYLISTS = "playlists"
+    val all = listOf(LISTENING, HISTORY, FAVORITES, COMMENTS, PLAYLISTS)
 }
 
 @Serializable
@@ -250,15 +288,36 @@ data class ReadRequest(val seq: Long)
 @Serializable
 data class CreateConversationRequest(val peer: String)
 
-@Serializable
-data class PreferencesRequest(val dmPolicy: String, val listening: String, val activity: String)
-
+/** 自己的设置：谁能私信，各类内容给谁看，戴哪个头像框。旧服务器只有 [listening] 和 [activity] 两项。 */
 @Serializable
 data class SocialPreferences(
     val dmPolicy: String = "everyone",
-    val listening: String = SocialVisibility.MUTUAL,
-    val activity: String = SocialVisibility.MUTUAL
-)
+    val listening: String? = null,
+    val history: String? = null,
+    val favorites: String? = null,
+    val comments: String? = null,
+    val playlists: String? = null,
+    val activity: String? = null,
+    /** 正在戴的头像框，没戴是空的。 */
+    val frame: String = "",
+    /** 已经有的头像框。 */
+    val frames: List<String> = emptyList()
+) {
+    /** [scope] 是 [SocialScope] 里的一类。 */
+    fun of(scope: String): String = when (scope) {
+        SocialScope.LISTENING -> listening
+        SocialScope.HISTORY -> history ?: listening
+        SocialScope.FAVORITES -> favorites ?: activity
+        SocialScope.COMMENTS -> comments ?: activity
+        else -> playlists
+    } ?: SocialVisibility.MUTUAL
+
+    companion object {
+        /** 私信那一项的名字，其余各项见 [SocialScope]。 */
+        const val DM_POLICY = "dmPolicy"
+        const val FRAME = "frame"
+    }
+}
 
 // ==================== 响应包装 ====================
 @Serializable
@@ -321,6 +380,29 @@ data class SocialSearchResp(
     val users: List<SocialProfile> = emptyList()
 )
 
+/** 粉丝或关注的人的一页；[more] 表示后面还有。 */
+@Serializable
+data class SocialPeopleResp(
+    val code: Int = -1,
+    val msg: String = "",
+    val users: List<SocialProfile> = emptyList(),
+    val more: Boolean = false
+)
+
+@Serializable
+data class SocialPlaylistsResp(
+    val code: Int = -1,
+    val msg: String = "",
+    val playlists: List<SocialPlaylist> = emptyList()
+)
+
+@Serializable
+data class SocialPlaylistResp(
+    val code: Int = -1,
+    val msg: String = "",
+    val playlist: SocialPlaylist? = null
+)
+
 @Serializable
 data class SocialFollowResp(
     val code: Int = -1,
@@ -371,7 +453,9 @@ data class SocialShareResp(
 data class SocialPreferencesResp(
     val code: Int = -1,
     val msg: String = "",
-    val preferences: SocialPreferences = SocialPreferences()
+    val preferences: SocialPreferences = SocialPreferences(),
+    /** 刚送的头像框，已经替用户戴上了；只在送的那一次出现。 */
+    val frameNew: String = ""
 )
 
 @Serializable
@@ -387,6 +471,9 @@ data class SocialMessageEvent(
     val conversation: SocialConversation? = null,
     val peerId: String = ""
 )
+
+@Serializable
+data class SocialMessageDeletedEvent(val messageId: String = "", val conversationId: String = "")
 
 @Serializable
 data class SocialErrorMessage(val code: Int = 0, val msg: String = "")

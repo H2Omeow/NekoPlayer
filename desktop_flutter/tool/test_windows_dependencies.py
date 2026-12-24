@@ -9,8 +9,9 @@ from prepare_windows import download, forwarder_definitions
 
 class WindowsDependencyTests(unittest.TestCase):
     def test_egl_aliases_and_gles_forward_to_the_same_native_runtime(self):
-        definitions = forwarder_definitions(["EGL_Initialize", "EGL_GetProcAddress", "EGL_ChooseConfig", "glFinish", "glBindTexture", "InternalSymbol"])
+        definitions = forwarder_definitions(["EGL_Initialize", "EGL_GetProcAddress", "EGL_ChooseConfig", "EGL_QueryString", "glFinish", "glBindTexture", "InternalSymbol"])
         self.assertIn("eglGetProcAddress=av_libglesv2.EGL_GetProcAddress", definitions["libEGL"])
+        self.assertIn("  eglQueryString\n", definitions["libEGL"])
         self.assertIn("glFinish=av_libglesv2.glFinish", definitions["libGLESv2"])
         self.assertNotIn("InternalSymbol", "".join(definitions.values()))
 

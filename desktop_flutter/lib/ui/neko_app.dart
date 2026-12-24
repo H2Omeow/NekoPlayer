@@ -3,6 +3,7 @@ import '../cloud/listen_reporter.dart';
 import '../i18n/tr.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
@@ -17,6 +18,7 @@ import '../data/catalog_browse_repository.dart';
 import '../data/comments_repository.dart';
 import '../data/library_store.dart';
 import '../data/native_music_catalog.dart';
+import '../data/preferences_file.dart';
 import '../desktop_integration.dart';
 import '../deep_links.dart';
 import '../domain/library.dart';
@@ -33,10 +35,12 @@ import '../sync/sync_state_store.dart';
 import '../update/update_checker.dart';
 import '../update/update_controller.dart';
 import 'account_music_page.dart';
+import 'app_shortcuts.dart';
 import 'catalog_browse_page.dart';
 import 'comments_page.dart';
 import 'download_quality_dialog.dart';
 import 'downloads_page.dart';
+import 'festival/festival_host.dart';
 import 'library/home_page.dart';
 import 'library/library_actions.dart';
 import 'library/track_collection_page.dart';
@@ -50,7 +54,9 @@ import 'video/video_page.dart';
 import 'cloud_files_page.dart';
 import 'neko_theme.dart';
 import 'now_playing/now_playing_page.dart';
+import 'player_background.dart';
 import 'online_search_page.dart';
+import 'playback_error.dart';
 import 'plugin_subscriptions_page.dart';
 import 'settings/settings_page.dart';
 import 'settings/update_dialog.dart';
@@ -58,7 +64,11 @@ import 'shell/destinations.dart';
 import 'shell/player_bar.dart';
 import 'shell/queue_panel.dart';
 import 'shell/sidebar.dart';
+import 'social/publish_playlist_dialog.dart';
 import 'social/social_page.dart';
+import 'social/social_profile.dart';
+import 'social/song_share_dialog.dart';
+import 'toast.dart';
 import 'video/video_fullscreen.dart';
 import 'widgets/blurred_image.dart';
 import 'widgets/settings_list.dart';
@@ -86,6 +96,18 @@ class NekoApp extends StatefulWidget {
 
 class _NekoAppState extends State<NekoApp> {
   final appearance = AppearanceController();
+
+  /// 盖满整个窗口的页面。
+  static final _covers = Listenable.merge([playerCoversWindow, videoFullscreen]);
+
+  /// 关窗口、从托盘退出时，等刚改的内容写进文件再走。
+  final _exit = AppLifecycleListener(
+    onExitRequested: () async {
+      await PreferencesFile.flush().timeout(const Duration(seconds: 2), onTimeout: () {});
+      return AppExitResponse.exit;
+    },
+  );
+
   @override
   void initState() {
     super.initState();
@@ -94,6 +116,7 @@ class _NekoAppState extends State<NekoApp> {
 
   @override
   void dispose() {
+    _exit.dispose();
     appearance.dispose();
     final source = widget.controller.onlineSource;
     if (source is NativeMusicCatalog) source.cache?.dispose();
@@ -127,12 +150,14 @@ class _NekoAppState extends State<NekoApp> {
           wallpaper: wallpaper,
           customFont: appearance.fontFamily,
           reduceMotion: appearance.performanceUiEnabled,
+          festive: appearance.festive,
         ),
         darkTheme: nekoTheme(
           controlAlpha: appearance.controls,
           wallpaper: wallpaper,
           customFont: appearance.fontFamily,
           reduceMotion: appearance.performanceUiEnabled,
+          festive: appearance.festive,
         ),
         themeMode: appearance.theme,
         builder: (context, child) => AppearanceScope(
@@ -146,26 +171,30 @@ class _NekoAppState extends State<NekoApp> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (wallpaper) ...[
-                  // 预先算好的模糊图，不再每帧实时模糊（见 BlurredImage）
-                  BlurredImage(
-                    image: ResizeImage(
-                      FileImage(File(appearance.wallpaper!)),
-                      width: 1920,
+                if (wallpaper)
+                  ListenableBuilder(
+                    listenable: _covers,
+                    builder: (context, wallpaper) => Visibility.maintain(
+                      visible: !playerCoversWindow.value && !videoFullscreen.value,
+                      child: wallpaper!,
                     ),
-                    sigma: appearance.effectiveBlur(
-                      appearance.blur,
-                      MediaQuery.devicePixelRatioOf(context),
-                    ),
-                    fallback: ColoredBox(
-                      color: Theme.of(context).colorScheme.surface,
+                    // 预先算好的模糊图，不再每帧实时模糊（见 BlurredImage）
+                    child: BlurredImage(
+                      image: ResizeImage(
+                        FileImage(File(appearance.wallpaper!)),
+                        width: 1920,
+                      ),
+                      sigma: appearance.effectiveBlur(
+                        appearance.blur,
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
+                      overlay: Theme.of(context).colorScheme.surfaceContainerLowest
+                          .withValues(alpha: appearance.mask),
+                      fallback: ColoredBox(
+                        color: Theme.of(context).colorScheme.surface,
+                      ),
                     ),
                   ),
-                  ColoredBox(
-                    color: Theme.of(context).colorScheme.surfaceContainerLowest
-                        .withValues(alpha: appearance.mask),
-                  ),
-                ],
                 child ?? const SizedBox(),
               ],
             ),
@@ -216,7 +245,7 @@ class _PlayerShellState extends State<PlayerShell> {
       lyrics: controller.lyrics,
       position: controller.position,
       duration: controller.duration,
-      playing: controller.engine.playing,
+      playing: controller.playing,
       rate: controller.rate,
       showTranslation: controller.showTranslation,
     ),
@@ -233,13 +262,17 @@ class _PlayerShellState extends State<PlayerShell> {
 
   /// 正在放的 B 站视频；离开视频页也接着放，由底部播放条接管。
   late final videoHub =
-      (widget.createVideoHub?.call(controller) ?? VideoHub(music: controller))..openPlayer = openPlayer;
+      (widget.createVideoHub?.call(controller) ?? VideoHub(music: controller))
+        ..openPlayer = openPlayer
+        ..closePlayer = closePlayer;
 
   /// 自动检查发现新版本时视频正处于全屏，等退出全屏再弹窗。
   ReleaseInfo? pendingUpdate;
   final contentNavigator = GlobalKey<NavigatorState>();
-  bool _profileOpen = false;
-  bool openingVideoAsMusic = false;
+  final toasts = ActionToastObserver();
+  final searchFocus = FocusNode();
+  int _socialUnread = 0;
+  Route<void>? playerRoute;
 
   Destination destination = const Destination(Section.home);
   bool queueOpen = false;
@@ -284,7 +317,10 @@ class _PlayerShellState extends State<PlayerShell> {
           PreferencesDesktopStore(SharedPreferencesAsync()),
     );
     integration.onUri = (uri) => widget.deepLinks?.open(uri);
+    integration.connectVideo(videoHub, () => videoHub.remote);
     unawaited(integration.initialize());
+    controller.engine.onNotice = snack;
+    controller.onSleep = () => unawaited(videoHub.session?.pause());
     updates = UpdateController(
       store: PreferencesUpdateStore(SharedPreferencesAsync()),
     );
@@ -303,13 +339,14 @@ class _PlayerShellState extends State<PlayerShell> {
     site.addListener(siteChanged);
     social.addListener(socialChanged);
     widget.deepLinks?.addListener(deepLinkChanged);
-    if (site.user != null) social.start();
+    widget.deepLinks?.onShow = () => unawaited(integration.showWindow());
+    if (site.user != null) social.start('${site.user!['id']}');
     WidgetsBinding.instance.addPostFrameCallback((_) => deepLinkChanged());
   }
 
   void siteChanged() {
     if (site.user != null) {
-      social.start();
+      social.start('${site.user!['id']}');
       // A chat/user deep link received before login stays pending; retry it
       // once the account becomes available.
       WidgetsBinding.instance.addPostFrameCallback((_) => deepLinkChanged());
@@ -319,26 +356,38 @@ class _PlayerShellState extends State<PlayerShell> {
     if (mounted) setState(() {});
   }
 
+  /// 外壳只显示未读数，别的变化社区页面自己会刷新。
   void socialChanged() {
-    if (!mounted) return;
-    setState(() {});
-    final profile = social.profile;
-    if (profile != null && !_profileOpen) {
-      _profileOpen = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted || social.profile == null) {
-          _profileOpen = false;
-          return;
-        }
-        await showSocialProfileDialog(context, social);
-        _profileOpen = false;
-      });
+    if (!mounted || social.unread == _socialUnread) return;
+    setState(() => _socialUnread = social.unread);
+  }
+
+  void openChat(String userId) {
+    navigate(const Destination(Section.social));
+    unawaited(social.openChat(userId));
+  }
+
+  void openProfile(String userId) =>
+      unawaited(showSocialProfile(context, social, userId, onChat: openChat));
+
+  void publishPlaylist(LocalPlaylist playlist) {
+    if (site.user == null) {
+      showActionToast(
+        context,
+        tr('登录后才能公开歌单。'),
+        label: tr('登录'),
+        onPressed: (_) => navigate(const Destination(Section.settings)),
+      );
+      return;
     }
+    unawaited(showPublishPlaylistDialog(context, social: social, playlist: playlist));
   }
 
   void deepLinkChanged() {
     final link = widget.deepLinks?.link;
     if (link == null) return;
+    // 点的链接可能是用浏览器打开的，窗口还在后面或者收在托盘里
+    unawaited(integration.showWindow());
     if (link.shareToken != null) {
       unawaited(social.openShareToken(link.shareToken!));
       widget.deepLinks?.consume();
@@ -370,7 +419,7 @@ class _PlayerShellState extends State<PlayerShell> {
       }
     } else if (link.userId != null) {
       if (site.user != null) {
-        unawaited(social.loadProfile(link.userId!));
+        openProfile(link.userId!);
         widget.deepLinks?.consume();
       }
     } else {
@@ -423,6 +472,10 @@ class _PlayerShellState extends State<PlayerShell> {
     videoFullscreen.removeListener(videoFullscreenChanged);
     widget.language.removeListener(languageChanged);
     widget.deepLinks?.removeListener(deepLinkChanged);
+    widget.deepLinks?.onShow = null;
+    controller.engine.onNotice = null;
+    controller.onSleep = null;
+    searchFocus.dispose();
     listening.dispose();
     site.removeListener(siteChanged);
     social.removeListener(socialChanged);
@@ -458,6 +511,12 @@ class _PlayerShellState extends State<PlayerShell> {
     setState(() => destination = next);
   }
 
+  void focusSearch() {
+    navigate(const Destination(Section.discover));
+    // 页面还没建好也不要紧，输入框一挂上就会拿到焦点
+    searchFocus.requestFocus();
+  }
+
   void snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -477,7 +536,7 @@ class _PlayerShellState extends State<PlayerShell> {
             social.recordComment(Track.fromOnline(song), id),
       ),
       song: song,
-      onOpenProfile: (id) => unawaited(social.loadProfile(id)),
+      onOpenProfile: openProfile,
     ),
   );
 
@@ -581,13 +640,19 @@ class _PlayerShellState extends State<PlayerShell> {
     input.dispose();
   }
 
+  void closePlayer() {
+    final route = playerRoute;
+    if (route == null || !route.isActive) return;
+    route.isCurrent ? route.navigator?.pop() : route.navigator?.removeRoute(route);
+  }
+
   void openPlayer() {
     if (controller.current == null) return;
     final reduceMotion =
         AppearanceScope.maybeOf(context)?.performanceUiEnabled ?? false;
     unawaited(
       Navigator.of(context).push(
-        PageRouteBuilder<void>(
+        playerRoute = PageRouteBuilder<void>(
           transitionDuration: reduceMotion
               ? Duration.zero
               : const Duration(milliseconds: 350),
@@ -632,21 +697,9 @@ class _PlayerShellState extends State<PlayerShell> {
     );
   }
 
-  /// 点了底部播放条里的视频：转成音乐，再像点歌曲一样打开播放器。
+  /// 点了底部播放条里的视频：像点歌曲一样打开播放器，声音接着放。
   Future<void> openVideoAsMusic() async {
-    if (openingVideoAsMusic) return;
-    openingVideoAsMusic = true;
-    try {
-      final done = await videoHub.continueAsMusic();
-      if (!mounted) return;
-      if (done) {
-        openPlayer();
-      } else {
-        snack(controller.error ?? tr('播放失败'));
-      }
-    } finally {
-      openingVideoAsMusic = false;
-    }
+    if (!await videoHub.continueAsMusic() && mounted && controller.error != null) snack(controller.error!);
   }
 
   /// 播放器里的「看视频」。
@@ -690,6 +743,7 @@ class _PlayerShellState extends State<PlayerShell> {
 
   Widget searchPage() => OnlineSearchPage(
     controller: onlineSearch,
+    focusNode: searchFocus,
     subscriptions: catalog.subscriptions,
     onSubscriptions: catalog.subscriptions == null
         ? null
@@ -718,6 +772,7 @@ class _PlayerShellState extends State<PlayerShell> {
         catalog: catalog,
         provider: onlineSearch.provider,
         volume: controller.volume,
+        onRemote: videoHub.controlMv,
         onOpenBili: (context, video) => videoHub.openVideo(
           context,
           BiliVideo(
@@ -789,12 +844,17 @@ class _PlayerShellState extends State<PlayerShell> {
       kind: CollectionKind.recent,
       actions: actions,
     ),
-    Section.playlist => TrackCollectionPage(
+    Section.playlist => ListenableBuilder(
       key: ValueKey('playlist-${target.playlistId}'),
-      kind: CollectionKind.playlist,
-      playlistId: target.playlistId,
-      actions: actions,
-      onPlaylistDeleted: () => navigate(const Destination(Section.home)),
+      listenable: social.playlists,
+      builder: (context, _) => TrackCollectionPage(
+        kind: CollectionKind.playlist,
+        playlistId: target.playlistId,
+        actions: actions,
+        onPlaylistDeleted: () => navigate(const Destination(Section.home)),
+        onPublish: publishPlaylist,
+        published: social.playlists.published?.containsKey(target.playlistId) ?? false,
+      ),
     ),
     Section.downloads when controller.downloads != null => DownloadsPage(
       controller: controller.downloads!,
@@ -819,30 +879,26 @@ class _PlayerShellState extends State<PlayerShell> {
   };
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {
+  Widget build(BuildContext context) => FestivalHost(
+    player: controller,
+    social: social,
+    accounts: catalog.accounts,
+    videoHub: videoHub,
+    navigator: contentNavigator,
+    onLogin: () => navigate(const Destination(Section.settings)),
+    onOpenProfile: openProfile,
+    child: _shell(),
+  );
+
+  Widget _shell() => PlaybackShortcuts(
+    onToggle: () => videoHub.remote?.toggle() ?? controller.toggle(),
+    onNext: () => videoHub.remote?.next() ?? controller.next(),
+    onPrevious: () => videoHub.remote?.previous() ?? controller.previous(),
+    others: {
       const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
           unawaited(importMusic()),
-      const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-          navigate(const Destination(Section.discover)),
-      const SingleActivator(LogicalKeyboardKey.space, control: true): () =>
-          unawaited(
-            videoHub.showVideo
-                ? videoHub.session!.toggle()
-                : controller.toggle(),
-          ),
-      const SingleActivator(LogicalKeyboardKey.arrowRight, control: true): () =>
-          unawaited(
-            videoHub.showVideo
-                ? videoHub.session!.playNext()
-                : controller.next(),
-          ),
-      const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () =>
-          unawaited(
-            videoHub.showVideo
-                ? videoHub.session!.playPrevious()
-                : controller.previous(),
-          ),
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+          focusSearch,
     },
     child: Focus(
       autofocus: true,
@@ -855,10 +911,10 @@ class _PlayerShellState extends State<PlayerShell> {
           final palette = NekoPalette.of(context);
           final content = _ContentPanel(
             navigatorKey: contentNavigator,
+            toasts: toasts,
             destination: destination,
             page: rootPage(),
-            error: controller.error,
-            onDismissError: controller.dismissError,
+            player: controller,
           );
           if (videoFullscreen.value) {
             // 视频全屏：只画内容区。内容区的 Navigator 带 GlobalKey，换位置时
@@ -1042,42 +1098,27 @@ class _Panel extends StatelessWidget {
 class _ContentPanel extends StatelessWidget {
   const _ContentPanel({
     required this.navigatorKey,
+    required this.toasts,
     required this.destination,
     required this.page,
-    required this.error,
-    required this.onDismissError,
+    required this.player,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
+  final NavigatorObserver toasts;
   final Destination destination;
   final Widget page;
-  final String? error;
-  final VoidCallback onDismissError;
+  final PlayerController player;
 
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      if (error != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            NekoSpace.lg,
-            NekoSpace.lg,
-            NekoSpace.lg,
-            0,
-          ),
-          child: InlineNotice(
-            error!,
-            error: true,
-            action: TextButton(
-              onPressed: onDismissError,
-              child:       Text(tr('知道了')),
-            ),
-          ),
-        ),
+      PlaybackErrorNotice(player: player),
       Expanded(
         child: HeroControllerScope.none(
           child: Navigator(
             key: navigatorKey,
+            observers: [toasts],
             pages: [
               MaterialPage<void>(key: ValueKey(destination), child: page),
             ],

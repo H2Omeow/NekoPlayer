@@ -104,6 +104,15 @@ class BiliPlayUrlTest {
     }
 
     @Test
+    fun peerNodesAreTriedLast() {
+        val peer = "https://xy1x2x3x4xy.mcdn.bilivideo.cn:8082/a.m4s"
+        assertEquals(
+            listOf("https://upos.bilivideo.com/a.m4s?from=.mcdn.bilivideo.cn", "https://b/a.m4s", peer),
+            steadyFirst(listOf(peer, "https://upos.bilivideo.com/a.m4s?from=.mcdn.bilivideo.cn", "", "https://b/a.m4s", peer))
+        )
+    }
+
+    @Test
     fun durlKeepsMp4Behaviour() {
         val s = BiliClient.pickDurl(
             data(

@@ -26,7 +26,16 @@ class FakeVideoPlayer extends PlatformPlayer {
   final sources = <Media>[];
   bool isPlaying = false;
 
-  void emit({Duration? position, Duration? duration, Duration? buffer, bool? playing, bool? buffering, bool? completed}) {
+  void emit({
+    Duration? position,
+    Duration? duration,
+    Duration? buffer,
+    bool? playing,
+    bool? buffering,
+    bool? completed,
+    String? error,
+  }) {
+    if (error != null) errorController.add(error);
     if (buffering != null) bufferingController.add(buffering);
     if (duration != null) durationController.add(duration);
     if (position != null) positionController.add(position);
@@ -188,6 +197,7 @@ class FakeBiliClient extends BiliClient {
   @override
   Future<BiliDetail> detail(String bvid) async {
     detailCalls.add(bvid);
+    if (detailFailure case final failure?) throw failure;
     return details[bvid] ?? sampleDetail;
   }
 
@@ -220,22 +230,31 @@ class FakeBiliClient extends BiliClient {
     return relatedVideos ?? sampleVideos(24);
   }
 
-  @override
-  Future<List<BiliVideo>> popular({int page = 1}) async => page == 1 ? sampleVideos(24) : const [];
+  /// 热门和搜索各有几页，每页 24 个。
+  int listPages = 1;
+  List<BiliVideo> _listPage(int page) =>
+      page > listPages ? const [] : sampleVideos(24 * page).skip(24 * (page - 1)).toList();
 
   @override
-  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank'}) async =>
-      page == 1 ? sampleVideos(24) : const [];
+  Future<List<BiliVideo>> popular({int page = 1}) async => _listPage(page);
+
+  @override
+  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank'}) async => _listPage(page);
 
   @override
   Future<List<String>> hotSearchWords() async => const [];
 
+  /// 每个播放源带的备用地址。
+  List<String> playBackups = const [];
+
   @override
   Future<BiliPlaySource> playUrl(String bvid, int cid, {int qn = 80}) async {
     playCalls.add((bvid: bvid, cid: cid));
+    if (playFailure case final failure?) throw failure;
     return BiliPlaySource(
       url: 'https://example.test/$cid.m4s',
-      quality: 80,
+      backupUrls: playBackups,
+      quality: playQuality,
       label: '1080P',
       acceptQuality: const [80, 64, 32, 16],
       acceptLabels: const ['高清 1080P', '高清 720P', '清晰 480P', '流畅 360P'],
@@ -244,6 +263,10 @@ class FakeBiliClient extends BiliClient {
 
   @override
   Future<List<BiliDanmaku>> allDanmaku(int cid, int aid, int durationSec) async => danmakuItems;
+
+  Object? detailFailure;
+  Object? playFailure;
+  int playQuality = 80;
 
   /// 设为 true 模拟对应的接口失败。
   bool upCardFails = false;
@@ -268,6 +291,7 @@ class FakeBiliClient extends BiliClient {
     '/x/v2/reply/main': (uri) => replyPageJson(page: int.parse(uri.queryParameters['next'] ?? '0')),
     '/x/v2/reply/reply': (uri) => threadJson(root: int.parse(uri.queryParameters['root']!)),
     '/x/player/wbi/v2': (_) => {'code': 0, 'data': <String, dynamic>{}},
+    '/x/v2/dm/view': (_) => {'code': 0, 'data': <String, dynamic>{}},
     '/main/suggest': (_) => {'code': 0, 'result': <dynamic>[]},
     '/x/web-interface/card': (_) => spaceCardJson,
     '/x/space/wbi/arc/search': (uri) => spaceVideosJson(page: int.parse(uri.queryParameters['pn']!)),

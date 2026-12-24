@@ -3,6 +3,7 @@ package top.nekoh2o.player.data.repo
 import top.nekoh2o.player.data.bilibili.*
 import top.nekoh2o.player.data.bilibili.CommentItem
 import top.nekoh2o.player.data.bilibili.CommentPage
+import top.nekoh2o.player.lyric.SubtitleCue
 
 /**
  * 视频模块的对外门面：页面只依赖这里，换实现（插件/代理）不影响 UI。
@@ -47,6 +48,8 @@ class VideoRepository(
     suspend fun suggest(term: String): List<SearchSuggestion> = api.suggest(term)
 
     suspend fun playerInfo(bvid: String, aid: Long, cid: Long): PlayerInfo = api.playerInfo(bvid, aid, cid)
+    suspend fun subtitles(bvid: String, aid: Long, cid: Long): List<BiliSubtitle> = api.subtitles(bvid, aid, cid)
+    suspend fun subtitleCues(subtitle: BiliSubtitle): List<SubtitleCue> = api.subtitleCues(subtitle)
     suspend fun reportProgress(aid: Long, cid: Long, progressSec: Long): Boolean = api.reportProgress(aid, cid, progressSec)
     suspend fun steinNode(bvid: String, graphVersion: Long, edgeId: Long): SteinNode = api.steinNode(bvid, graphVersion, edgeId)
 
@@ -92,14 +95,16 @@ class VideoRepository(
      * 否则界面显示「已登录」，点赞、投币、发弹幕却全部失败。
      */
     suspend fun importCookie(raw: String): Boolean {
+        val before = BiliSession.save()
         if (!BiliSession.importCookie(raw)) return false
-        val nav = runCatching { api.nav() }.getOrElse {
-            BiliSession.logout()
-            throw it
+        var valid = false
+        try {
+            valid = api.nav()?.isLogin == true
+        } finally {
+            // 新的用不了，或者没能校验：放回原来的登录，不能让本来好好的登录也没了
+            if (!valid) BiliSession.restore(before)
         }
-        if (nav?.isLogin == true) return true
-        BiliSession.logout()
-        return false
+        return valid
     }
 
     /** 进入视频页时校验一次登录态；Cookie 失效时 [BiliClient.nav] 会如实退出登录。 */

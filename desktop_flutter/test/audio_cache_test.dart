@@ -152,6 +152,32 @@ void main() {
     skip: Platform.isWindows ? 'Symlink test requires Unix permissions' : false,
   );
 
+  test('换了音质就不再拿旧音质的缓存顶替；平台没有更好的，就认这一份', () async {
+    server.listen((request) {
+      request.response.headers.contentType = ContentType('audio', 'mpeg');
+      request.response.add([1, 2, 3, 4]);
+      unawaited(request.response.close());
+    });
+    await cache.setEnabled(true);
+    cache.remember(song, audio(), 'exhigh');
+    await cache.settled;
+    expect((await cache.find(song, 'exhigh'))?.quality, 'exhigh');
+    expect(await cache.find(song, 'lossless'), isNull);
+    expect((await cache.find(song, 'lossless', any: true))?.quality, 'exhigh', reason: '没网时有总比没有好');
+
+    // 要无损，平台给的还是极高
+    cache.remember(song, audio(), 'lossless');
+    await cache.settled;
+    expect(cache.entries, hasLength(1));
+    expect((await cache.find(song, 'lossless'))?.quality, 'exhigh');
+
+    final reopened = AudioCache(directory: directory, store: store);
+    await reopened.initialize();
+    expect((await reopened.find(song, 'lossless'))?.quality, 'exhigh');
+    expect(await reopened.find(song, 'hires'), isNull);
+    reopened.dispose();
+  });
+
   test(
     'single cache task deduplicates and clearing never deletes unrelated files',
     () async {

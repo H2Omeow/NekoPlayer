@@ -84,14 +84,14 @@ fun MvSheet(
             try {
                 val currentPage = if (next) page + 1 else 1
                 val found = withContext(Dispatchers.IO) { repo.search(source, query.trim(), currentPage) }
-                videos = (if (next) videos + found else found).distinctBy { "${it.source}:${it.id}" }
+                videos = (if (next) videos + found.videos else found.videos).distinctBy { "${it.source}:${it.id}" }
                 page = currentPage
-                more = found.size >= 30
+                more = found.hasMore
                 searched = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = tr("内置插件 MV 搜索失败，请稍后重试")
+                error = tr("MV 搜索没有成功，请稍后再试")
             } finally {
                 loading = false
             }

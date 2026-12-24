@@ -2,13 +2,17 @@ import '../i18n/tr.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../domain/social.dart';
 import '../site_controller.dart';
+import '../social_controller.dart';
 import '../sync/cloud_sync_controller.dart';
 import '../sync/sync_section.dart';
 import 'neko_theme.dart';
 import 'register_code_dialog.dart';
+import 'social/social_widgets.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
+import 'widgets/text_entry_dialog.dart';
 
 /// NekoPlayer account and per-section cloud sync. Each data type shows its
 /// local and cloud update time, can be uploaded or pulled on its own, and
@@ -18,9 +22,13 @@ class CloudSyncPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.site,
+    this.social,
   });
   final CloudSyncController controller;
   final SiteController site;
+
+  /// 知道自己戴着哪个头像框。
+  final SocialController? social;
 
   @override
   State<CloudSyncPage> createState() => _CloudSyncPageState();
@@ -116,37 +124,13 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
   }
 
   Future<void> importToken() async {
-    final input = TextEditingController();
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title:       Text(tr('导入登录令牌')),
-        content: SizedBox(
-          width: 420,
-          child: TextField(
-            controller: input,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            autofocus: true,
-            decoration:       InputDecoration(
-              hintText: tr('令牌或 nekoplayer://auth 回调链接'),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child:       Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, input.text),
-            child:       Text(tr('验证并导入')),
-          ),
-        ],
-      ),
+    final value = await showTextEntryDialog(
+      context,
+      title: tr('导入登录令牌'),
+      hint: tr('令牌或 nekoplayer://auth 回调链接'),
+      confirm: tr('验证并导入'),
+      secret: true,
     );
-    input.dispose();
     if (mounted && value != null) await site.importToken(value);
   }
 
@@ -179,7 +163,7 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, site, site.accounts]),
+    listenable: Listenable.merge([controller, site, site.accounts, widget.social]),
     builder: (context, _) {
       final enabled =
           controller.signedIn && !controller.busy && selected.isNotEmpty;
@@ -189,6 +173,7 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
         children: [
           _AccountCard(
             site: site,
+            frame: widget.social?.frame ?? '',
             sync: controller,
             onLogin: login,
             onRegister: register,
@@ -293,6 +278,7 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
 class _AccountCard extends StatelessWidget {
   const _AccountCard({
     required this.site,
+    required this.frame,
     required this.sync,
     required this.onLogin,
     required this.onRegister,
@@ -301,6 +287,7 @@ class _AccountCard extends StatelessWidget {
   });
 
   final SiteController site;
+  final String frame;
   final CloudSyncController sync;
   final VoidCallback onLogin;
   final VoidCallback onRegister;
@@ -326,6 +313,23 @@ class _AccountCard extends StatelessWidget {
         : tr('上次检查云端：{time}', {
             'time': describeTime(sync.lastCheckedAt, DateTime.now()),
           });
+    final initial = CircleAvatar(
+      radius: 24,
+      backgroundColor: signedIn
+          ? colors.primaryContainer
+          : colors.surfaceContainerHighest,
+      foregroundColor: signedIn
+          ? colors.onPrimaryContainer
+          : colors.onSurfaceVariant,
+      child: name.isEmpty
+          ? const Icon(Icons.person_rounded)
+          : Text(
+              name.characters.first.toUpperCase(),
+              style: text.titleLarge?.copyWith(
+                color: colors.onPrimaryContainer,
+              ),
+            ),
+    );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(NekoSpace.xl),
@@ -334,22 +338,10 @@ class _AccountCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: signedIn
-                      ? colors.primaryContainer
-                      : colors.surfaceContainerHighest,
-                  foregroundColor: signedIn
-                      ? colors.onPrimaryContainer
-                      : colors.onSurfaceVariant,
-                  child: name.isEmpty
-                      ? const Icon(Icons.person_rounded)
-                      : Text(
-                          name.characters.first.toUpperCase(),
-                          style: text.titleLarge?.copyWith(
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
+                SocialAvatar(
+                  profile: SocialProfile(id: '', avatar: '${user?['avatar'] ?? ''}', frame: frame),
+                  size: 48,
+                  blank: initial,
                 ),
                 const SizedBox(width: NekoSpace.lg),
                 Expanded(

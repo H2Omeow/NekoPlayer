@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.*
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.*
+import top.nekoh2o.player.data.plugins.reachableSong
 import java.io.IOException
 
 data class AudioQuality(val id: String, val label: String, val rank: Int, val size: Long = 0, val hash: String = "")
@@ -38,7 +39,11 @@ class SongQualityRepository internal constructor(
         return neteaseCandidates(body)
     }
 
-    suspend fun resolvePlayback(song: Song, preferred: String): ResolvedAudio? {
+    /** 内置音源停了的歌改问官方；测试里给了假接口的不用。 */
+    private suspend fun reachable(song: Song) = if (discovery == null) reachableSong(song) else song
+
+    suspend fun resolvePlayback(original: Song, preferred: String): ResolvedAudio? {
+        val song=reachable(original)
         val choices=candidates(song,false)
         val mapped=if (discovery == null && top.nekoh2o.player.data.plugins.PluginStore.isPluginSource(song.source))
             top.nekoh2o.player.data.plugins.PluginMusicRepository().preferred(song, preferred) else preferredFor(song.source,preferred)
@@ -53,14 +58,16 @@ class SongQualityRepository internal constructor(
         return fallback
     }
 
-    suspend fun downloadable(song: Song): List<AudioQuality> = coroutineScope {
+    suspend fun downloadable(original: Song): List<AudioQuality> = coroutineScope {
+        val song=reachable(original)
         val candidates=candidates(song,true)
         val slots=Semaphore(3)
         candidates.map { quality -> async { slots.withPermit { probeOrNull(song,quality,true)?.quality } } }
             .awaitAll().filterNotNull().distinctBy { it.id }.sortedByDescending { it.rank }
     }
 
-    suspend fun resolveDownload(song: Song, id: String): ResolvedAudio? {
+    suspend fun resolveDownload(original: Song, id: String): ResolvedAudio? {
+        val song=reachable(original)
         val choices=candidates(song,true)
         val choice=choices.firstOrNull { it.id==id } ?: choices.firstOrNull { it.id==preferredFor(song.source,id) } ?:return null
         return probeOrNull(song,choice,true)?.takeIf { it.quality.id==choice.id }

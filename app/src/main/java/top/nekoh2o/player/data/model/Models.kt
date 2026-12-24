@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import top.nekoh2o.player.data.festival.FestivalZone
 
 // ==================== 播放器内部统一歌曲结构（对应 web {id,nm,ar,pc}）====================
 @Serializable
@@ -156,7 +157,9 @@ data class PlaylistDetailResp(
 @Serializable
 data class PlaylistDetail(
     val name: String = "",
-    val tracks: List<DetailSong> = emptyList()
+    val tracks: List<DetailSong> = emptyList(),
+    /** 歌单里全部歌曲的编号；[tracks] 只有前面一部分。 */
+    val trackIds: List<NcTrackId> = emptyList()
 )
 
 // ==================== 游客 cookie /register/anonimous ====================
@@ -367,6 +370,9 @@ enum class QualityLevel(val value: String, val label: String, val minVipType: In
 // ==================== 个性化设置 ====================
 enum class BgSource { WALLPAPER, COVER }
 
+/** 节日主题：元旦前后自动换上、一直用，或者不用。 */
+enum class FestivalTheme { AUTO, ALWAYS, OFF }
+
 data class AppSettings(
     // App 全局背景（默认开，用壁纸）
     val globalBgEnabled: Boolean = true,
@@ -409,5 +415,10 @@ data class AppSettings(
     // 社区后台消息推送（前台服务 + SSE，默认开启）
     val socialPushEnabled: Boolean = true,
     // 界面语言：system / zh-CN / zh-TW / en / ja
-    val language: String = "system"
+    val language: String = "system",
+    val festivalTheme: FestivalTheme = FestivalTheme.AUTO,
+    // 跨年倒计时用网络时间；关掉就用本机时间
+    val festivalNetworkTime: Boolean = true,
+    // 跨年倒计时的时区，写法见 FestivalZone
+    val festivalZone: String = FestivalZone.AUTO
 )

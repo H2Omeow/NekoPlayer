@@ -58,13 +58,14 @@ class PagedLoader<T> extends ChangeNotifier {
       _page++;
       final key = keyOf;
       final known = key == null ? null : {for (final item in items) key(item)};
+      final before = items.length;
       items = [
         ...items,
         for (final item in result.items)
           if (known == null || known.add(key!(item))) item,
       ];
-      // 说还有但这一页是空的，也算到底，不然会一直要下一页
-      hasMore = result.hasMore && result.items.isNotEmpty;
+      // 说还有但这一页没有新东西，也算到底，不然会一直要下一页
+      hasMore = result.hasMore && items.length > before;
     } catch (error) {
       if (_disposed || generation != _generation) return;
       failure = error;
@@ -139,13 +140,13 @@ class _PagedScrollViewState<T> extends State<PagedScrollView<T>> {
 
   void _onScroll() {
     // 出错后不跟着滚动自动重试，由页脚的「重试」触发
-    if (widget.loader.failure != null) return;
+    if (!controller.hasClients || !widget.loader.started || widget.loader.failure != null) return;
     if (controller.position.extentAfter < 480) unawaited(widget.loader.more());
   }
 
   /// 窗口很高时一页填不满，滚动条不会动，要主动接着加载。
   void _fill() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && controller.hasClients && controller.position.maxScrollExtent <= 0) _onScroll();
+    if (mounted && controller.hasClients) _onScroll();
   });
 
   @override
@@ -155,24 +156,31 @@ class _PagedScrollViewState<T> extends State<PagedScrollView<T>> {
       final loader = widget.loader;
       final empty = loader.items.isEmpty;
       if (!empty && !loader.loading && loader.hasMore) _fill();
-      return CustomScrollView(
-        controller: controller,
-        slivers: [
-          ...widget.header,
-          if (empty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: NekoSpace.xxl),
-                child: Center(child: _buildEmpty(context, loader)),
-              ),
-            )
-          else ...[
-            for (final sliver in widget.slivers(context, loader.items))
-              SliverPadding(padding: widget.padding, sliver: sliver),
-            SliverToBoxAdapter(child: _buildFooter(context, loader)),
+      return NotificationListener<ScrollMetricsNotification>(
+        // 窗口变大以后一页又填不满了
+        onNotification: (_) {
+          _onScroll();
+          return false;
+        },
+        child: CustomScrollView(
+          controller: controller,
+          slivers: [
+            ...widget.header,
+            if (empty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: NekoSpace.xxl),
+                  child: Center(child: _buildEmpty(context, loader)),
+                ),
+              )
+            else ...[
+              for (final sliver in widget.slivers(context, loader.items))
+                SliverPadding(padding: widget.padding, sliver: sliver),
+              SliverToBoxAdapter(child: _buildFooter(context, loader)),
+            ],
           ],
-        ],
+        ),
       );
     },
   );

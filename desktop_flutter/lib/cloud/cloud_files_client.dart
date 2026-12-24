@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../i18n/app_language.dart';
 import '../i18n/tr.dart';
 
 /// 云存储 / 赞赏 / 森空岛绑定接口（桌面端）。
@@ -60,6 +61,7 @@ class CloudTier {
     required this.id,
     required this.label,
     required this.price,
+    this.originalPrice,
     required this.storageBytes,
     required this.fiveBytes,
     required this.weekBytes,
@@ -71,7 +73,10 @@ class CloudTier {
   });
   final String id;
   final String label;
+
+  /// 现在要付的价格；打折时 [originalPrice] 是原价，不打折是空。
   final num price;
+  final num? originalPrice;
   final int storageBytes;
   final int fiveBytes;
   final int weekBytes;
@@ -97,6 +102,7 @@ class CloudTier {
       id: id,
       label: '${json['label'] ?? id}',
       price: (json['price'] as num?) ?? 0,
+      originalPrice: json['originalPrice'] as num?,
       storageBytes: _int(json['storageBytes']),
       fiveBytes: _int(json['fiveBytes']),
       weekBytes: _int(json['weekBytes'] ?? json['trafficBytes']),
@@ -107,6 +113,38 @@ class CloudTier {
       fileLimits: _limitKeys.every(json.containsKey) ? [for (final key in _limitKeys) _int(json[key])] : null,
     );
   }
+}
+
+/// 赞赏的几个档位，和正在进行的打折活动。
+class CloudPricing {
+  const CloudPricing(this.tiers, [this.discount]);
+  final List<CloudTier> tiers;
+  final CloudDiscount? discount;
+}
+
+class CloudDiscount {
+  const CloudDiscount(this.name, this.percent, this.until);
+  final String name;
+
+  /// 付原价的百分之几，80 就是 8 折。
+  final num percent;
+  final int until;
+
+  static CloudDiscount? parse(Object? json) => switch (json) {
+    {'name': final String name, 'percent': final num percent} when percent > 0 && percent < 100 => CloudDiscount(
+      name,
+      percent,
+      _int(json['until']),
+    ),
+    _ => null,
+  };
+
+  static String _number(num value) => value.toStringAsFixed(1).replaceFirst('.0', '');
+
+  /// 中文写「8 折」，别的语言写便宜了多少。
+  String get label => AppLanguage.currentTag.startsWith('zh')
+      ? tr('{fold} 折', {'fold': _number(percent / 10)})
+      : tr('便宜 {off}%', {'off': _number(100 - percent)});
 }
 
 class CloudMeter {
@@ -139,6 +177,8 @@ class CloudState {
     required this.borrowDays,
     required this.fiveCards,
     required this.weekCards,
+    this.gifts = const {},
+    this.received,
     required this.tasks,
   });
 
@@ -157,6 +197,12 @@ class CloudState {
   final int borrowDays;
   final int fiveCards;
   final int weekCards;
+
+  /// 哪几种卡（five、week）里有节日送的；老服务器不说。
+  final Set<String> gifts;
+
+  /// 领过哪些节日的礼物，如 newyear2027，卡用掉了也在里面；老服务器不说，是 null。
+  final Set<String>? received;
   final CloudTasks tasks;
 
   factory CloudState.fromJson(Map<String, dynamic> json) {
@@ -180,6 +226,15 @@ class CloudState {
       borrowDays: _int(borrow['days']),
       fiveCards: _int(cards['five']),
       weekCards: _int(cards['week']),
+      gifts: {
+        if (cards['items'] case final List<Object?> items)
+          for (final card in items.whereType<Map<String, dynamic>>())
+            if ('${card['source']}'.startsWith('gift:')) '${card['kind']}',
+      },
+      received: switch (cards['gifts']) {
+        final List<Object?> names => {for (final name in names) '$name'},
+        _ => null,
+      },
       tasks: CloudTasks.fromJson(_map(json['tasks'])),
     );
   }
@@ -542,15 +597,14 @@ class CloudFilesClient {
     return '$baseUrl${body['path'] ?? '/s/${body['token']}'}';
   }
 
-  Future<List<CloudTier>> pricing() async {
+  Future<CloudPricing> pricing() async {
     final body = await _json('GET', '/pricing', auth: false);
-    final tiers = body['tiers'];
-    if (tiers is! Map<String, dynamic>) return const [];
-    return [
+    final tiers = _map(body['tiers']);
+    return CloudPricing([
       for (final entry in tiers.entries)
         if (entry.key != 'free' && entry.value is Map<String, dynamic>)
           CloudTier.fromJson(entry.key, entry.value as Map<String, dynamic>),
-    ];
+    ], CloudDiscount.parse(body['discount']));
   }
 
   Future<List<CloudOrder>> myOrders() async {
@@ -573,9 +627,10 @@ class CloudFilesClient {
     ];
   }
 
-  Future<String> createOrder(String tier, int months) async {
+  /// 要付多少以返回的为准：打开页面到下单之间，打折可能刚好结束。
+  Future<({String id, num? amount})> createOrder(String tier, int months) async {
     final body = await _json('POST', '/orders', body: {'tier': tier, 'months': months});
-    return '${body['id']}';
+    return (id: '${body['id']}', amount: body['amount'] as num?);
   }
 
   Future<void> uploadReceipt(String orderId, List<int> bytes, String mime) async {
@@ -744,6 +799,9 @@ String formatCloudBytes(int bytes, {int digits = 2}) {
       .replaceFirst(RegExp(r'\.?0+$'), '');
   return '$text${units[index]}';
 }
+
+/// 价格最多两位小数，末尾的零不写。
+String cloudPrice(num price) => price.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 
 String cloudDateLabel(int ms) {
   if (ms <= 0) return '';

@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -126,6 +127,12 @@ fun ScreenHeader(
         actions()
     }
 }
+
+/** 标签栏里的一个标签；没选中的是灰的，一眼看得出在哪一页。 */
+@Composable
+fun NekoTab(label: String, selected: Boolean, onClick: () -> Unit) = Tab(
+    selected, onClick, text = { Text(label) }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
 
 /** 内容分组标题，可带右侧文字操作。 */
 @Composable

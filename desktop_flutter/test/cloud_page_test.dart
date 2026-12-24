@@ -162,6 +162,86 @@ void main() {
     expect(find.text('已签到'), findsOneWidget);
   });
 
+  testWidgets('节日送的卡有标签；送的周卡不占平时的名额', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('额度'));
+    await tester.pumpAndSettle();
+    expect(find.text('新年礼物'), findsNothing);
+    expect(find.text('立刻恢复全部每周额度，最多留 1 张'), findsOneWidget);
+
+    client
+      ..gifts = {'five', 'week'}
+      ..weekCards = 2;
+    await tester.tap(find.widgetWithText(FilledButton, '签到'));
+    await tester.pumpAndSettle();
+    expect(find.text('新年礼物'), findsNWidgets(2));
+    expect(find.text('每周重置卡 × 2'), findsOneWidget);
+    expect(find.text('立刻恢复全部每周额度'), findsOneWidget);
+  });
+
+  test('送的卡看来源，老服务器没有这一项', () {
+    final cards = {
+      'five': 2,
+      'week': 1,
+      'items': [
+        {'kind': 'five', 'source': 'tasks'},
+        {'kind': 'week', 'source': 'gift:newyear2027'},
+        '坏的',
+      ],
+    };
+    expect(CloudState.fromJson({'cards': cards}).gifts, {'week'});
+    expect(CloudState.fromJson({'cards': {'five': 2, 'week': 1}}).gifts, isEmpty);
+    expect(CloudState.fromJson({'cards': {'five': 2}}).received, isNull);
+    expect(CloudState.fromJson({'cards': {'gifts': ['newyear2027']}}).received, {'newyear2027'});
+  });
+
+  testWidgets('打折时划掉原价，写清活动和截止时间；平时什么都没有', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('赞赏'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('折'), findsNothing);
+    expect(find.text('¥32.5'), findsNothing);
+
+    client.sale = true;
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    await tester.tap(find.text('赞赏'));
+    await tester.pumpAndSettle();
+    expect(find.text('元旦优惠 8 折 · 1-04 00:00 截止'), findsOneWidget);
+    expect(find.text('¥51.84 / 月'), findsOneWidget);
+    expect(find.text('¥26 / 月'), findsOneWidget);
+    final buttons = find.widgetWithText(FilledButton, '去赞赏');
+    expect({for (var index = 0; index < 3; index++) tester.getTopLeft(buttons.at(index)).dy}, hasLength(1));
+    final old = tester.widget<MemeText>(find.byWidgetPredicate((w) => w is MemeText && w.text == '¥64.8'));
+    expect(old.style!.decoration, TextDecoration.lineThrough);
+  });
+
+  test('折扣的写法', () {
+    expect(CloudDiscount.parse({'name': '元旦优惠', 'percent': 85, 'until': 0})!.label, '8.5 折');
+    for (final bad in [null, 80, {'name': '元旦优惠'}, {'name': '元旦优惠', 'percent': 100}]) {
+      expect(CloudDiscount.parse(bad), isNull);
+    }
+  });
+
+  testWidgets('连点两下「去赞赏」只下一个订单，付多少以订单为准', (tester) async {
+    client.orderAmount = 6.39;
+    await open(tester);
+    await tester.tap(find.text('赞赏'));
+    await tester.pumpAndSettle();
+    final order = find.widgetWithText(FilledButton, '去赞赏').first;
+    await tester.tap(order);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(order);
+    await tester.pumpAndSettle();
+    expect(client.calls, ['order sponsor 1']);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is MemeText && w.text == '扫码支付 ¥6.39'), findsOneWidget);
+
+    await tester.tap(find.text('稍后再说'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(order).onPressed, isNotNull);
+  });
+
   testWidgets('从分享链接打开先问再下', (tester) async {
     await open(tester, shared: 'Token1234567');
     expect(find.textContaining('会用你自己的下载额度'), findsOneWidget);

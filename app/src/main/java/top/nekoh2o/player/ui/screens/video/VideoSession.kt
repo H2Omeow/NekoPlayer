@@ -7,36 +7,35 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import top.nekoh2o.player.data.attempt
+import top.nekoh2o.player.data.bilibili.BiliChapter
 import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.BiliSubtitle
 import top.nekoh2o.player.data.bilibili.DanmakuItem
+import top.nekoh2o.player.data.bilibili.PlayerInfo
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.data.bilibili.UpCard
 import top.nekoh2o.player.data.bilibili.VideoDetail
 import top.nekoh2o.player.data.bilibili.VideoItem
+import top.nekoh2o.player.data.bilibili.pickSubtitle
+import top.nekoh2o.player.data.bilibili.subtitleAt
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
 import top.nekoh2o.player.data.store.VideoSettingsStore
 import top.nekoh2o.player.data.store.WatchEntry
 import top.nekoh2o.player.i18n.NekoI18n.tr
-
-/** 和 runCatching 一样，但不吞掉协程取消：切到别的视频后，旧请求的结果不能再写进页面。 */
-internal suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
-    Result.success(block())
-} catch (e: CancellationException) {
-    throw e
-} catch (e: Exception) {
-    Result.failure(e)
-}
+import top.nekoh2o.player.lyric.SubtitleCue
 
 /** 默认清晰度逐级降档：播放失败一次降一档（直链失效、本机解不了 4K 等）。 */
 internal fun qualityFor(base: Int, step: Int): Int {
@@ -53,8 +52,8 @@ data class VideoStart(val positionMs: Long = 0, val cid: Long = 0, val page: Int
     val auto: Boolean get() = positionMs == 0L && cid == 0L && page == 0
 }
 
-/** 视频页之外要求打开的视频。 */
-data class VideoRequest(val bvid: String, val start: VideoStart = VideoStart())
+/** 视频页之外要求打开的视频。[fresh] 是重新打开，已经在放同一个也不接着用。 */
+data class VideoRequest(val bvid: String, val start: VideoStart = VideoStart(), val fresh: Boolean = false)
 
 /** 上次看到的位置值不值得跳过去：刚开头和快看完的都从头放。 */
 internal fun worthResuming(positionMs: Long, durationSec: Int): Boolean =
@@ -102,12 +101,31 @@ class VideoSession internal constructor(
     /** 互动视频的剧情进度；普通视频为 null。 */
     var stein by mutableStateOf<SteinPlay?>(null)
         private set
+    /** 这一段的字幕；[subtitlesFailed] 是没取到，不是没有。 */
+    var subtitles by mutableStateOf<List<BiliSubtitle>>(emptyList())
+        private set
+    var subtitlesFailed by mutableStateOf(false)
+        private set
+    /** 正在显示的那一份；不显示时为 null。 */
+    var subtitle by mutableStateOf<BiliSubtitle?>(null)
+        private set
+    private var cues by mutableStateOf<List<SubtitleCue>>(emptyList())
+    /** UP 主分的章节；没分时是空的。 */
+    var chapters by mutableStateOf<List<BiliChapter>>(emptyList())
+        private set
     val comments = CommentsState(repo, scope)
+    /** 正在转成音乐；放完了不接着放下一集。 */
+    internal var leaving = false
+    /** 还没转完就被关掉时调用，这时还能取到进度。 */
+    internal var onClosing: () -> Unit = {}
 
     private var qualityStep by mutableIntStateOf(0)
     private var pickedQuality: Int? = null
     private var resumeAtMs = 0L
-    private var partJob: Job? = null
+    /** 跟着这一段走的请求：弹幕、字幕、章节；换到别的段时一起取消。 */
+    private var partJob = SupervisorJob(scope.coroutineContext[Job])
+    private var subtitleJob: Job? = null
+    private var info: Pair<Long, Deferred<PlayerInfo>>? = null
     private var sourceJob: Job? = null
     private var retries = 0
 
@@ -162,6 +180,10 @@ class VideoSession internal constructor(
     val pages get() = detail?.pages.orEmpty()
     val pageIndex: Int get() = pages.indexOfFirst { it.cid == cid }.coerceAtLeast(0)
 
+    /** 这一段是竖着拍的；画面出来之前先看 B 站给的尺寸。 */
+    val portrait: Boolean
+        get() = core.aspect?.let { it < 1f } ?: pages.firstOrNull { it.cid == cid }?.dimension?.portrait ?: false
+
     private fun durationSecOf(d: VideoDetail, cid: Long): Int =
         d.pages.firstOrNull { it.cid == cid }?.duration?.takeIf { it > 0 } ?: d.item.durationSec
 
@@ -206,7 +228,7 @@ class VideoSession internal constructor(
     private suspend fun lastWatched(d: VideoDetail): VideoStart {
         if (!settings().player.rememberProgress) return VideoStart()
         if (BiliSession.isLogin()) {
-            val cloud = withTimeoutOrNull(1500) { attempt { repo.playerInfo(bvid, d.item.aid, d.cid) }.getOrNull() }
+            val cloud = withTimeoutOrNull(1500) { attempt { playerInfo(d, d.cid) }.getOrNull() }
             if (cloud != null && cloud.lastCid != 0L && cloud.lastPositionMs > 0) {
                 return VideoStart(cloud.lastPositionMs, cloud.lastCid)
             }
@@ -215,8 +237,17 @@ class VideoSession internal constructor(
         return VideoStart(local.positionMs, local.cid)
     }
 
+    /** 上次进度、剧情图、章节都在同一个接口里，同一段只问一次；失败的不留。 */
+    private suspend fun playerInfo(d: VideoDetail, cid: Long): PlayerInfo {
+        info?.takeIf { it.first == cid }?.let { return it.second.await() }
+        val asked = scope.async { repo.playerInfo(bvid, d.item.aid, cid) }
+        info = cid to asked
+        asked.invokeOnCompletion { if (it != null && info?.second === asked) info = null }
+        return asked.await()
+    }
+
     private suspend fun startStein(d: VideoDetail) {
-        val graph = attempt { repo.playerInfo(bvid, d.item.aid, d.cid).graphVersion }.getOrDefault(0)
+        val graph = attempt { playerInfo(d, d.cid).graphVersion }.getOrDefault(0)
         if (graph == 0L) {
             // 取不到剧情图就当普通视频放第一段，总比打不开强
             playPart(d.cid, 0)
@@ -242,19 +273,60 @@ class VideoSession internal constructor(
 
     private fun playPart(cid: Long, startMs: Long) {
         val d = detail ?: return
-        partJob?.cancel()
+        partJob.cancel()
+        partJob = SupervisorJob(scope.coroutineContext[Job])
         this.cid = cid
         source = null
         danmaku = emptyList()
+        subtitles = emptyList()
+        subtitlesFailed = false
+        showSubtitle(null)
+        chapters = emptyList()
         qualityStep = 0
         retries = 0
         resumeAtMs = startMs
         core.clear()
         fetchSource(fresh = true)
-        partJob = scope.launch {
+        scope.launch(partJob) {
             attempt { repo.danmaku(cid, d.item.aid, durationSecOf(d, cid)) }.onSuccess { danmaku = it }
         }
+        loadSubtitles()
+        // 互动视频的一段只是剧情里的一小节，没有章节
+        if (stein == null) scope.launch(partJob) { attempt { playerInfo(d, cid) }.onSuccess { chapters = it.chapters } }
     }
+
+    // ==================== 字幕和章节 ====================
+
+    fun loadSubtitles() {
+        val d = detail ?: return
+        scope.launch(partJob) {
+            attempt { repo.subtitles(bvid, d.item.aid, cid) }
+                .onSuccess { found ->
+                    subtitles = found
+                    subtitlesFailed = false
+                    val player = settings().player
+                    if (player.subtitles) showSubtitle(pickSubtitle(found, player.subtitleLanguage))
+                }
+                .onFailure { subtitlesFailed = true }
+        }
+    }
+
+    /** 显示这一份字幕，null 是不显示；选了什么由页面记住。 */
+    fun showSubtitle(track: BiliSubtitle?, onFailure: () -> Unit = {}) {
+        subtitleJob?.cancel()
+        subtitle = track
+        cues = emptyList()
+        if (track == null) return
+        subtitleJob = scope.launch(partJob) {
+            attempt { repo.subtitleCues(track) }.onSuccess { cues = it }.onFailure {
+                subtitle = null
+                onFailure()
+            }
+        }
+    }
+
+    /** 此刻该显示的字幕，没有就是空的。 */
+    val subtitleText: String get() = if (cues.isEmpty()) "" else subtitleAt(cues, core.positionMs / 1000.0)
 
     /** 取播放地址并从 [resumeAtMs]（或当前进度）接着放。[fresh] 时先清掉旧地址。 */
     private fun fetchSource(fresh: Boolean, quality: Int? = null, onFailure: ((Throwable) -> Unit)? = null) {
@@ -267,9 +339,11 @@ class VideoSession internal constructor(
             val wanted = quality ?: qualityFor(pickedQuality ?: settings().player.defaultQuality, qualityStep)
             attempt { repo.play(bvid, target, wanted) }
                 .onSuccess {
+                    // 暂停着换画质，换完还是暂停
+                    val paused = source != null && core.paused
                     if (source != null) resumeAtMs = core.currentPosition()
                     source = it
-                    core.load(it, resumeAtMs)
+                    core.load(it, resumeAtMs, play = !paused)
                 }
                 .onFailure {
                     if (onFailure != null) onFailure(it)
@@ -299,6 +373,7 @@ class VideoSession internal constructor(
     private fun onEnded() {
         saveProgress()
         report()
+        if (leaving) return
         stein?.let { it.onEnded(core.positionMs); return }
         if (!settings().player.autoPlayNext) return
         val nextPage = pages.getOrNull(pageIndex + 1)
@@ -340,6 +415,7 @@ class VideoSession internal constructor(
     }
 
     internal fun close() {
+        onClosing()
         if (core.positionMs > 0 && !core.ended) {
             saveProgress()
             if (!core.paused) report()
@@ -375,6 +451,11 @@ object VideoNow {
     /** 打开视频；已经在放同一个时接着用，不重新加载。 */
     fun open(context: Context, bvid: String, start: VideoStart, repo: VideoRepository): VideoSession {
         session?.let { if (it.bvid == bvid && it.error == null) return it }
+        return reopen(context, bvid, start, repo)
+    }
+
+    /** 重新打开，从 [start] 开始；已经在放同一个也不接着用，搁久了的地址可能已经过期。 */
+    fun reopen(context: Context, bvid: String, start: VideoStart, repo: VideoRepository): VideoSession {
         this.context = context.applicationContext
         this.repo = repo
         return replace(bvid, start)!!

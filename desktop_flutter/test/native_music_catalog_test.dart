@@ -202,11 +202,20 @@ void main() {
     },
   );
 
+  test('guest registration uses the URL-safe checksum NetEase accepts', () {
+    // This device's checksum is tllsZVQg+FTY/uw/vJ3GTQ== in plain base64, which the server rejects.
+    expect(
+      NativeMusicCatalog.neteaseGuestName('59E19706D51D39F66711C2653CD7EB1291C94D9B55EB14BDA74C'),
+      'NTlFMTk3MDZENTFEMzlGNjY3MTFDMjY1M0NEN0VCMTI5MUM5NEQ5QjU1RUIxNEJEQTc0QyB0bGxzWlZRZy1GVFlfdXdfdkozR1RRPT0=',
+    );
+  });
+
   test('business errors are not shown as empty success', () async {
     final catalog = NativeMusicCatalog(
       transport: (_) async => {'status': 0, 'code': 400},
     );
-    for (final provider in MusicProvider.values) {
+    // B站 has its own client, which this transport does not replace.
+    for (final provider in MusicProvider.values.where((it) => it != MusicProvider.gatewayBilibili)) {
       await expectLater(
         catalog.search(provider, 'music', 1),
         throwsA(isA<MusicSearchException>()),
@@ -291,11 +300,67 @@ void main() {
     },
   );
 
+  test('NetEase and Kugou give their own hot searches and suggestions', () async {
+    final catalog = NativeMusicCatalog(
+      transport: (request) async => switch (request.uri.path) {
+        '/weapi/hotsearchlist/get' => {
+          'code': 200,
+          'data': [
+            {'searchWord': '圣诞'},
+            {'searchWord': '圣诞 '},
+          ],
+        },
+        '/weapi/search/suggest/keyword' => {
+          'code': 200,
+          'result': {
+            'allMatch': [
+              {'keyword': '晴天周杰伦'},
+            ],
+          },
+        },
+        '/api/v3/search/hot_tab' => {
+          'status': 1,
+          'data': {
+            'list': [
+              {
+                'name': '热搜榜',
+                'keywords': [
+                  {'keyword': '白日梦醒'},
+                ],
+              },
+              {
+                'keywords': [
+                  {'keyword': '别的榜'},
+                ],
+              },
+            ],
+          },
+        },
+        '/v2/getSearchTip' => {
+          'status': 1,
+          'data': [
+            {
+              'RecordDatas': [
+                {'HintInfo': '晴天 伴奏'},
+              ],
+            },
+          ],
+        },
+        _ => throw StateError('${request.uri}'),
+      },
+    );
+    expect(await catalog.hotSearches(MusicProvider.netease), ['圣诞']);
+    expect(await catalog.searchSuggestions(MusicProvider.netease, '晴天'), ['晴天周杰伦']);
+    expect(await catalog.hotSearches(MusicProvider.kugou), ['白日梦醒']);
+    expect(await catalog.searchSuggestions(MusicProvider.kugou, '晴天'), ['晴天 伴奏']);
+  });
+
   test('recommendation failures and scripted sources stay silent', () async {
     final offline = NativeMusicCatalog(
       transport: (_) async => throw const SocketException('offline'),
     );
     expect(await offline.hotSearches(MusicProvider.gatewayNetease), isEmpty);
+    expect(await offline.hotSearches(MusicProvider.netease), isEmpty);
     expect(
       await offline.searchSuggestions(MusicProvider.gatewayNetease, '周'),
       isEmpty,

@@ -37,6 +37,7 @@ import top.nekoh2o.player.ui.components.EmptyState
 import top.nekoh2o.player.ui.components.InlineNotice
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.NekoBottomSheet
+import top.nekoh2o.player.ui.components.NekoTab
 import top.nekoh2o.player.data.social.SocialRepository
 import top.nekoh2o.player.ui.components.songKey
 import top.nekoh2o.player.ui.theme.NekoDefaults
@@ -84,7 +85,7 @@ fun SongCommentsSheet(song: Song, onOpenProfile: ((String) -> Unit)? = null, onD
                 containerColor = Color.Transparent
             ) {
                 sources.forEach { (id, label) ->
-                    Tab(selected = source == id, onClick = { source = id }, text = { Text(label) })
+                    NekoTab(label, source == id) { source = id }
                 }
             }
             key(song.source, song.id, source, CookieStore.kgPlatformValue()) {
@@ -117,9 +118,19 @@ private fun CommentContent(original: Song, source: String, modifier: Modifier, o
 
     fun message(e: Exception) = e.message?.take(180) ?: tr("评论请求失败，请稍后重试")
 
-    suspend fun refresh() {
+    /** 重新取。已经往下翻过的一起取回来，不把列表缩回第一页。 */
+    suspend fun refresh(keep: Int = 0) {
         val track = target ?: return
-        val next = repository.list(source, track, account, 0, thread, rootPage?.specialId ?: page.specialId)
+        val special = rootPage?.specialId ?: page.specialId
+        var next = repository.list(source, track, account, 0, thread, special)
+        while (next.more && next.comments.size < keep) {
+            val more = repository.list(source, track, account, next.comments.size, thread, special, next.nextCursor)
+            if (more.comments.isEmpty()) break
+            next = more.copy(
+                comments = (next.comments + more.comments).distinctBy { it.id },
+                specialId = next.specialId, resourceName = next.resourceName
+            )
+        }
         page = if (thread != null) {
             next.copy(
                 specialId = rootPage?.specialId.orEmpty(),
@@ -138,7 +149,7 @@ private fun CommentContent(original: Song, source: String, modifier: Modifier, o
                     throw IllegalStateException(tr("酷狗版本已切换，请重新打开评论"))
                 }
                 action()
-                refresh()
+                refresh(keep = page.comments.size)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

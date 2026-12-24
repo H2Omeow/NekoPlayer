@@ -35,6 +35,7 @@ import top.nekoh2o.player.ui.components.InlineNotice
 import top.nekoh2o.player.ui.components.SettingsSection
 import top.nekoh2o.player.ui.components.StatusBadge
 import top.nekoh2o.player.ui.theme.NekoDefaults
+import top.nekoh2o.player.ui.theme.NekoOk
 import top.nekoh2o.player.ui.theme.NekoSpace
 
 enum class SyncAction(private val rawLabel: String) {
@@ -270,7 +271,7 @@ private fun SideLine(icon: ImageVector, label: String, value: String) {
 
 @Composable
 private fun statusColor(status: SyncStatus) = when (status) {
-    SyncStatus.SYNCED -> MaterialTheme.colorScheme.tertiary
+    SyncStatus.SYNCED -> NekoOk
     SyncStatus.CONFLICT -> MaterialTheme.colorScheme.error
     SyncStatus.LOCAL_NEWER, SyncStatus.REMOTE_NEWER -> MaterialTheme.colorScheme.primary
     else -> MaterialTheme.colorScheme.outline

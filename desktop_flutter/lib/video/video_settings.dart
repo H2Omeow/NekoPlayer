@@ -117,6 +117,8 @@ class VideoSettings {
     this.autoplayNext = true,
     this.syncHistory = true,
     this.keepPlaying = false,
+    this.subtitles = false,
+    this.subtitleLanguage = '',
   });
 
   final DanmakuSettings danmaku;
@@ -137,6 +139,10 @@ class VideoSettings {
   /// 关掉播放页后在底部播放条里接着放。
   final bool keepPlaying;
 
+  /// 有字幕就显示，和上次选的语言（`zh`、`en` 这样的，不分人工还是自动生成）。
+  final bool subtitles;
+  final String subtitleLanguage;
+
   VideoSettings copyWith({
     DanmakuSettings? danmaku,
     int? quality,
@@ -147,6 +153,8 @@ class VideoSettings {
     bool? autoplayNext,
     bool? syncHistory,
     bool? keepPlaying,
+    bool? subtitles,
+    String? subtitleLanguage,
   }) => VideoSettings(
     danmaku: danmaku ?? this.danmaku,
     quality: quality ?? this.quality,
@@ -157,6 +165,8 @@ class VideoSettings {
     autoplayNext: autoplayNext ?? this.autoplayNext,
     syncHistory: syncHistory ?? this.syncHistory,
     keepPlaying: keepPlaying ?? this.keepPlaying,
+    subtitles: subtitles ?? this.subtitles,
+    subtitleLanguage: subtitleLanguage ?? this.subtitleLanguage,
   );
 
   Map<String, dynamic> toJson() => {
@@ -169,6 +179,8 @@ class VideoSettings {
     'autoplayNext': autoplayNext,
     'syncHistory': syncHistory,
     'keepPlaying': keepPlaying,
+    'subtitles': subtitles,
+    'subtitleLanguage': subtitleLanguage,
   };
 
   factory VideoSettings.fromJson(Map<String, dynamic> json) => VideoSettings(
@@ -183,6 +195,8 @@ class VideoSettings {
     autoplayNext: json['autoplayNext'] as bool? ?? true,
     syncHistory: json['syncHistory'] as bool? ?? true,
     keepPlaying: json['keepPlaying'] as bool? ?? false,
+    subtitles: json['subtitles'] as bool? ?? false,
+    subtitleLanguage: json['subtitleLanguage'] as String? ?? '',
   );
 }
 

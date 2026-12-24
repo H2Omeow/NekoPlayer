@@ -82,7 +82,7 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
 
   void _onScroll() {
     // 出错后不随滚动自动重试，由列表底部的「重试」触发
-    if (!hasMore || loading || loadingMore || error != null) return;
+    if (!mounted || !scrollController.hasClients || !hasMore || loading || loadingMore || error != null) return;
     if (scrollController.position.pixels >= scrollController.position.maxScrollExtent - 240) {
       unawaited(_search(reset: false));
     }
@@ -118,6 +118,8 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
         loading = false;
         loadingMore = false;
       });
+      // 窗口很高时一页填不满，滚动条不会动，要主动接着加载
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
     } catch (err) {
       if (!mounted || token != _searchToken) return;
       setState(() {
@@ -358,49 +360,56 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     if (results.isEmpty) {
       return Center(child: Text(tr('没有找到相关视频'), style: TextStyle(color: colors.onSurfaceVariant)));
     }
-    return CustomScrollView(
-      controller: scrollController,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(NekoSpace.xl, NekoSpace.md, NekoSpace.xl, 0),
-          sliver: SliverLayoutBuilder(
-            builder: (context, constraints) => SliverGrid.builder(
-              gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
-              itemCount: results.length,
-              itemBuilder: (context, index) =>
-                  VideoGridCard(
-                    video: results[index],
-                    hub: widget.hub,
-                    onTap: () => widget.hub.openVideo(context, results[index]),
-                  ),
+    return NotificationListener<ScrollMetricsNotification>(
+      // 窗口变大以后一页又填不满了
+      onNotification: (_) {
+        _onScroll();
+        return false;
+      },
+      child: CustomScrollView(
+        controller: scrollController,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(NekoSpace.xl, NekoSpace.md, NekoSpace.xl, 0),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) => SliverGrid.builder(
+                gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
+                itemCount: results.length,
+                itemBuilder: (context, index) =>
+                    VideoGridCard(
+                      video: results[index],
+                      hub: widget.hub,
+                      onTap: () => widget.hub.openVideo(context, results[index]),
+                    ),
+              ),
             ),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.lg, NekoSpace.lg, NekoSpace.xxl),
-            child: Center(
-              child: loadingMore
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                  : error != null
-                      ? TextButton.icon(
-                          onPressed: () {
-                            setState(() => error = null);
-                            unawaited(_search(reset: false));
-                          },
-                          icon: const Icon(Icons.refresh, size: 16),
-                          label: Text(tr('加载失败，点击重试')),
-                        )
-                      : !hasMore
-                          ? Text(
-                              tr('— 已经到底啦 —'),
-                              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
-                            )
-                          : const SizedBox(height: 22),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.lg, NekoSpace.lg, NekoSpace.xxl),
+              child: Center(
+                child: loadingMore
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                    : error != null
+                        ? TextButton.icon(
+                            onPressed: () {
+                              setState(() => error = null);
+                              unawaited(_search(reset: false));
+                            },
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: Text(tr('加载失败，点击重试')),
+                          )
+                        : !hasMore
+                            ? Text(
+                                tr('— 已经到底啦 —'),
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                              )
+                            : const SizedBox(height: 22),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

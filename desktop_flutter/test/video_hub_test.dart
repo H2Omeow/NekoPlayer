@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/desktop_integration.dart' show VideoRemote;
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
+import 'package:nekoplayer_desktop/playback/sound_handoff.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
 import 'package:nekoplayer_desktop/ui/shell/player_bar.dart';
@@ -27,12 +29,18 @@ late FakeEngine engine;
 late PlayerController music;
 late VideoHub hub;
 
-/// 从底部播放条打开音乐播放器的次数。
+/// 打开和收起音乐播放器的次数。
 var playerOpened = 0;
+var playerClosed = 0;
 final content = GlobalKey<NavigatorState>();
 
 Track song(String id) =>
     Track.fromOnline(OnlineSong(provider: MusicProvider.netease, id: id, title: '歌 $id', artist: '歌手'));
+
+class _Mv implements VideoRemote {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// 和外壳一样的骨架：内容区有自己的导航栈，底部是播放条。
 Future<void> openShell(WidgetTester tester, {
@@ -51,7 +59,10 @@ Future<void> openShell(WidgetTester tester, {
   music = PlayerController(engine: engine, store: MemoryStore());
   await music.initialize();
   hub = await fakeHub(player: player, client: client, music: music, nextPlayer: () => player);
-  hub.openPlayer = () => playerOpened++;
+  hub
+    ..openPlayer = (() => playerOpened++)
+    ..closePlayer = (() => playerClosed++);
+  PositionClock.now = () => tester.binding.clock.now().microsecondsSinceEpoch;
   hub.store!.updateSettings(hub.store!.settings.copyWith(keepPlaying: keepPlaying));
   await tester.pumpWidget(
     MaterialApp(
@@ -93,9 +104,7 @@ Future<void> openShell(WidgetTester tester, {
                     ? VideoBar(
                         hub: hub,
                         onOpen: () => hub.showPage(content.currentState!),
-                        onOpenPlayer: () async {
-                          if (await hub.continueAsMusic()) playerOpened++;
-                        },
+                        onOpenPlayer: () => unawaited(hub.continueAsMusic()),
                       )
                     : PlayerBar(controller: music, onOpenPlayer: () {}),
               ),
@@ -110,6 +119,21 @@ Future<void> openShell(WidgetTester tester, {
 Future<void> settle(WidgetTester tester) async {
   for (var index = 0; index < 20; index++) {
     await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+/// 时间往前走：视频和音乐谁在放，谁的进度就跟着动。[each] 每一步都会调用。
+Future<void> run(WidgetTester tester, Duration time, {void Function()? each}) async {
+  const step = Duration(milliseconds: 20);
+  for (var passed = Duration.zero; passed < time; passed += step) {
+    final video = hub.session;
+    if (player.isPlaying && !player.disposed) player.emit(position: video!.position + step);
+    if (engine.playing) {
+      engine.position += step;
+      engine.emit();
+    }
+    await tester.pump(step);
+    each?.call();
   }
 }
 
@@ -133,6 +157,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     FakeVideoView.created = 0;
     playerOpened = 0;
+    playerClosed = 0;
   });
 
   group('底部播放条', () {
@@ -280,7 +305,26 @@ void main() {
       BiliPart(cid: 10, page: 2, title: '正片', durationSec: 300),
     ];
 
-    testWidgets('「听视频」从当前进度接着放，视频停掉', (tester) async {
+    /// 界面马上换成音乐的，声音还是视频的；备好、对齐之后才停掉视频，中间一刻也没断过。
+    Future<void> watchSwitch(WidgetTester tester, String id) async {
+      engine.buffered = const Duration(minutes: 5);
+      final before = hub.session!.position;
+      await tester.pump();
+      expect((playerOpened, music.current!.online!.id, music.playing), (1, id, true));
+      expect(find.byType(PlayerBar), findsOneWidget);
+      expect(engine.volume, 0, reason: '还没对齐时音乐不能出声');
+      var heard = true;
+      await run(tester, const Duration(seconds: 3), each: () {
+        heard &= player.isPlaying && !player.disposed || engine.playing && engine.volume == music.volume;
+        expect(music.playing, isTrue);
+      });
+      expect((heard, player.disposed, engine.playing, engine.volume), (true, true, true, music.volume));
+      expect((music.position - before - const Duration(seconds: 3)).inMilliseconds.abs(), lessThan(120));
+      await settle(tester);
+      expect(playerClosed, 0);
+    }
+
+    testWidgets('「听视频」换成音乐播放器接着放，声音不断', (tester) async {
       await openShell(tester, detail: detailOf(pages: parts));
       await play(tester, at: 40);
       await hub.session!.playPart(parts[1]);
@@ -288,13 +332,9 @@ void main() {
       player.emit(duration: const Duration(seconds: 300), position: const Duration(seconds: 66));
       await settle(tester);
       await tester.tap(find.byTooltip('转成音乐接着放，视频停掉'));
-      await settle(tester);
-      expect((player.disposed, find.byType(VideoPlayerPage).evaluate().length), (true, 0));
-      expect(playerOpened, 1);
-      expect(music.current!.online!.id, 'BV1sample0001_p2');
+      await watchSwitch(tester, 'BV1sample0001_p2');
+      expect(find.byType(VideoPlayerPage), findsNothing);
       expect(music.current!.title, startsWith('正片 - '));
-      expect(engine.position, const Duration(seconds: 66));
-      expect(engine.playing, isTrue);
       expect(find.byType(PlayerBar), findsOneWidget);
     });
 
@@ -302,6 +342,45 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('video-bar-open')));
       await settle(tester);
     }
+
+    testWidgets('还没换完时：暂停和拖动都作用在视频上，音乐跟着；切歌就不等视频了', (tester) async {
+      await openShell(tester, detail: detailOf(pages: parts));
+      await play(tester, at: 40);
+      await leave(tester);
+      await tester.tap(find.byKey(const ValueKey('video-bar-open')));
+      await tester.pump();
+      unawaited(music.seek(const Duration(seconds: 90)));
+      await tester.pump();
+      expect(player.seeks.last, const Duration(seconds: 90));
+      player.emit(position: const Duration(seconds: 90));
+      unawaited(music.pause());
+      await settle(tester);
+      expect((music.playing, engine.playing, player.disposed), (false, false, true));
+      expect((engine.position, engine.volume), (const Duration(seconds: 90), music.volume));
+
+      player = FakeVideoPlayer();
+      await play(tester, at: 40);
+      await leave(tester);
+      await tester.tap(find.byKey(const ValueKey('video-bar-open')));
+      await tester.pump();
+      unawaited(music.play([song('9')], 0));
+      await settle(tester);
+      expect((player.disposed, music.current!.online!.id, engine.playing), (true, '9', true));
+      expect((engine.volume, hub.showVideo, playerClosed), (music.volume, false, 0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('还没换完就点「看视频」，视频一直没停，直接回到画面', (tester) async {
+      await openShell(tester);
+      await play(tester, at: 40);
+      await tester.tap(find.byTooltip('转成音乐接着放，视频停掉'));
+      await tester.pump();
+      unawaited(hub.watchFrom(content.currentState!, sampleVideo, page: 1, start: const Duration(seconds: 40)));
+      await settle(tester);
+      expect((player.isPlaying, player.opened, engine.playing, hub.showVideo), (true, 1, false, true));
+      expect(find.byType(VideoPlayerPage), findsOneWidget);
+      expect(engine.volume, music.volume);
+    });
 
     testWidgets('点播放条里的视频：转成音乐接着放并打开播放器，原来的播放列表还在', (tester) async {
       await openShell(tester, detail: detailOf(pages: parts));
@@ -314,10 +393,9 @@ void main() {
       await settle(tester);
       await leave(tester);
       expect(find.byTooltip('打开播放器'), findsOneWidget);
-      await tapBar(tester);
-      expect((playerOpened, player.disposed, hub.showVideo), (1, true, false));
-      expect(music.current!.online!.id, 'BV1sample0001_p2');
-      expect((engine.position, engine.playing), (const Duration(seconds: 66), true));
+      await tester.tap(find.byKey(const ValueKey('video-bar-open')));
+      await watchSwitch(tester, 'BV1sample0001_p2');
+      expect(hub.showVideo, isFalse);
       expect(music.queue.map((track) => track.online!.id), ['1', 'BV1sample0001', 'BV1sample0001_p2', '2']);
 
       // 回到画面：同一个分 P、同一个位置
@@ -334,6 +412,7 @@ void main() {
       await leave(tester);
       await tapBar(tester);
       expect((playerOpened, music.queue.length, music.queueIndex), (2, 4, 2));
+      await run(tester, const Duration(seconds: 3));
       expect(tester.takeException(), isNull);
     });
 
@@ -354,7 +433,8 @@ void main() {
       await leave(tester);
       engine.failOpen = true;
       await tapBar(tester);
-      expect((playerOpened, hub.showVideo, player.disposed, player.isPlaying), (0, true, false, true));
+      expect((playerClosed, hub.showVideo, player.disposed, player.isPlaying), (1, true, false, true));
+      expect((engine.volume, music.current, music.error != null), (music.volume, null, true));
     });
 
     testWidgets('互动视频没法当音乐放，点播放条仍回到视频', (tester) async {
@@ -406,6 +486,18 @@ void main() {
       await tester.tap(find.text('查看 UP 主主页'));
       await settle(tester);
       expect(tester.widget<VideoSpacePage>(find.byType(VideoSpacePage)).mid, 5);
+    });
+
+    testWidgets('网易云、酷狗的 MV 开着时，媒体键归它管', (tester) async {
+      await openShell(tester);
+      final mv = _Mv();
+      var told = 0;
+      hub.addListener(() => told++);
+      expect(hub.remote, isNull);
+      hub.controlMv(mv);
+      expect((hub.remote, told), (mv, 1));
+      hub.controlMv(null);
+      expect((hub.remote, told), (null, 2));
     });
 
     testWidgets('整个收藏夹一起当音乐播放', (tester) async {

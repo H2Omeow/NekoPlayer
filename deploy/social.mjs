@@ -1,4 +1,4 @@
-// NekoPlayer 社区：关注、公开主页、私信、歌曲分享、正在听、听歌记录、动态与 SSE 推送。
+// NekoPlayer 社区：关注、公开主页、私信、歌曲分享、正在听、听歌记录、动态、公开歌单与 SSE 推送。
 // 数据保存在 SuperPlayer-Web 的 SQLite 中；用户资料由账户中心公开 API 提供。
 import { t as translateMessage } from './server-i18n.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,12 +10,25 @@ const USER_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const SHARE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 const SOURCE = /^[A-Za-z0-9_.-]{1,64}$/;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-/** 正在听、听歌记录和动态给谁看。默认只给互相关注的人。 */
+/** 每一类信息给谁看，从严到宽。默认只给互相关注的人。 */
 const VISIBILITY = ['none', 'mutual', 'followers', 'everyone'];
+/** 能分别设置公开范围的几类：正在听、听歌记录、收藏动态、评论动态、公开歌单。 */
+const SCOPES = ['listening', 'history', 'favorites', 'comments', 'playlists'];
+const stricter = (a, b) => (VISIBILITY.indexOf(a) <= VISIBILITY.indexOf(b) ? a : b);
 /** 客户端播放时每 90 秒报一次，超过这个时间没报就当已经停了。 */
 const LISTENING_FRESH_MS = 3 * 60 * 1000;
 /** 同一首歌隔这么久再报才算又听了一遍。 */
 const REPLAY_GAP_MS = 30 * 60 * 1000;
+const DAY_MS = 24 * 3600 * 1000;
+/** 每人保留的听歌记录：最近听的，加上听得最多的。 */
+const PLAYS_RECENT = 1000;
+const PLAYS_TOP = 200;
+const ACTIVITIES_KEPT = 500;
+/** 公开歌单：每人几个、每个几首、存下来多大。改数量时下面的提示也要改。 */
+const PLAYLISTS_PER_USER = 20;
+const PLAYLIST_SONGS = 1000;
+const PLAYLIST_BYTES = 1024 * 1024;
+const PLAYLIST_ID = /^[A-Za-z0-9_-]{16,32}$/;
 const DEFAULT_OPTIONS = Object.freeze({
   showSharer: true,
   cover: true,
@@ -159,6 +172,11 @@ function parseJson(value, fallback) {
   }
 }
 
+/** 限时头像框：这段时间里用过社区的人自动得到，之后一直能戴。时间放宽到各个时区的 12-31 和 1-3 都算在内。 */
+const FRAMES = [
+  { name: 'newyear2027', from: Date.UTC(2026, 11, 30, 12), until: Date.UTC(2027, 0, 4, 12) },
+];
+
 export function createSocialStore(filename, {
   now = () => Date.now(),
   fetchUsers = async () => [],
@@ -290,15 +308,29 @@ export function createSocialStore(filename, {
       UNIQUE (user, kind, ref)
     );
     CREATE INDEX IF NOT EXISTS activities_user ON activities(user, created DESC);
+    CREATE TABLE IF NOT EXISTS playlists (
+      id TEXT PRIMARY KEY,
+      owner TEXT NOT NULL,
+      local_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      cover TEXT NOT NULL DEFAULT '',
+      songs TEXT NOT NULL,
+      count INTEGER NOT NULL,
+      created INTEGER NOT NULL,
+      updated INTEGER NOT NULL,
+      UNIQUE (owner, local_id)
+    );
+    CREATE INDEX IF NOT EXISTS playlists_owner ON playlists(owner, updated DESC);
+    CREATE TABLE IF NOT EXISTS frames (
+      user TEXT NOT NULL,
+      name TEXT NOT NULL,
+      earned INTEGER NOT NULL,
+      worn INTEGER NOT NULL DEFAULT 0,
+      announced INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user, name)
+    );
   `);
-  const prefColumns = db.prepare('PRAGMA table_info(social_prefs)').all().map((column) => column.name);
-  if (!prefColumns.includes('listening')) {
-    db.exec("ALTER TABLE social_prefs ADD COLUMN listening TEXT NOT NULL DEFAULT 'mutual'");
-  }
-  if (!prefColumns.includes('activity')) {
-    db.exec("ALTER TABLE social_prefs ADD COLUMN activity TEXT NOT NULL DEFAULT 'mutual'");
-  }
-
   const baseUrl = publicBaseUrl.replace(/\/+$/, '');
   const transaction = (fn) => {
     db.exec('BEGIN IMMEDIATE');
@@ -311,8 +343,24 @@ export function createSocialStore(filename, {
       throw error;
     }
   };
+  transaction(() => {
+    const columns = (table) => new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name));
+    const prefs = columns('social_prefs');
+    const addScope = (name) => db.exec(`ALTER TABLE social_prefs ADD COLUMN ${name} TEXT NOT NULL DEFAULT 'mutual'`);
+    for (const name of ['listening', 'activity', 'playlists']) if (!prefs.has(name)) addScope(name);
+    // 原来「听歌」「动态」各是一项，拆开后沿用当时的选择
+    if (!prefs.has('history')) {
+      for (const name of ['history', 'favorites', 'comments']) addScope(name);
+      db.exec('UPDATE social_prefs SET history=listening, favorites=activity, comments=activity');
+    }
+    if (!columns('listening').has('stopped')) {
+      db.exec('ALTER TABLE listening ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0');
+    }
+  });
+  const wornFrame = (id) => db.prepare('SELECT name FROM frames WHERE user=? AND worn=1').get(id)?.name || '';
   const profileRow = (id) => {
     const row = db.prepare('SELECT * FROM profiles WHERE id=?').get(id);
+    const frame = wornFrame(id);
     return row
       ? {
           id: row.id,
@@ -320,8 +368,9 @@ export function createSocialStore(filename, {
           nickname: row.nickname || row.username || '用户',
           avatar: row.avatar || '',
           bio: row.bio || '',
+          frame,
         }
-      : { id, username: '用户', nickname: '用户', avatar: '', bio: '' };
+      : { id, username: '用户', nickname: '用户', avatar: '', bio: '', frame };
   };
   const knownProfile = (id) => !!db.prepare('SELECT 1 FROM profiles WHERE id=?').get(id);
   const upsertProfile = (user) => {
@@ -376,13 +425,13 @@ export function createSocialStore(filename, {
   };
   const rate = (user, bucket, perMinute, perDay) => {
     const stamp = now();
-    db.prepare('DELETE FROM mutations WHERE created<?').run(stamp - 24 * 3600 * 1000);
+    db.prepare('DELETE FROM mutations WHERE created<?').run(stamp - DAY_MS);
     const minute = db.prepare(
       'SELECT COUNT(*) AS n FROM mutations WHERE user=? AND bucket=? AND created>?',
     ).get(user, bucket, stamp - 60000).n;
     const day = db.prepare(
       'SELECT COUNT(*) AS n FROM mutations WHERE user=? AND bucket=? AND created>?',
-    ).get(user, bucket, stamp - 24 * 3600 * 1000).n;
+    ).get(user, bucket, stamp - DAY_MS).n;
     if (minute >= perMinute || day >= perDay) fail(429, '操作过于频繁，请稍后重试');
     db.prepare('INSERT INTO mutations(user,bucket,created) VALUES(?,?,?)').run(user, bucket, stamp);
   };
@@ -451,6 +500,8 @@ export function createSocialStore(filename, {
       owned: row.owner === viewerId,
     };
   };
+  /** 私信里发的歌也存在 shares 里（不带分享者），动态和主页只要署名的。 */
+  const SHARE_SIGNED = "COALESCE(json_extract(options,'$.showSharer'),1)=1";
   const shareVisibleTo = (row, viewerId) => {
     if (row.revoked) return false;
     if (!viewerId) return true;
@@ -462,18 +513,14 @@ export function createSocialStore(filename, {
   };
   const ensureConversation = (user, peer) => {
     const [a, b] = [String(user), String(peer)].sort();
-    let row = conversationRow(user, peer);
-    if (row) {
-      db.prepare('UPDATE conversations SET updated=? WHERE id=?').run(now(), row.id);
-      return db.prepare('SELECT * FROM conversations WHERE id=?').get(row.id);
-    }
+    const row = conversationRow(user, peer);
+    if (row) return row;
     const stamp = now();
     const id = hashConversation(a, b);
     db.prepare(
       'INSERT INTO conversations(id,a,b,created,updated) VALUES(?,?,?,?,?)',
     ).run(id, a, b, stamp, stamp);
-    row = db.prepare('SELECT * FROM conversations WHERE id=?').get(id);
-    return row;
+    return db.prepare('SELECT * FROM conversations WHERE id=?').get(id);
   };
   const participant = (conversationId, user) => {
     const row = db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
@@ -511,15 +558,18 @@ export function createSocialStore(filename, {
     followers: db.prepare('SELECT COUNT(*) AS n FROM follows WHERE followee=?').get(id).n,
     following: db.prepare('SELECT COUNT(*) AS n FROM follows WHERE follower=?').get(id).n,
   });
-  const preference = (user) =>
-    db.prepare('SELECT dm_policy FROM social_prefs WHERE user=?').get(user)?.dm_policy || 'everyone';
   const prefsOf = (user) => {
     const row = db.prepare('SELECT * FROM social_prefs WHERE user=?').get(user);
-    return {
-      dmPolicy: row?.dm_policy || 'everyone',
-      listening: VISIBILITY.includes(row?.listening) ? row.listening : 'mutual',
-      activity: VISIBILITY.includes(row?.activity) ? row.activity : 'mutual',
-    };
+    const prefs = { dmPolicy: row?.dm_policy || 'everyone' };
+    for (const scope of SCOPES) prefs[scope] = VISIBILITY.includes(row?.[scope]) ? row[scope] : 'mutual';
+    // 2.0 以前的客户端只有「动态」这一项；两项不一样时报严的那个
+    prefs.activity = stricter(prefs.favorites, prefs.comments);
+    prefs.frame = wornFrame(user);
+    prefs.frames = db.prepare('SELECT name FROM frames WHERE user=? ORDER BY earned DESC').all(user).map((frame) => frame.name);
+    return prefs;
+  };
+  const wear = (user, name) => {
+    db.prepare('UPDATE frames SET worn=(name=?) WHERE user=?').run(name, user);
   };
   const isFollowing = (follower, followee) => !!db.prepare(
     'SELECT 1 FROM follows WHERE follower=? AND followee=?',
@@ -543,7 +593,7 @@ export function createSocialStore(filename, {
     updatedAt: row.updated,
   });
   const freshListening = (user) => db.prepare(
-    'SELECT * FROM listening WHERE user=? AND updated>?',
+    'SELECT * FROM listening WHERE user=? AND stopped=0 AND updated>?',
   ).get(user, now() - LISTENING_FRESH_MS);
   const playDto = (row) => ({
     song: parseJson(row.song, null),
@@ -566,13 +616,34 @@ export function createSocialStore(filename, {
     text: row.body,
     createdAt: row.created,
   });
-  const activitiesOf = (users, limit) => {
-    if (!users.length) return [];
-    const marks = users.map(() => '?').join(',');
+  /** favorites、comments：这两类动态分别能看哪些人的。 */
+  const activitiesOf = ({ favorites, comments }, limit) => {
+    const groups = [['favorite', favorites], ['comment', comments]].filter(([, users]) => users.length);
+    if (!groups.length) return [];
+    const where = groups.map(([, users]) => `(kind=? AND user IN (${users.map(() => '?').join(',')}))`);
     return db.prepare(
-      `SELECT * FROM activities WHERE user IN (${marks}) ORDER BY created DESC LIMIT ?`,
-    ).all(...users, limit * 2).filter(activityAlive).slice(0, limit);
+      `SELECT * FROM activities WHERE ${where.join(' OR ')} ORDER BY created DESC, seq DESC LIMIT ?`,
+    ).all(...groups.flatMap(([kind, users]) => [kind, ...users]), limit * 2)
+      .filter(activityAlive).slice(0, limit);
   };
+  const playlistDto = (row, viewerId = '') => ({
+    id: row.id,
+    owner: profileRow(row.owner),
+    name: row.name,
+    description: row.description,
+    cover: row.cover,
+    count: row.count,
+    createdAt: row.created,
+    updatedAt: row.updated,
+    owned: row.owner === viewerId,
+    // 本人的客户端靠它认出是自己的哪个歌单
+    ...(row.owner === viewerId ? { localId: row.local_id } : {}),
+  });
+  const PLAYLIST_SUMMARY = 'id,owner,local_id,name,description,cover,count,created,updated';
+  const playlistsOf = (owner) => db.prepare(
+    `SELECT ${PLAYLIST_SUMMARY} FROM playlists WHERE owner=? ORDER BY created DESC`,
+  ).all(owner);
+  const localPlaylistId = (value) => text(value, 128, '歌单', { multiline: false });
 
   return {
     close() {
@@ -587,9 +658,8 @@ export function createSocialStore(filename, {
       const profile = profileRow(id);
       const counts = followCounts(id);
       const prefs = prefsOf(id);
-      const showListening = visibleTo(id, viewerId, prefs.listening);
-      const showActivity = visibleTo(id, viewerId, prefs.activity);
-      const listening = showListening ? freshListening(id) : null;
+      const show = Object.fromEntries(SCOPES.map((scope) => [scope, visibleTo(id, viewerId, prefs[scope])]));
+      const listening = show.listening ? freshListening(id) : null;
       return {
         ...profile,
         ...counts,
@@ -597,17 +667,23 @@ export function createSocialStore(filename, {
         followsYou: !!viewerId && viewerId !== id && isFollowing(id, viewerId),
         isSelf: viewerId === id,
         blocked: !!viewerId && isBlocked(db, viewerId, id),
-        // 对方没公开时这些都是空的，listeningHidden / activityHidden 说明原因
-        listeningHidden: !showListening,
-        activityHidden: !showActivity,
+        blockedByMe: !!viewerId && !!db.prepare('SELECT 1 FROM blocks WHERE blocker=? AND blocked=?').get(viewerId, id),
+        // 对方没公开时这些都是空的，…Hidden 说明原因（listeningHidden 说的是听歌记录）
+        listeningHidden: !show.history,
+        activityHidden: !show.favorites && !show.comments,
+        playlistsHidden: !show.playlists,
         listening: listening ? listeningDto(listening) : null,
-        recentSongs: showListening
+        recentSongs: show.history
           ? db.prepare('SELECT * FROM plays WHERE user=? ORDER BY last DESC LIMIT 10').all(id).map(playDto)
           : [],
-        topSongs: showListening
+        topSongs: show.history
           ? db.prepare('SELECT * FROM plays WHERE user=? ORDER BY count DESC, last DESC LIMIT 10').all(id).map(playDto)
           : [],
-        activities: showActivity ? activitiesOf([id], 20).map(activityDto) : [],
+        activities: activitiesOf({
+          favorites: show.favorites ? [id] : [],
+          comments: show.comments ? [id] : [],
+        }, 20).map(activityDto),
+        playlists: show.playlists ? playlistsOf(id).map((row) => playlistDto(row, viewerId)) : [],
       };
     },
     async follow(user, target, following) {
@@ -616,16 +692,19 @@ export function createSocialStore(filename, {
       if (user === target) fail(400, '不能关注自己');
       await ensureProfiles([target]);
       if (!knownProfile(target)) fail(404, '用户不存在');
-      if (isBlocked(db, user, target)) fail(403, '无法关注该用户');
-      const exists = !!db.prepare(
-        'SELECT 1 FROM follows WHERE follower=? AND followee=?',
-      ).get(user, target);
-      if (following !== exists) {
+      if (following && isBlocked(db, user, target)) fail(403, '无法关注该用户');
+      let notify = false;
+      if (following !== isFollowing(user, target)) {
         transaction(() => {
           rate(user, 'follow', 30, 300);
           if (following) {
             db.prepare('INSERT INTO follows(follower,followee,created) VALUES(?,?,?)')
               .run(user, target, now());
+            // 反复关注又取消时，对方一天只收到一次提醒
+            const notice = `follow-notice:${target}`;
+            notify = !db.prepare('SELECT 1 FROM mutations WHERE user=? AND bucket=? AND created>?')
+              .get(user, notice, now() - DAY_MS);
+            if (notify) db.prepare('INSERT INTO mutations(user,bucket,created) VALUES(?,?,?)').run(user, notice, now());
           } else {
             db.prepare('DELETE FROM follows WHERE follower=? AND followee=?').run(user, target);
           }
@@ -636,21 +715,33 @@ export function createSocialStore(filename, {
         following,
         followers: counts.followers,
         followingCount: counts.following,
+        notify,
       };
     },
-    async listFollows(id, kind, { offset = 0, limit = 30 } = {}) {
+    /** 粉丝或关注的人，新的在前。和看的人互相拉黑的、已经注销的都不列。 */
+    async listFollows(id, kind, { offset = 0, limit = 30, viewerId = '' } = {}) {
       id = userId(id);
-      offset = Math.max(0, Math.min(10000, Number(offset) || 0));
-      limit = Math.max(1, Math.min(50, Number(limit) || 30));
-      const rows = kind === 'followers'
-        ? db.prepare(
-            'SELECT follower AS id FROM follows WHERE followee=? ORDER BY created DESC LIMIT ? OFFSET ?',
-          ).all(id, limit, offset)
-        : db.prepare(
-            'SELECT followee AS id FROM follows WHERE follower=? ORDER BY created DESC LIMIT ? OFFSET ?',
-          ).all(id, limit, offset);
-      await ensureProfiles(rows.map((row) => row.id));
-      return rows.map((row) => profileRow(row.id));
+      offset = Math.max(0, Math.min(10000, Math.trunc(Number(offset)) || 0));
+      limit = Math.max(1, Math.min(50, Math.trunc(Number(limit)) || 30));
+      if (viewerId && isBlocked(db, viewerId, id)) return { users: [], more: false };
+      const [person, owner] = kind === 'followers' ? ['follower', 'followee'] : ['followee', 'follower'];
+      const rows = db.prepare(
+        `SELECT ${person} AS id FROM follows WHERE ${owner}=?
+           AND NOT EXISTS (SELECT 1 FROM blocks
+             WHERE (blocker=? AND blocked=${person}) OR (blocker=${person} AND blocked=?))
+         ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?`,
+      ).all(id, viewerId, viewerId, limit + 1, offset);
+      const page = rows.slice(0, limit).map((row) => row.id);
+      await ensureProfiles(page);
+      return {
+        users: page.filter(knownProfile).map((person) => ({
+          ...profileRow(person),
+          isFollowing: !!viewerId && isFollowing(viewerId, person),
+          followsYou: !!viewerId && viewerId !== person && isFollowing(person, viewerId),
+          isSelf: viewerId === person,
+        })),
+        more: rows.length > limit,
+      };
     },
     async setBlock(user, target, blocked) {
       user = userId(user);
@@ -667,6 +758,8 @@ export function createSocialStore(filename, {
           if (blocked) {
             db.prepare('INSERT INTO blocks(blocker,blocked,created) VALUES(?,?,?)')
               .run(user, target, now());
+            db.prepare('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)')
+              .run(user, target, target, user);
           } else {
             db.prepare('DELETE FROM blocks WHERE blocker=? AND blocked=?').run(user, target);
           }
@@ -677,24 +770,55 @@ export function createSocialStore(filename, {
     async getPreferences(user) {
       return prefsOf(user);
     },
-    /** 只改给出的项；旧版客户端只会给 dmPolicy。 */
-    async setPreferences(user, { dmPolicy, listening, activity } = {}) {
-      const next = prefsOf(user);
+    /**
+     * 只改给出的项。1.8.3 总是把「听歌」「动态」两项一起交上来，不管改没改：
+     * 和现在报给它的一样就当没改，不一样才把拆开的两半都改掉。
+     */
+    async setPreferences(user, input) {
+      const { dmPolicy, activity, frame, ...values } = input && typeof input === 'object' ? input : {};
+      const current = prefsOf(user);
+      const next = { ...current };
+      if (frame !== undefined) {
+        if (frame !== '' && !current.frames.includes(frame)) fail(400, '还没有这个头像框');
+        next.frame = frame;
+      }
       if (dmPolicy !== undefined) {
         if (!['everyone', 'following'].includes(dmPolicy)) fail(400, '无效的私信设置');
         next.dmPolicy = dmPolicy;
       }
-      for (const [key, value] of [['listening', listening], ['activity', activity]]) {
-        if (value === undefined) continue;
-        if (!VISIBILITY.includes(value)) fail(400, '无效的公开范围');
-        next[key] = value;
+      const level = (value) => (VISIBILITY.includes(value) ? value : fail(400, '无效的公开范围'));
+      if (activity === undefined) {
+        for (const scope of SCOPES) if (values[scope] !== undefined) next[scope] = level(values[scope]);
+      } else {
+        if (level(activity) !== current.activity) next.favorites = next.comments = activity;
+        if (values.listening !== undefined && level(values.listening) !== current.listening) {
+          next.listening = next.history = values.listening;
+        }
       }
+      next.activity = stricter(next.favorites, next.comments);
+      const names = [...SCOPES, 'activity'];
       db.prepare(
-        `INSERT INTO social_prefs(user,dm_policy,listening,activity,updated) VALUES(?,?,?,?,?)
-         ON CONFLICT(user) DO UPDATE SET dm_policy=excluded.dm_policy, listening=excluded.listening,
-           activity=excluded.activity, updated=excluded.updated`,
-      ).run(user, next.dmPolicy, next.listening, next.activity, now());
+        `INSERT INTO social_prefs(user,dm_policy,updated,${names.join(',')}) VALUES(?,?,?,${names.map(() => '?').join(',')})
+         ON CONFLICT(user) DO UPDATE SET dm_policy=excluded.dm_policy, updated=excluded.updated,
+           ${names.map((name) => `${name}=excluded.${name}`).join(', ')}`,
+      ).run(user, next.dmPolicy, now(), ...names.map((name) => next[name]));
+      if (next.frame !== current.frame) wear(user, next.frame);
       return next;
+    },
+    /** 在送头像框的那几天里来过就送，并且直接戴上；已经有了就什么都不做。 */
+    grantFrames(user) {
+      const stamp = now();
+      for (const { name, from, until } of FRAMES) {
+        if (stamp < from || stamp >= until) continue;
+        const { changes } = db.prepare('INSERT OR IGNORE INTO frames(user,name,earned) VALUES(?,?,?)').run(user, name, stamp);
+        if (changes) wear(user, name);
+      }
+    },
+    /** 刚送、还没告诉过本人的头像框；只会说一次，没有就是空的。 */
+    takeNewFrame(user) {
+      const name = db.prepare('SELECT name FROM frames WHERE user=? AND announced=0 ORDER BY earned DESC').get(user)?.name;
+      if (name) db.prepare('UPDATE frames SET announced=1 WHERE user=?').run(user);
+      return name || '';
     },
     /** 播放时客户端定期报告；换了歌或隔了很久才算新听一遍。 */
     async reportListening(user, { song, platform, positionMs, durationMs } = {}) {
@@ -716,19 +840,28 @@ export function createSocialStore(filename, {
              ON CONFLICT(user,song_key) DO UPDATE SET count=count+1, last=excluded.last,
                song=excluded.song, platform=excluded.platform`,
           ).run(user, key, encoded, name, stamp);
+          if (db.prepare('SELECT COUNT(*) AS n FROM plays WHERE user=?').get(user).n > PLAYS_RECENT + PLAYS_TOP) {
+            db.prepare(
+              `DELETE FROM plays WHERE user=?
+                 AND song_key NOT IN (SELECT song_key FROM plays WHERE user=? ORDER BY last DESC LIMIT ?)
+                 AND song_key NOT IN (SELECT song_key FROM plays WHERE user=? ORDER BY count DESC, last DESC LIMIT ?)`,
+            ).run(user, user, PLAYS_RECENT, user, PLAYS_TOP);
+          }
         }
         db.prepare(
           `INSERT INTO listening(user,song_key,song,platform,position_ms,duration_ms,started,updated)
            VALUES(?,?,?,?,?,?,?,?)
            ON CONFLICT(user) DO UPDATE SET song_key=excluded.song_key, song=excluded.song,
              platform=excluded.platform, position_ms=excluded.position_ms, duration_ms=excluded.duration_ms,
-             started=CASE WHEN ? THEN excluded.started ELSE listening.started END, updated=excluded.updated`,
+             started=CASE WHEN ? THEN excluded.started ELSE listening.started END, updated=excluded.updated,
+             stopped=0`,
         ).run(user, key, encoded, name, position, duration, stamp, stamp, replay ? 1 : 0);
       });
       return { listening: true };
     },
+    /** 只做个记号：暂停一会儿再接着放，不能算又听了一遍。 */
     async stopListening(user) {
-      db.prepare('DELETE FROM listening WHERE user=?').run(userId(user));
+      db.prepare('UPDATE listening SET stopped=1 WHERE user=?').run(userId(user));
       return { listening: false };
     },
     /** 关注的人里正在听歌、并且对我公开的。 */
@@ -736,7 +869,7 @@ export function createSocialStore(filename, {
       user = userId(user);
       const rows = db.prepare(
         `SELECT l.* FROM listening l JOIN follows f ON f.followee=l.user
-         WHERE f.follower=? AND l.updated>? ORDER BY l.updated DESC LIMIT 100`,
+         WHERE f.follower=? AND l.stopped=0 AND l.updated>? ORDER BY l.updated DESC LIMIT 100`,
       ).all(user, now() - LISTENING_FRESH_MS)
         .filter((row) => visibleTo(row.user, user, prefsOf(row.user).listening));
       await ensureProfiles(rows.map((row) => row.user));
@@ -768,8 +901,69 @@ export function createSocialStore(filename, {
            ON CONFLICT(user,kind,ref) DO UPDATE SET song=excluded.song, platform=excluded.platform,
              body=excluded.body, created=excluded.created`,
         ).run(user, kind, key, JSON.stringify(normalized), platformName(platform), body, now());
+        db.prepare(
+          `DELETE FROM activities WHERE user=? AND seq NOT IN
+             (SELECT seq FROM activities WHERE user=? ORDER BY created DESC, seq DESC LIMIT ?)`,
+        ).run(user, user, ACTIVITIES_KEPT);
       });
       return { removed: false };
+    },
+    async myPlaylists(user) {
+      user = userId(user);
+      return playlistsOf(user).map((row) => playlistDto(row, user));
+    },
+    /** 公开一个歌单，或者把改动更新上去；内容没变就什么都不动。 */
+    async publishPlaylist(user, localId, { name, description, cover, songs } = {}) {
+      user = userId(user);
+      localId = localPlaylistId(localId);
+      name = text(name, 100, '歌单名', { multiline: false });
+      description = text(description, 300, '歌单说明', { optional: true });
+      if (!Array.isArray(songs)) fail(400, '歌单格式无效');
+      const list = [];
+      for (const song of songs) {
+        if (list.length === PLAYLIST_SONGS) break;
+        // 本机文件别人放不了；坏掉的条目跳过，不影响其他歌
+        if (!song || song.source === 'local') continue;
+        try {
+          list.push(normalizeSong(song));
+        } catch {}
+      }
+      const encoded = JSON.stringify(list);
+      if (Buffer.byteLength(encoded) > PLAYLIST_BYTES) fail(413, '歌单太大了，不能公开');
+      const art = safeUrl(cover) || list.find((song) => song.pc)?.pc || '';
+      await ensureProfiles([user]);
+      return transaction(() => {
+        const old = db.prepare('SELECT * FROM playlists WHERE owner=? AND local_id=?').get(user, localId);
+        // 已经公开的可以清空：里面的歌都删了，就不该再让人看到
+        if (!old && !list.length) fail(400, '歌单里没有可以公开的歌曲');
+        if (old && old.name === name && old.description === description && old.cover === art && old.songs === encoded) {
+          return playlistDto(old, user);
+        }
+        rate(user, 'playlist', 20, 300);
+        if (!old && playlistsOf(user).length >= PLAYLISTS_PER_USER) fail(400, '最多公开 20 个歌单');
+        const stamp = now();
+        db.prepare(
+          `INSERT INTO playlists(id,owner,local_id,name,description,cover,songs,count,created,updated)
+           VALUES(?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(owner,local_id) DO UPDATE SET name=excluded.name, description=excluded.description,
+             cover=excluded.cover, songs=excluded.songs, count=excluded.count, updated=excluded.updated`,
+        ).run(randomBytes(12).toString('base64url'), user, localId, name, description, art, encoded, list.length, stamp, stamp);
+        return playlistDto(db.prepare('SELECT * FROM playlists WHERE owner=? AND local_id=?').get(user, localId), user);
+      });
+    },
+    async unpublishPlaylist(user, localId) {
+      db.prepare('DELETE FROM playlists WHERE owner=? AND local_id=?').run(userId(user), localPlaylistId(localId));
+      return { removed: true };
+    },
+    async getPlaylist(id, viewerId = '') {
+      const row = PLAYLIST_ID.test(String(id)) ? db.prepare('SELECT * FROM playlists WHERE id=?').get(String(id)) : null;
+      if (!row || !visibleTo(row.owner, viewerId, prefsOf(row.owner).playlists)) fail(404, '歌单不存在或没有公开');
+      await ensureProfiles([row.owner]);
+      let songs = [];
+      try {
+        songs = JSON.parse(row.songs);
+      } catch {}
+      return { ...playlistDto(row, viewerId), songs };
     },
     async createShare(user, input) {
       user = userId(user);
@@ -805,13 +999,12 @@ export function createSocialStore(filename, {
       await ensureProfiles([id]);
       if (viewerId && isBlocked(db, viewerId, id)) return [];
       return db.prepare(
-        'SELECT * FROM shares WHERE owner=? AND revoked=0 ORDER BY created DESC LIMIT ?',
+        `SELECT * FROM shares WHERE owner=? AND revoked=0 AND ${SHARE_SIGNED} ORDER BY created DESC LIMIT ?`,
       ).all(id, Math.max(1, Math.min(50, Number(limit) || 30)))
-        .map((row) => shareDto(row, viewerId))
-        .filter((share) => share.options.showSharer);
+        .map((row) => shareDto(row, viewerId));
     },
-    /** 关注的人的分享、收藏和评论，按时间排在一起。 */
-    async timeline(user, { limit = 30 } = {}) {
+    /** 关注的人的分享、收藏、评论，按时间排在一起；playlists 为真时还有新公开的歌单（2.0 起的客户端才认识）。 */
+    async timeline(user, { limit = 30, playlists = '' } = {}) {
       user = userId(user);
       limit = Math.max(1, Math.min(50, Number(limit) || 30));
       const shares = (await this.feed(user, { limit })).map((share) => ({
@@ -821,32 +1014,49 @@ export function createSocialStore(filename, {
         share,
         createdAt: share.createdAt,
       }));
-      const followees = db.prepare('SELECT followee FROM follows WHERE follower=?').all(user)
-        .map((row) => row.followee)
-        .filter((id) => visibleTo(id, user, prefsOf(id).activity));
-      const activities = activitiesOf(followees, limit);
-      await ensureProfiles(activities.map((row) => row.user));
-      return [...shares, ...activities.map(activityDto)]
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .slice(0, limit);
+      const open = { favorites: [], comments: [], playlists: [] };
+      for (const { followee } of db.prepare('SELECT followee FROM follows WHERE follower=?').all(user)) {
+        const prefs = prefsOf(followee);
+        for (const scope of Object.keys(open)) if (visibleTo(followee, user, prefs[scope])) open[scope].push(followee);
+      }
+      const activities = activitiesOf(open, limit);
+      const published = playlists && open.playlists.length
+        ? db.prepare(
+            `SELECT ${PLAYLIST_SUMMARY} FROM playlists WHERE owner IN (${open.playlists.map(() => '?').join(',')})
+             ORDER BY created DESC LIMIT ?`,
+          ).all(...open.playlists, limit)
+        : [];
+      await ensureProfiles([...activities.map((row) => row.user), ...published.map((row) => row.owner)]);
+      return [
+        ...shares,
+        ...activities.map(activityDto),
+        ...published.map((row) => ({
+          type: 'playlist',
+          id: `p${row.id}`,
+          user: profileRow(row.owner),
+          playlist: playlistDto(row, user),
+          createdAt: row.created,
+        })),
+      ].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
     },
     async feed(user, { limit = 30 } = {}) {
       const rows = db.prepare(
         `SELECT s.* FROM shares s
          JOIN follows f ON f.followee=s.owner
-         WHERE f.follower=? AND s.revoked=0
+         WHERE f.follower=? AND s.revoked=0 AND ${SHARE_SIGNED}
          ORDER BY s.created DESC LIMIT ?`,
       ).all(user, Math.max(1, Math.min(50, Number(limit) || 30)));
       const visible = rows.filter((row) => !isBlocked(db, user, row.owner));
       await ensureProfiles(visible.map((row) => row.owner));
-      return visible
-        .map((row) => shareDto(row, user))
-        .filter((share) => share.options.showSharer);
+      return visible.map((row) => shareDto(row, user));
     },
     async listConversations(user, { limit = 50 } = {}) {
       user = userId(user);
+      // 点开过但谁都没说话的对话不列
       const rows = db.prepare(
-        'SELECT * FROM conversations WHERE a=? OR b=? ORDER BY updated DESC LIMIT ?',
+        `SELECT * FROM conversations WHERE (a=? OR b=?)
+           AND EXISTS (SELECT 1 FROM messages WHERE conversation=conversations.id)
+         ORDER BY updated DESC LIMIT ?`,
       ).all(user, user, Math.max(1, Math.min(100, Number(limit) || 50)));
       const peers = rows.map((row) => (row.a === user ? row.b : row.a));
       await ensureProfiles(peers);
@@ -916,13 +1126,12 @@ export function createSocialStore(filename, {
         }
       }
       let conversation = conversationRow(user, to);
-      if (!conversation) {
-        if (preference(to) === 'following') {
-          const allowed = db.prepare(
-            'SELECT 1 FROM follows WHERE follower=? AND followee=?',
-          ).get(to, user);
-          if (!allowed) fail(403, '对方只接受关注对象的私信');
-        }
+      if (prefsOf(to).dmPolicy === 'following' && !isFollowing(to, user)) {
+        // 对方回过话就能继续聊；只是打开过对话不算
+        const replied = conversation && db.prepare(
+          'SELECT 1 FROM messages WHERE conversation=? AND sender=? LIMIT 1',
+        ).get(conversation.id, to);
+        if (!replied) fail(403, '对方只接受关注对象的私信');
       }
       const caption = kind === 'song' ? text(body, 200, '消息', { optional: true }) : '';
       const content = kind === 'text' ? text(body, 2000, '消息') : caption;
@@ -1155,9 +1364,10 @@ export function renderShareHtml(template, share, { publicBaseUrl = 'https://play
   }
   return template
     .replace('<html lang="zh-CN"', `<html lang="${locale}"`)
-    .replaceAll('<!--SHARE_TITLE-->', escapeHtml(title))
-    .replace('<!--SHARE_META-->', metas)
-    .replace('<!--SHARE_DATA-->', safeJsonForHtml(data));
+    // 用函数给替换内容：歌名里的 $& 之类不能当成替换规则
+    .replaceAll('<!--SHARE_TITLE-->', () => escapeHtml(title))
+    .replace('<!--SHARE_META-->', () => metas)
+    .replace('<!--SHARE_DATA-->', () => safeJsonForHtml(data));
 }
 
 export function installSocial(app, {
@@ -1169,6 +1379,8 @@ export function installSocial(app, {
   enabled = true,
   fetchImpl = globalThis.fetch,
   jsonParser = null,
+  /** 公开歌单一次要传上千首，要比 jsonParser 放得宽。 */
+  playlistParser = jsonParser,
 } = {}) {
   if (!enabled) {
     console.warn('[社区] SOCIAL_ENABLED=0，社区接口未启用');
@@ -1205,6 +1417,10 @@ export function installSocial(app, {
   });
   const hub = createEventHub();
   const json = jsonParser || ((req, res, next) => next());
+  const playlistJson = (req, res, next) => (playlistParser || json)(req, res, (error) => {
+    if (error?.status !== 413) return next(error);
+    res.status(413).json({ code: 413, msg: '歌单太大了，不能公开' });
+  });
   const viewer = (req) => resolveUser(req)?.user || null;
   // 在线状态：任何带授权的社交请求都会刷新时间戳，SSE 连接额外保活。
   const presence = new Map();
@@ -1216,6 +1432,7 @@ export function installSocial(app, {
     const user = viewer(req);
     if (!user || user.id == null) fail(401, '请先登录本站账号');
     touchPresence(user.id);
+    store.grantFrames(String(user.id));
     return user;
   };
   const handle = (action) => (req, res) => {
@@ -1296,34 +1513,26 @@ export function installSocial(app, {
     res.json({ code: 0, shares });
   }));
 
-  app.get('/social/users/:id/followers', handle(async (req, res) => {
-    res.json({
-      code: 0,
-      users: await store.listFollows(req.params.id, 'followers', req.query),
-    });
-  }));
-
-  app.get('/social/users/:id/following', handle(async (req, res) => {
-    res.json({
-      code: 0,
-      users: await store.listFollows(req.params.id, 'following', req.query),
-    });
-  }));
+  for (const kind of ['followers', 'following']) {
+    app.get(`/social/users/:id/${kind}`, handle(async (req, res) => {
+      const viewerId = String(required(req).id);
+      const { offset, limit } = req.query;
+      res.json({ code: 0, ...(await store.listFollows(req.params.id, kind, { offset, limit, viewerId })) });
+    }));
+  }
 
   app.post('/social/users/:id/follow', json, handle(async (req, res) => {
     const user = required(req);
     const following = req.body?.following !== false;
-    const result = await store.follow(String(user.id), req.params.id, following);
-    hub.publish(req.params.id, 'follow', { followerId: String(user.id) });
+    const { notify, ...result } = await store.follow(String(user.id), req.params.id, following);
+    if (notify) hub.publish(req.params.id, 'follow', { followerId: String(user.id) });
     res.json({ code: 0, ...result });
   }));
 
   app.delete('/social/users/:id/follow', handle(async (req, res) => {
     const user = required(req);
-    res.json({
-      code: 0,
-      ...(await store.follow(String(user.id), req.params.id, false)),
-    });
+    const { notify, ...result } = await store.follow(String(user.id), req.params.id, false);
+    res.json({ code: 0, ...result });
   }));
 
   app.post('/social/blocks/:id', json, handle(async (req, res) => {
@@ -1339,7 +1548,7 @@ export function installSocial(app, {
 
   app.get('/social/feed', handle(async (req, res) => {
     const user = required(req);
-    // shares 给旧版客户端；items 里还有收藏和评论
+    // shares 给旧版客户端；items 里还有收藏和评论，带 playlists=1 时还有公开歌单
     res.json({
       code: 0,
       shares: await store.feed(String(user.id), req.query),
@@ -1365,6 +1574,28 @@ export function installSocial(app, {
   app.post('/social/activities', json, handle(async (req, res) => {
     const user = required(req);
     res.json({ code: 0, ...(await store.recordActivity(String(user.id), req.body || {})) });
+  }));
+
+  app.get('/social/playlists/mine', handle(async (req, res) => {
+    const user = required(req);
+    res.json({ code: 0, playlists: await store.myPlaylists(String(user.id)) });
+  }));
+
+  app.put('/social/playlists/mine/:localId', playlistJson, handle(async (req, res) => {
+    const user = required(req);
+    const playlist = await store.publishPlaylist(String(user.id), req.params.localId, req.body || {});
+    res.json({ code: 0, playlist });
+  }));
+
+  app.delete('/social/playlists/mine/:localId', handle(async (req, res) => {
+    const user = required(req);
+    res.json({ code: 0, ...(await store.unpublishPlaylist(String(user.id), req.params.localId)) });
+  }));
+
+  app.get('/social/playlists/:id', handle(async (req, res) => {
+    publicLimit(req);
+    const playlist = await store.getPlaylist(req.params.id, String(viewer(req)?.id || ''));
+    res.json({ code: 0, playlist });
   }));
 
   app.get('/social/conversations', handle(async (req, res) => {
@@ -1447,7 +1678,9 @@ export function installSocial(app, {
 
   app.get('/social/preferences', handle(async (req, res) => {
     const user = required(req);
-    res.json({ code: 0, preferences: await store.getPreferences(String(user.id)) });
+    const preferences = await store.getPreferences(String(user.id));
+    const frameNew = store.takeNewFrame(String(user.id));
+    res.json({ code: 0, preferences, ...(frameNew && { frameNew }) });
   }));
 
   app.put('/social/preferences', json, handle(async (req, res) => {

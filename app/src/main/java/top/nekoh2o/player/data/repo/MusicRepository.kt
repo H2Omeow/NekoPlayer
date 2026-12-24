@@ -2,16 +2,18 @@ package top.nekoh2o.player.data.repo
 
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
+import java.io.IOException
+import top.nekoh2o.player.data.model.DetailSong
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
+import top.nekoh2o.player.data.net.MusicApi
+import top.nekoh2o.player.data.plugins.reachableSong
 import top.nekoh2o.player.lyric.LyricParser
 
-class MusicRepository {
-
-    private val api = ApiFactory.music
+class MusicRepository(private val api: MusicApi = ApiFactory.music) {
 
     // ---------- 游客 cookie 兜底 ----------
     suspend fun ensureGuestCookie() {
@@ -26,7 +28,7 @@ class MusicRepository {
     // ---------- 搜索 ----------
     suspend fun search(keyword: String, offset: Int, limit: Int = 30): List<Song> {
         val resp = api.search(keyword, limit, offset)
-        if (resp.code != 200) return emptyList()
+        if (resp.code != 200) throw IOException(tr("网易云暂未返回搜索结果，请稍后重试。"))
         val base = resp.result?.songs ?: return emptyList()
         if (base.isEmpty()) return emptyList()
 
@@ -82,30 +84,31 @@ class MusicRepository {
     }
 
     suspend fun playlistTracks(id: Long): List<Song> {
-        val resp = runCatching { api.playlistDetail(id) }.getOrNull() ?: return emptyList()
-        if (resp.code != 200) return emptyList()
-        return resp.playlist?.tracks?.take(30)?.map {
-            Song(it.id, it.name, it.ar.firstOrNull()?.name ?: tr("未知"), it.al?.picUrl)
-        } ?: emptyList()
+        val resp = api.playlistDetail(id)
+        if (resp.code != 200) throw IOException(tr("歌单没有取到，请稍后再试"))
+        val playlist = resp.playlist ?: return emptyList()
+        // 详情里只带前面一部分歌，其余的按编号取
+        val known = playlist.tracks.associate { it.id to it.toSong() }
+        val ids = playlist.trackIds.map { it.id }.ifEmpty { return known.values.toList() }
+        val rest = songsByIds(ids.filter { it !in known }).associateBy { it.id }
+        return ids.mapNotNull { known[it] ?: rest[it] }
     }
 
-    // 批量获取歌曲详情
-    suspend fun songsByIds(ids: List<Long>): List<Song> {
-        if (ids.isEmpty()) return emptyList()
-        val idsStr = ids.joinToString(",")
-        val resp = runCatching { api.songDetail(idsStr) }.getOrNull() ?: return emptyList()
-        return if (resp.code == 200 && resp.songs.isNotEmpty()) {
-            resp.songs.map {
-                Song(it.id, it.name, it.ar.firstOrNull()?.name ?: tr("未知"), it.al?.picUrl)
-            }
-        } else emptyList()
+    /** 按编号取歌曲信息。一次问太多会被拒绝，分批来。 */
+    suspend fun songsByIds(ids: List<Long>): List<Song> = ids.chunked(500).flatMap { part ->
+        val resp = api.songDetail(part.joinToString(","))
+        if (resp.code != 200) throw IOException(tr("歌曲信息没有取到，请稍后再试"))
+        resp.songs.map { it.toSong() }
     }
+
+    private fun DetailSong.toSong() = Song(id, name, ar.firstOrNull()?.name ?: tr("未知"), al?.picUrl)
 
     // ---------- 歌词 ----------
     /**
      * 根据歌曲来源获取歌词
      */
-    suspend fun lyric(song: Song): List<LyricLine> {
+    suspend fun lyric(original: Song): List<LyricLine> {
+        val song = reachableSong(original)
         return when (song.source) {
             "kugou" -> lyricKugou(song)
             "netease" -> lyric(song.id)
@@ -147,29 +150,29 @@ class MusicRepository {
 
     // ---------- 分类搜索：歌手 ----------
     suspend fun searchArtist(keyword: String, offset: Int, limit: Int = 30): List<top.nekoh2o.player.data.model.ArtistItem> {
-        val resp = runCatching { api.searchArtist(keyword, 100, limit, offset) }.getOrNull()
-        return if (resp?.code == 200) resp.result?.artists ?: emptyList() else emptyList()
+        val resp = api.searchArtist(keyword, 100, limit, offset)
+        if (resp.code != 200) throw IOException(tr("网易云暂未返回搜索结果，请稍后重试。"))
+        return resp.result?.artists.orEmpty()
     }
 
     // ---------- 分类搜索：专辑 ----------
     suspend fun searchAlbum(keyword: String, offset: Int, limit: Int = 30): List<top.nekoh2o.player.data.model.AlbumItem> {
-        val resp = runCatching { api.searchAlbum(keyword, 10, limit, offset) }.getOrNull()
-        return if (resp?.code == 200) resp.result?.albums ?: emptyList() else emptyList()
+        val resp = api.searchAlbum(keyword, 10, limit, offset)
+        if (resp.code != 200) throw IOException(tr("网易云暂未返回搜索结果，请稍后重试。"))
+        return resp.result?.albums.orEmpty()
     }
 
     // ---------- 歌手热门歌曲 ----------
     suspend fun artistTopSongs(artistId: Long): List<Song> {
-        val resp = runCatching { api.artistTopSong(artistId) }.getOrNull()
-        if (resp?.code != 200) return emptyList()
-        return resp.songs.map {
-            Song(it.id, it.name, it.ar.firstOrNull()?.name ?: tr("未知"), it.al?.picUrl)
-        }
+        val resp = api.artistTopSong(artistId)
+        if (resp.code != 200) throw IOException(tr("歌曲信息没有取到，请稍后再试"))
+        return resp.songs.map { it.toSong() }
     }
 
     // ---------- 专辑内容 ----------
     suspend fun albumSongs(albumId: Long): List<Song> {
-        val resp = runCatching { api.albumContent(albumId) }.getOrNull()
-        if (resp?.code != 200) return emptyList()
+        val resp = api.albumContent(albumId)
+        if (resp.code != 200) throw IOException(tr("歌曲信息没有取到，请稍后再试"))
         val picUrl = resp.album?.picUrl
         return resp.songs.map {
             Song(it.id, it.name, it.ar.firstOrNull()?.name ?: tr("未知"), it.al?.picUrl ?: picUrl)

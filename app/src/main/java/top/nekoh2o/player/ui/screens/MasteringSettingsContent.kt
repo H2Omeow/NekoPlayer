@@ -30,10 +30,10 @@ internal fun MasteringSettingsContent(
         Box {
             SettingsTile(
                 title = tr("预设"),
-                value = selected?.let { tr(it.name) } ?: tr("关闭"),
+                value = selected?.let { tr(it.name) } ?: tr("已关闭"),
                 onClick = { expanded = true },
                 trailing = {
-                    Text(selected?.let { tr(it.name) } ?: tr("关闭"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(selected?.let { tr(it.name) } ?: tr("已关闭"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Default.ArrowDropDown, contentDescription = tr("选择母带预设"))
                 }
             )

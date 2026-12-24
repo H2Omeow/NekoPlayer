@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,9 @@ import 'package:nekoplayer_desktop/ui/appearance_page.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
 import 'package:nekoplayer_desktop/ui/player_background.dart';
 import 'package:nekoplayer_desktop/ui/widgets/blurred_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -225,4 +229,66 @@ void main() {
       appearance.dispose();
     },
   );
+
+  test('节日主题记得住；以前的设置里没有这一项，按自动来', () async {
+    final store = InMemorySharedPreferencesAsync.empty();
+    SharedPreferencesAsyncPlatform.instance = store;
+    final appearance = AppearanceController();
+    await appearance.initialize();
+    expect(appearance.festivalTheme, FestivalTheme.auto);
+    appearance.update(festivalMode: FestivalTheme.off);
+    await pumpEventQueue();
+    appearance.dispose();
+
+    final later = AppearanceController();
+    await later.initialize();
+    expect(later.festivalTheme, FestivalTheme.off);
+    later.dispose();
+
+    const key = 'nekoplayer.flutter.appearance.v1';
+    final prefs = SharedPreferencesAsync();
+    final saved = jsonDecode((await prefs.getString(key))!) as Map<String, dynamic>;
+    await prefs.setString(key, jsonEncode(saved..remove('festivalTheme')));
+    final old = AppearanceController();
+    await old.initialize();
+    expect((old.festivalTheme, old.readable), (FestivalTheme.auto, true));
+    old.dispose();
+  });
+
+  testWidgets('外观页选节日主题，说明跟着换', (tester) async {
+    final appearance = AppearanceController()..readable = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: nekoTheme(),
+        home: Scaffold(body: AppearancePage(controller: appearance)),
+      ),
+    );
+    expect(find.textContaining('12 月 24 日到 1 月 3 日换上红金配色'), findsOneWidget);
+    for (final (label, mode, about) in const [
+      ('一直打开', FestivalTheme.on, '一直用红金配色，倒计时只在元旦前后显示'),
+      ('关闭', FestivalTheme.off, '元旦前后也不换颜色，不显示倒计时'),
+    ]) {
+      await tester.tap(find.widgetWithText(ChoiceChip, label).first);
+      await tester.pump();
+      expect(appearance.festivalTheme, mode);
+      expect(find.text(about), findsOneWidget);
+      expect(appearance.festive, mode == FestivalTheme.on);
+    }
+    await tester.pumpWidget(const SizedBox());
+    appearance.dispose();
+  });
+
+  test('节日配色只换颜色；平时的播放按钮还是原来那样', () {
+    for (final brightness in Brightness.values) {
+      final plain = nekoTheme(brightness: brightness);
+      final festive = nekoTheme(brightness: brightness, festive: true);
+      final palette = plain.extension<NekoPalette>()!;
+      expect((palette.play, palette.onPlay), (plain.colorScheme.onSurface, plain.colorScheme.surface));
+      final red = festive.extension<NekoPalette>()!;
+      expect((red.play, red.onPlay), (festive.colorScheme.primary, festive.colorScheme.onPrimary));
+      expect(festive.colorScheme.primary, isNot(plain.colorScheme.primary));
+      expect(festive.brightness, brightness);
+      expect(festive.textTheme.bodyMedium!.fontSize, plain.textTheme.bodyMedium!.fontSize);
+    }
+  });
 }

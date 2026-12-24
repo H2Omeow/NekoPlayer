@@ -47,9 +47,10 @@ def stage_bundle(target, bundle, staging):
         "commit": os.environ.get("GITHUB_SHA", subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()),
         "desktop": "Flutter",
     }, indent=2) + "\n")
-    license_file = ROOT.parent / "LICENSE"
-    if license_file.is_file():
-        shutil.copy2(license_file, staging / "LICENSE")
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        source = ROOT.parent / name
+        if source.is_file():
+            shutil.copy2(source, staging / name)
     return staging
 
 

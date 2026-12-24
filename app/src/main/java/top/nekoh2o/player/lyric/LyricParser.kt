@@ -21,17 +21,24 @@ object LyricParser {
 
     private val wordTagRe = Regex("""\(\d+,\d+,\d+\)""")
     private val wordTagCapRe = Regex("""\((\d+),(\d+),(\d+)\)""")
+    private val moreTimeRe = Regex("""^\[(\d+:\d{2}(?:\.\d{1,3})?)]""")
     private val enhancedTagRe = Regex("""<(\d+):(\d{2})(?:[.:](\d{1,3}))?>""")
 
     fun parse(main: String?, translation: String? = null): List<LyricLine> {
         val ma = parseLines(main)
-        if (translation.isNullOrBlank()) return ma
+        if (translation.isNullOrBlank()) return pairTranslations(ma)
         val ta = parseLines(translation)
         return ma.map { line ->
             val t = ta.firstOrNull { kotlin.math.abs(it.time - line.time) < 0.5 }
             if (t != null) line.copy(translation = t.text) else line
         }
     }
+
+    /** 本地歌词文件里没有单独的译文：同一时间正好两行时，前一行是原文，后一行是译文。 */
+    private fun pairTranslations(lines: List<LyricLine>): List<LyricLine> =
+        lines.groupBy { it.time }.values.flatMap { same ->
+            if (same.size == 2 && same[0].time > 0) listOf(same[0].copy(translation = same[1].text)) else same
+        }
 
     private fun parseLines(src: String?): List<LyricLine> {
         if (src.isNullOrBlank()) return emptyList()
@@ -62,7 +69,14 @@ object LyricParser {
             if (lb == -1 || rb == -1) continue
 
             val timeStr = line.substring(lb + 1, rb)
-            val body = line.substring(rb + 1).trim()
+            // 副歌这类重复的句子，一行前面会写几个时间
+            val again = mutableListOf<Double>()
+            var body = line.substring(rb + 1).trim()
+            while (true) {
+                val tag = moreTimeRe.find(body) ?: break
+                again += parseTime(tag.groupValues[1])
+                body = body.substring(tag.range.last + 1).trim()
+            }
             if (body.isEmpty()) continue
 
             // 逐字解析
@@ -101,14 +115,11 @@ object LyricParser {
 
             // 行首时间解析
             val time = parseTime(timeStr)
-            if (time.isFinite() && time >= 0) {
-                result.add(
-                    LyricLine(
-                        time = time,
-                        text = plain,
-                        words = words.ifEmpty { null }
-                    )
-                )
+            if (!time.isFinite() || time < 0) continue
+            result.add(LyricLine(time = time, text = plain, words = words.ifEmpty { null }))
+            again.filter { it.isFinite() && it >= 0 }.forEach { at ->
+                val shifted = words.map { it.copy(start = it.start + at - time) }
+                result.add(LyricLine(time = at, text = plain, words = shifted.ifEmpty { null }))
             }
         }
         return result.sortedBy { it.time }

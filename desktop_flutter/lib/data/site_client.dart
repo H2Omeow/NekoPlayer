@@ -15,6 +15,11 @@ class SiteRequest {
   final Map<String, dynamic>? body;
 }
 
+/// 没连上本站：没网或者没等到回应，过一会儿再试可能就好了。
+class SiteUnreachableException extends MusicSearchException {
+  const SiteUnreachableException(super.message);
+}
+
 class SiteConflictException implements Exception {
   const SiteConflictException(this.meta);
   final Map<String, dynamic> meta;
@@ -64,9 +69,9 @@ class SiteClient {
         tr('本站 TLS 证书验证失败。请联系站点维护者检查证书；客户端不会忽略安全校验。'),
       );
     } on IOException {
-      throw       MusicSearchException(tr('无法连接本站，请检查网络。'));
+      throw SiteUnreachableException(tr('无法连接本站，请检查网络。'));
     } on TimeoutException {
-      throw       MusicSearchException(tr('本站请求超时，请稍后重试。'));
+      throw SiteUnreachableException(tr('本站请求超时，请稍后重试。'));
     } on FormatException {
       throw       MusicSearchException(tr('本站响应格式异常，未修改本地数据。'));
     }
@@ -231,6 +236,18 @@ class SiteClient {
     );
   }
 
+  /// 服务器在失败的响应里写的原因，已经按界面语言翻译好。
+  static Future<String?> _reason(HttpClientResponse response) async {
+    try {
+      final bytes = await response.take(16).expand((chunk) => chunk).take(4096).toList();
+      final body = jsonDecode(utf8.decode(bytes));
+      final message = body is Map<String, dynamic> ? body['msg'] : null;
+      return message is String && message.isNotEmpty ? message : null;
+    } on Exception {
+      return null;
+    }
+  }
+
   static Future<Map<String, dynamic>> _send(SiteRequest request) async {
     // 账户中心只用来领注册码，不带登录凭据
     final registering =
@@ -279,6 +296,10 @@ class SiteClient {
           );
         }
         if (response.statusCode != 200 && response.statusCode != 409) {
+          final reason = request.uri.path.startsWith('/social/') && response.statusCode < 500
+              ? await _reason(response)
+              : null;
+          if (reason != null) throw MusicSearchException(reason);
           throw MusicSearchException(
             response.statusCode == 500
                 ? tr('云端数据读取或写入失败（HTTP 500），请稍后重试。')

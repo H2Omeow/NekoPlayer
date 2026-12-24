@@ -11,6 +11,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -31,11 +33,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.json.JSONObject
 import top.nekoh2o.player.ui.UiState
 import top.nekoh2o.player.ui.lyrics.dynamicLyricsPayload
+import top.nekoh2o.player.ui.theme.LocalFestive
 import java.io.ByteArrayInputStream
 
 private const val LyricsOrigin = "https://neko-lyrics.invalid"
 private const val LyricsPage = "$LyricsOrigin/lyric_engine/index.html?native=1"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DynamicLyricsScreen(
     state: UiState,
@@ -56,11 +60,15 @@ fun DynamicLyricsScreen(
                 }
                 DynamicLyricsWebView(state, progress, Modifier.weight(1f).fillMaxWidth())
                 Column(Modifier.padding(horizontal = 20.dp)) {
+                    val touch = remember { MutableInteractionSource() }
+                    val dragging by touch.collectIsDraggedAsState()
                     Slider(
                         value = progress.positionMs.toFloat().coerceIn(0f, maxOf(1f, progress.durationMs.toFloat())),
                         valueRange = 0f..maxOf(1f, progress.durationMs.toFloat()),
                         enabled = progress.durationMs > 0,
-                        onValueChange = { onSeek(it.toLong()) }
+                        onValueChange = { onSeek(it.toLong()) },
+                        interactionSource = touch,
+                        thumb = { if (LocalFestive.current) ProgressThumb(dragging) else SliderDefaults.Thumb(touch) }
                     )
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 8.dp),

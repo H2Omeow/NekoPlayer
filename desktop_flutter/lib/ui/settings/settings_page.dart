@@ -37,7 +37,8 @@ import '../widgets/page_layout.dart';
 import '../widgets/settings_list.dart';
 import 'update_dialog.dart';
 
-final qualities = [
+/// 每次现取：名字要跟着界面语言变。
+List<(String, String)> get qualities => [
   ('standard', tr('标准')),
   ('exhigh', tr('极高')),
   ('lossless', tr('无损')),
@@ -195,7 +196,7 @@ class SettingsPage extends StatelessWidget {
                 value: cloudSync.signedIn ? syncSummary() : tr('未登录'),
                 onTap: () => push(
                   context,
-                  CloudSyncPage(controller: cloudSync, site: site),
+                  CloudSyncPage(controller: cloudSync, site: site, social: social),
                 ),
               ),
               SettingsTile(
@@ -210,7 +211,7 @@ class SettingsPage extends StatelessWidget {
                     player: player,
                     onLogin: () => push(
                       context,
-                      CloudSyncPage(controller: cloudSync, site: site),
+                      CloudSyncPage(controller: cloudSync, site: site, social: social),
                     ),
                   ),
                 ),
@@ -343,7 +344,7 @@ class SettingsPage extends StatelessWidget {
                 SettingsTile(
                   icon: Icons.extension_outlined,
                   title: tr('音源与插件订阅'),
-                  subtitle: tr('管理内置音源，导入订阅或单个脚本'),
+                  subtitle: tr('导入音源订阅或单个脚本'),
                   value: tr('{count} 个音源', {
                     'count': catalog.subscriptions!.sources.length,
                   }),
@@ -461,11 +462,14 @@ class SettingsPage extends StatelessWidget {
               ),
               SettingsTile(
                 icon: Icons.description_outlined,
-                title: tr('开源许可'),
+                title: tr('许可证'),
+                subtitle: tr('软件的使用条款，和用到的开源组件'),
                 onTap: () => showLicensePage(
                   context: context,
                   applicationName: 'NekoPlayer',
                   applicationVersion: appVersion,
+                  applicationLegalese:
+                      '© 2026 H2Omeow\n${tr('软件免费，源代码公开，不可二次分发。使用 PolyForm Strict 1.0.0 许可证，全文在 GitHub 项目页的 LICENSE 文件里。')}',
                   applicationIcon: const Padding(
                     padding: EdgeInsets.all(8),
                     child: AppIcon(size: 64, radius: 16),

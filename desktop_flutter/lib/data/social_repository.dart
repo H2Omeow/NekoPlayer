@@ -19,14 +19,19 @@ class SocialRepository {
     Map<String, String>? query,
     Map<String, dynamic>? body,
     bool anonymous = false,
-  }) => client.social(
-    path,
-    _token,
-    method: method,
-    query: query,
-    body: body,
-    allowAnonymous: anonymous,
-  );
+  }) async {
+    if (_token.isEmpty && !anonymous) {
+      throw MusicSearchException(tr('请先登录 NekoPlayer 账号。'));
+    }
+    return client.social(
+      path,
+      _token,
+      method: method,
+      query: query,
+      body: body,
+      allowAnonymous: anonymous,
+    );
+  }
 
   Future<Set<String>> presence(List<String> ids) async {
     final unique = ids.where((id) => id.isNotEmpty).toSet().take(100).toList();
@@ -140,6 +145,49 @@ class SocialRepository {
     return SocialProfile.fromJson(value);
   }
 
+  /// 关注列表一页多少人。
+  static const pageSize = 30;
+
+  /// 粉丝（[followers] 为真）或关注的人，从第 [offset] 个开始的一页。
+  Future<({List<SocialProfile> users, bool more})> people(String id, {required bool followers, int offset = 0}) async {
+    final body = await _call(
+      'social/users/${Uri.encodeComponent(id)}/${followers ? 'followers' : 'following'}',
+      query: {'offset': '$offset', 'limit': '$pageSize'},
+    );
+    return (
+      users: [for (final row in socialMaps(body['users'])) SocialProfile.fromJson(row)],
+      more: body['more'] == true,
+    );
+  }
+
+  Future<List<SocialPlaylist>> myPlaylists() async {
+    final body = await _call('social/playlists/mine');
+    return [for (final row in socialMaps(body['playlists'])) SocialPlaylist.fromJson(row)];
+  }
+
+  /// 公开本机歌单 [localId]，或者把改动更新上去。
+  Future<SocialPlaylist> publishPlaylist(String localId, Map<String, dynamic> playlist) async {
+    final body = await _call(
+      'social/playlists/mine/${Uri.encodeComponent(localId)}',
+      method: 'PUT',
+      body: playlist,
+    );
+    return _playlist(body);
+  }
+
+  Future<void> unpublishPlaylist(String localId) async {
+    await _call('social/playlists/mine/${Uri.encodeComponent(localId)}', method: 'DELETE');
+  }
+
+  Future<SocialPlaylist> playlist(String id) async =>
+      _playlist(await _call('social/playlists/${Uri.encodeComponent(id)}', anonymous: true));
+
+  SocialPlaylist _playlist(Map<String, dynamic> body) {
+    final value = body['playlist'];
+    if (value is! Map<String, dynamic>) throw MusicSearchException(tr('歌单不存在或没有公开'));
+    return SocialPlaylist.fromJson(value);
+  }
+
   Future<bool> follow(String id, bool following) async {
     final body = await _call(
       'social/users/${Uri.encodeComponent(id)}/follow',
@@ -158,7 +206,7 @@ class SocialRepository {
   }
 
   Future<List<SocialFeedItem>> feed() async {
-    final body = await _call('social/feed');
+    final body = await _call('social/feed', query: {'playlists': '1'});
     if (body['items'] is List) {
       return [for (final row in socialMaps(body['items'])) SocialFeedItem.fromJson(row)];
     }
@@ -247,17 +295,22 @@ class SocialRepository {
     return SocialShare.fromJson(share);
   }
 
-  Future<SocialPreferences> preferences() async {
+  /// [onFrame] 在刚送到一个新头像框时叫一次，服务器只说这一回。
+  Future<SocialPreferences> preferences({void Function(String frame)? onFrame}) async {
     final body = await _call('social/preferences');
-    final value = body['preferences'];
-    if (value is! Map<String, dynamic>) return const SocialPreferences();
-    return SocialPreferences.fromJson(value);
+    final result = _preferences(body);
+    final fresh = body['frameNew'] ?? (body['preferences'] as Map)['frameNew'];
+    if (fresh is String && fresh.isNotEmpty) onFrame?.call(fresh);
+    return result;
   }
 
-  Future<SocialPreferences> savePreferences(SocialPreferences prefs) async {
-    final body = await _call('social/preferences', method: 'PUT', body: prefs.toJson());
+  /// 只交改了的那一项，其他设置不会被盖掉。
+  Future<SocialPreferences> savePreference(String key, String value) async =>
+      _preferences(await _call('social/preferences', method: 'PUT', body: {key: value}));
+
+  SocialPreferences _preferences(Map<String, dynamic> body) {
     final value = body['preferences'];
-    if (value is! Map<String, dynamic>) return prefs;
+    if (value is! Map<String, dynamic>) throw const FormatException('preferences');
     return SocialPreferences.fromJson(value);
   }
 }

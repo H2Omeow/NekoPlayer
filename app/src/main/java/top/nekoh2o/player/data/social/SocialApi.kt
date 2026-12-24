@@ -47,10 +47,22 @@ interface SocialApi {
     suspend fun userShares(@Path("id") id: String): SocialFeedResp
 
     @GET("social/users/{id}/followers")
-    suspend fun followers(@Path("id") id: String, @Query("offset") offset: Int = 0): SocialSearchResp
+    suspend fun followers(@Path("id") id: String, @Query("offset") offset: Int, @Query("limit") limit: Int): SocialPeopleResp
 
     @GET("social/users/{id}/following")
-    suspend fun following(@Path("id") id: String, @Query("offset") offset: Int = 0): SocialSearchResp
+    suspend fun following(@Path("id") id: String, @Query("offset") offset: Int, @Query("limit") limit: Int): SocialPeopleResp
+
+    @GET("social/playlists/mine")
+    suspend fun myPlaylists(): SocialPlaylistsResp
+
+    @PUT("social/playlists/mine/{localId}")
+    suspend fun publishPlaylist(@Path("localId") localId: String, @Body body: PublishPlaylistRequest): SocialPlaylistResp
+
+    @DELETE("social/playlists/mine/{localId}")
+    suspend fun unpublishPlaylist(@Path("localId") localId: String): SocialOkResp
+
+    @GET("social/playlists/{id}")
+    suspend fun playlist(@Path("id") id: String): SocialPlaylistResp
 
     @POST("social/users/{id}/follow")
     suspend fun follow(@Path("id") id: String, @Body body: FollowRequest): SocialFollowResp
@@ -64,8 +76,9 @@ interface SocialApi {
     @DELETE("social/blocks/{id}")
     suspend fun unblock(@Path("id") id: String): SocialBlockResp
 
+    /** [playlists] 说明本端认得公开歌单这种动态，不说的话服务器不给。 */
     @GET("social/feed")
-    suspend fun feed(): SocialFeedResp
+    suspend fun feed(@Query("playlists") playlists: Int = 1): SocialFeedResp
 
     @POST("social/shares")
     suspend fun createShare(@Body body: ShareRequest): SocialShareResp
@@ -73,14 +86,11 @@ interface SocialApi {
     @GET("social/shares/{token}")
     suspend fun share(@Path("token") token: String): SocialShareResp
 
-    @DELETE("social/shares/{token}")
-    suspend fun revokeShare(@Path("token") token: String): SocialShareResp
-
     @GET("social/preferences")
     suspend fun preferences(): SocialPreferencesResp
 
     @PUT("social/preferences")
-    suspend fun savePreferences(@Body body: PreferencesRequest): SocialPreferencesResp
+    suspend fun savePreferences(@Body body: Map<String, String>): SocialPreferencesResp
 
     @GET("social/unread")
     suspend fun unread(): SocialUnreadResp

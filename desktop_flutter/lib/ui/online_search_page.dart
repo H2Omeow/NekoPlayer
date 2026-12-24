@@ -16,6 +16,7 @@ class OnlineSearchPage extends StatefulWidget {
   const OnlineSearchPage({
     super.key,
     required this.controller,
+    this.focusNode,
     this.onPlay,
     this.onEnqueue,
     this.onFavorite,
@@ -33,6 +34,9 @@ class OnlineSearchPage extends StatefulWidget {
   });
 
   final online.SearchController controller;
+
+  /// 搜索框的焦点；要从外面把光标放进去时给。
+  final FocusNode? focusNode;
   final void Function(List<OnlineSong> songs, int index)? onPlay;
   final void Function(OnlineSong song)? onEnqueue;
   final void Function(OnlineSong song)? onFavorite;
@@ -58,7 +62,7 @@ class OnlineSearchPage extends StatefulWidget {
 
 class _OnlineSearchPageState extends State<OnlineSearchPage> {
   late final TextEditingController input;
-  final focus = FocusNode();
+  late final focus = widget.focusNode ?? FocusNode();
 
   @override
   void initState() {
@@ -70,7 +74,7 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
   @override
   void dispose() {
     input.dispose();
-    focus.dispose();
+    if (widget.focusNode == null) focus.dispose();
     super.dispose();
   }
 
@@ -175,7 +179,7 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
       final gutter = pageGutter(context);
       final searchSources = [
         for (final source in widget.subscriptions?.sources ?? <MusicPluginSource>[])
-          if (source.capabilities.contains('search')) source,
+          if (source.capabilities.contains('search') && source.id != MusicProvider.gatewayBilibili.sourceId) source,
       ];
       final shortcuts = [
         if (widget.onBrowse != null)
@@ -263,25 +267,19 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          for (final provider in MusicProvider.values)
-                            if (widget.subscriptions == null ||
-                                provider.gateway == null)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  right: NekoSpace.sm,
-                                ),
-                                child: ChoiceChip(
-                                  label: Text(provider.label),
-                                  selected:
-                                      controller.pluginSource == null &&
-                                      controller.provider == provider,
-                                  onSelected: (_) {
-                                    controller.selectProvider(provider);
-                                    unawaited(controller.loadHotSearches());
-                                    controller.suggest(input.text);
-                                  },
-                                ),
+                          for (final provider in MusicProvider.official)
+                            Padding(
+                              padding: const EdgeInsets.only(right: NekoSpace.sm),
+                              child: ChoiceChip(
+                                label: Text(provider.label),
+                                selected: controller.pluginSource == null && controller.provider == provider,
+                                onSelected: (_) {
+                                  controller.selectProvider(provider);
+                                  unawaited(controller.loadHotSearches());
+                                  controller.suggest(input.text);
+                                },
                               ),
+                            ),
                           // 平台和插件音源分两组，否则「酷狗」和「酷狗音乐」并排分不清
                           if (searchSources.isNotEmpty) ...[
                             Container(

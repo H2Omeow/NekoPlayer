@@ -160,6 +160,6 @@ internal suspend fun BiliClient.audioTracks(bvid: String, cid: Long): List<BiliT
 }
 
 private fun addresses(node: JsonElement, snake: String, camel: String, backup: String, backupCamel: String): List<String> =
-    (listOf(node.text(snake).ifBlank { node.text(camel) }) +
+    steadyFirst((listOf(node.text(snake).ifBlank { node.text(camel) }) +
         node.list(backup).ifEmpty { node.list(backupCamel) }.map { it.text() })
-        .filter { it.startsWith("http") }.distinct()
+        .filter { it.startsWith("http") })

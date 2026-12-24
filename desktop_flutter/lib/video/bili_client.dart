@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../i18n/tr.dart';
 import 'bili_episodes.dart';
 import 'bili_mine.dart';
 import 'bili_player_api.dart';
@@ -437,6 +438,12 @@ class BiliSession {
     _changes.add(account);
   }
 
+  /// 新导入的 Cookie 不能用时，换回原来的登录。
+  Future<void> restore(String cookie, BiliAccount previous) async {
+    await importCookie(cookie);
+    await saveAccount(previous);
+  }
+
   Future<void> logout() async {
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.remove(_keyCookie);
@@ -457,7 +464,11 @@ const _mixinKeyEncTab = <int>[
 ];
 
 class BiliClient {
-  BiliClient({HttpClient? client}) : _client = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 12));
+  BiliClient({HttpClient? client, this.patience = const Duration(seconds: 20)})
+    : _client = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 12));
+
+  /// 连上以后多久没有动静就算了，否则页面会一直转圈。
+  final Duration patience;
 
   final HttpClient _client;
   final BiliSession _session = BiliSession.instance;
@@ -914,6 +925,8 @@ class BiliClient {
     return response.bytes;
   }
 
+  static BiliException get _tooSlow => BiliException(tr('B 站没有及时响应，请稍后再试'));
+
   Future<_BiliResponse> _send(
     Uri uri, {
     required bool signed,
@@ -923,7 +936,7 @@ class BiliClient {
     bool withDevice = false,
     bool withLogin = true,
   }) async {
-    final request = await _client.openUrl(method, uri);
+    final request = await _client.openUrl(method, uri).timeout(patience, onTimeout: () => throw _tooSlow);
     request.followRedirects = false;
     _baseHeaders.forEach(request.headers.set);
     if (withLogin) _cookieHeaders.forEach(request.headers.set);
@@ -939,9 +952,15 @@ class BiliClient {
       request.headers.contentType = ContentType('application', 'x-www-form-urlencoded');
       request.write(payload);
     }
-    final response = await request.close();
+    final response = await request.close().timeout(patience, onTimeout: () {
+      request.abort();
+      throw _tooSlow;
+    });
     final bytes = <int>[];
-    await for (final chunk in response) {
+    final body = response.timeout(patience, onTimeout: (sink) => sink
+      ..addError(_tooSlow)
+      ..close());
+    await for (final chunk in body) {
       bytes.addAll(chunk);
       if (bytes.length > 8 * 1024 * 1024) throw const BiliException('响应过大');
     }
@@ -1193,13 +1212,15 @@ BiliDetail parseDetail(Map data, String bvid) {
   );
 }
 
-/// 去掉空串和重复项，保持原顺序。
+/// 去掉空串和重复项。`mcdn` 是别的用户分享带宽的节点，常常连不上，排到最后；其余保持原顺序。
 List<String> distinctUrls(Iterable<String> urls) {
   final seen = <String>{};
-  return [
-    for (final url in urls)
-      if (url.isNotEmpty && seen.add(url)) url,
-  ];
+  final steady = <String>[], shared = <String>[];
+  for (final url in urls) {
+    if (url.isEmpty || !seen.add(url)) continue;
+    ((Uri.tryParse(url)?.host ?? '').contains('.mcdn.bilivideo.') ? shared : steady).add(url);
+  }
+  return [...steady, ...shared];
 }
 
 /// 接口里的数字有时是字符串，缺失时当 0。

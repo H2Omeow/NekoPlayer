@@ -18,29 +18,39 @@ import top.nekoh2o.player.ui.PlayerViewModel
 fun QrLoginDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
     var qrBase64 by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf(tr("正在获取二维码...")) }
-    var done by remember { mutableStateOf(false) }
+    /** 没取到或者已经过期，要重新取一张。 */
+    var stale by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(round) {
+        stale = false
+        qrBase64 = null
+        message = tr("正在获取二维码...")
         val key = vm.qrKeyOnce()
-        if (key == null) { message = tr("获取二维码失败"); return@LaunchedEffect }
-        val img = vm.qrCreateOnce(key)
-        if (img == null) { message = tr("二维码生成失败"); return@LaunchedEffect }
+        val img = key?.let { vm.qrCreateOnce(it) }
+        if (key == null || img == null) {
+            message = tr("获取二维码失败")
+            stale = true
+            return@LaunchedEffect
+        }
         qrBase64 = img
         message = tr("请使用网易云音乐 App 扫码")
-        // 轮询
-        while (!done) {
+        while (true) {
             delay(2000)
             when (vm.qrCheckOnce(key)) {
-                803 -> { message = tr("登录成功"); done = true }
+                803 -> {
+                    message = tr("登录成功")
+                    delay(800)
+                    onDismiss()
+                    return@LaunchedEffect
+                }
                 802 -> message = tr("已扫码，请在手机确认")
-                800 -> { message = tr("二维码已过期，请重开"); done = true }
+                800 -> {
+                    message = tr("二维码已失效")
+                    stale = true
+                    return@LaunchedEffect
+                }
             }
-        }
-    }
-
-    LaunchedEffect(done) {
-        if (done && message == tr("登录成功")) {
-            delay(800); onDismiss()
         }
     }
 
@@ -53,7 +63,11 @@ fun QrLoginDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val bmp = remember(qrBase64) { qrBase64?.let { decodeBase64Image(it) } }
-                if (bmp != null) {
+                if (stale) {
+                    Box(Modifier.size(200.dp), Alignment.Center) {
+                        TextButton(onClick = { round++ }) { Text(tr("重新获取")) }
+                    }
+                } else if (bmp != null) {
                     // 二维码需要白底才能被扫描
                     Surface(color = androidx.compose.ui.graphics.Color.White, shape = MaterialTheme.shapes.medium) {
                         androidx.compose.foundation.Image(

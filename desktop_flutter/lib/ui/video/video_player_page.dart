@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
+import '../app_shortcuts.dart';
 import '../neko_theme.dart';
 import 'danmaku_settings_sheet.dart';
 import 'video_comments.dart';
@@ -48,6 +49,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   final _playerSlot = GlobalKey();
   final _viewport = GlobalKey();
   late final StreamSubscription<String> _messages;
+  late final StreamSubscription<BiliAccount> _accounts;
+  late bool _member;
 
   /// 视频已经停掉、页面还在退场动画里时，继续显示原来的标题。
   late BiliVideo video = session.video ?? const BiliVideo(bvid: '', aid: 0, title: '', cover: '', upName: '');
@@ -86,6 +89,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     _messages = session.messages.listen((message) {
       if (mounted) showVideoToast(context, message);
     });
+    _member = client.session.account.isLogin;
+    _accounts = client.session.changes.listen(_onAccount);
     scrollController.addListener(_updateMini);
     _loadSide();
   }
@@ -97,6 +102,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (fullscreen) scheduleMicrotask(() => unawaited(setVideoFullscreen(false)));
     session.removeListener(_onSession);
     unawaited(_messages.cancel());
+    unawaited(_accounts.cancel());
     hub.detachPage(this);
     scrollController.dispose();
     focusNode.dispose();
@@ -138,6 +144,20 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     unawaited(_loadRelated(loaded));
   }
 
+  /// 点赞、收藏、关注都是登录的那个人的；清晰度、字幕由 [VideoSession] 自己换。
+  void _onAccount(BiliAccount account) {
+    if (!mounted || account.isLogin == _member) return;
+    _member = account.isLogin;
+    setState(() {
+      liked = favored = following = false;
+      coins = 0;
+    });
+    final loaded = detail;
+    if (loaded == null || !_member) return;
+    unawaited(_loadFollowState(loaded));
+    unawaited(_loadRelation(loaded));
+  }
+
   bool _still(BiliDetail loaded) => mounted && _loadedFor == loaded.video.bvid;
 
   Future<void> _loadUpCard(BiliDetail loaded) async {
@@ -151,13 +171,19 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   Future<void> _loadRelated(BiliDetail loaded) async {
-    try {
-      final list = await client.related(loaded.video.bvid);
-      if (_still(loaded)) {
-        setState(() => related = list.where((v) => v.bvid != loaded.video.bvid).take(20).toList());
+    // 推荐取不到不影响观看，过几秒再试一次就算了
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 3));
+      if (!_still(loaded)) return;
+      try {
+        final list = await client.related(loaded.video.bvid);
+        if (_still(loaded)) {
+          setState(() => related = list.where((v) => v.bvid != loaded.video.bvid).take(20).toList());
+        }
+        return;
+      } catch (_) {
+        // 见上
       }
-    } catch (_) {
-      // 推荐取不到不影响观看
     }
   }
 
@@ -362,16 +388,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   // ==================== 键盘与设置 ====================
 
-  /// 正在输入弹幕或评论时，空格、D、F 和方向键是文字和光标，不是播放器快捷键。
-  bool get _typing {
-    if (danmakuFocus.hasFocus) return true;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    return focused != null &&
-        (focused.widget is EditableText || focused.findAncestorWidgetOfExactType<EditableText>() != null);
-  }
-
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent || _typing) return KeyEventResult.ignored;
+    if (event is KeyUpEvent || danmakuFocus.hasFocus || typingText) return KeyEventResult.ignored;
     final key = event.logicalKey;
     // 上下键和 M 调音量，和网页播放器一致；按住可以连续调
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {

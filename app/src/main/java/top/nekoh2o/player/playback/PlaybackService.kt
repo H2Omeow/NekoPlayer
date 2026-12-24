@@ -1,6 +1,9 @@
 package top.nekoh2o.player.playback
 
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -8,6 +11,7 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import top.nekoh2o.player.data.net.CookieStore
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
@@ -30,11 +34,13 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.runBlocking
+import top.nekoh2o.player.MainActivity
 import top.nekoh2o.player.audio.NativeAudioProcessor
 import top.nekoh2o.player.audio.SystemAudioEffectsManager
 import top.nekoh2o.player.data.cache.MusicCache
 import top.nekoh2o.player.data.model.AudioEffectEngine
 import top.nekoh2o.player.data.model.AudioEffectSettings
+import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.store.SettingsStore
@@ -61,8 +67,12 @@ class PlaybackService : MediaSessionService() {
     private var nativeAudioProcessor: NativeAudioProcessor? = null
     private var effectsSessionId = C.AUDIO_SESSION_ID_UNSET
 
-    private val listenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val listening = ListenReporter(listenScope)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val listening = ListenReporter(scope)
+    private val settingsStore by lazy { SettingsStore(this) }
+
+    /** 正在和视频换声音：两边同时在放，音乐还没真正接手。 */
+    private var swapping = false
 
     override fun onCreate() {
         super.onCreate()
@@ -82,15 +92,11 @@ class PlaybackService : MediaSessionService() {
         // 上游使用 DefaultDataSource，同时支持网络、file:// 与 content:// URI。
         val localAndHttpFactory = DefaultDataSource.Factory(this, httpFactory)
         val cacheFactory = MusicCache.dataSourceFactory(localAndHttpFactory)
-        val settingsStore = SettingsStore(this)
 
         val playbackFactory = androidx.media3.datasource.DataSource.Factory {
-            if (settingsStore.load().cacheEnabled) {
-                runCatching { cacheFactory.createDataSource() }
-                    .getOrElse { localAndHttpFactory.createDataSource() }
-            } else {
-                localAndHttpFactory.createDataSource()
-            }
+            val direct = localAndHttpFactory.createDataSource()
+            if (!settingsStore.load().cacheEnabled) direct
+            else runCatching { LocalFirstDataSource(cacheFactory.createDataSource(), direct) }.getOrDefault(direct)
         }
         val resolvingFactory = ResolvingDataSource.Factory(playbackFactory) { dataSpec ->
             val raw = dataSpec.uri.toString()
@@ -102,15 +108,10 @@ class PlaybackService : MediaSessionService() {
 
             // 已下载文件优先直读。兼容旧版本保存的裸绝对路径。
             DownloadIndex.get(song)?.let { downloaded ->
-                normalizeReadableUri(downloaded.audioUri)?.let { localUri ->
-                    return@Factory dataSpec.buildUpon()
-                        .setUri(localUri)
-                        .setKey("download:" + key)
-                        .build()
-                }
+                normalizeReadableUri(downloaded.audioUri)?.let { return@Factory dataSpec.withUri(it) }
             }
 
-            val audio = try { runBlocking {
+            val audio = ReadyAddress.of(song) ?: try { runBlocking {
                 top.nekoh2o.player.data.repo.SongQualityRepository().resolvePlayback(song, CookieStore.level)
             } } catch (e: Exception) {
                 AppLog.error("playback", "解析播放地址失败 source=${song.source} id=${song.id}", e)
@@ -123,7 +124,7 @@ class PlaybackService : MediaSessionService() {
             }
             if (audio == null) {
                 AppLog.warn("playback", "没有可播放音质 source=${song.source} id=${song.id}")
-                throw java.io.IOException(tr("当前账号没有该歌曲的可播放音质"))
+                throw UnplayableSongException(tr("当前账号没有该歌曲的可播放音质"))
             }
             val qualityKey = key + ":quality:" + audio.quality.id
             dataSpec.buildUpon().setUri(Uri.parse(audio.url)).setKey(qualityKey)
@@ -148,8 +149,27 @@ class PlaybackService : MediaSessionService() {
             .build()
         exoPlayer = player
         userVolume = player.volume
+        player.addListener(SkipUnplayable(player, allowed = { !swapping }) { index ->
+            PlayQueue.songs.getOrNull(index)?.let {
+                skipped.tryEmit(tr("「{title}」放不了，已换到下一首", "title" to it.nm))
+            }
+        })
+        scope.launch {
+            while (true) {
+                delay(POSITION_SAVE_MS)
+                if (player.isPlaying) savePosition()
+            }
+        }
 
         player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED
+                    )
+                ) savePosition()
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 runCatching { initAudioEffects(audioSessionId) }
                     .onFailure { Log.e(TAG, "初始化系统音效失败", it) }
@@ -204,7 +224,12 @@ class PlaybackService : MediaSessionService() {
             override fun getVolume(): Float = userVolume
         }
 
-        val session = runCatching { MediaSession.Builder(this, fadingPlayer).build() }
+        // 点播放通知要能回到软件
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val session = runCatching { MediaSession.Builder(this, fadingPlayer).setSessionActivity(openApp).build() }
             .onFailure { error ->
                 Log.e(TAG, "创建媒体会话失败", error)
                 AppLog.error("playback", "创建媒体会话失败", error)
@@ -213,10 +238,38 @@ class PlaybackService : MediaSessionService() {
             }
             .getOrNull()
         mediaSession = session
-        if (session == null) {
+        if (session != null) {
+            running = this
+            sound = MusicSide(player)
+        } else {
             // 连接方会收到失败并自行重试，不能在这里抛异常导致整个进程崩溃
             stopSelf()
         }
+    }
+
+    /** 换声音时音量由 [SoundHandoff] 管，不走淡入淡出。 */
+    private inner class MusicSide(player: ExoPlayer) : ExoSide(player) {
+        override fun play() {
+            cancelFade(resetVolume = false)
+            player.play()
+        }
+
+        override fun pause() {
+            cancelFade(resetVolume = false)
+            player.pause()
+        }
+
+        override fun setGain(gain: Float) {
+            swapping = gain < 1f
+            player.volume = userVolume * gain
+        }
+    }
+
+    /** 放到哪随时记着，软件被系统关掉后也能接着听。列表正在换的一瞬间两边对不上，先不记。 */
+    private fun savePosition() {
+        val player = exoPlayer ?: return
+        if (player.mediaItemCount == 0 || player.mediaItemCount != PlayQueue.songs.size) return
+        settingsStore.savePlaybackPosition(player.currentMediaItemIndex, player.currentPosition.coerceAtLeast(0))
     }
 
     // ==================== 播放 / 暂停淡入淡出 ====================
@@ -230,6 +283,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun requestPlay() {
         val player = exoPlayer ?: return
+        // 出错停住后要重新加载，不然点播放没有反应
+        if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) player.prepare()
         if (player.playWhenReady) {
             // 播放中再次收到 play（例如淡出尚未结束），取消淡出并恢复音量。
             if (fadeMode == FadeMode.OUT) cancelFade(resetVolume = true)
@@ -477,7 +532,12 @@ class PlaybackService : MediaSessionService() {
     ): MediaSession? = mediaSession
 
     override fun onDestroy() {
-        listenScope.cancel()
+        savePosition()
+        if (running === this) {
+            running = null
+            sound = null
+        }
+        scope.cancel()
         cancelFade(resetVolume = false)
         fadeHandler.removeCallbacksAndMessages(null)
         runCatching { audioEffectsManager?.release() }
@@ -493,6 +553,27 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        /** 正在运行的音乐播放器。和视频换声音要准到几十毫秒，绕道 MediaController 不够准。 */
+        internal var sound: SoundSide? = null
+            private set
+
+        private var running: PlaybackService? = null
+
+        /** 有歌放不了、自动换到了下一首；内容是给用户看的一句话。 */
+        internal val skipped = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+        /** 暂停音乐，和点界面上的暂停一样。 */
+        internal fun pause() { running?.requestPause() }
+
+        /** 播放器停在或者正在放 [song]。 */
+        internal fun isOn(song: Song): Boolean = running?.exoPlayer?.currentMediaItem?.mediaId == song.id.toString()
+
+        /** 播放器里现在的歌和位置，没在放是 null。 */
+        internal fun nowPlaying(): Pair<Song, Long>? = running?.exoPlayer?.takeIf { it.isPlaying }?.let { player ->
+            PlayQueue.songs.getOrNull(player.currentMediaItemIndex)?.let { it to player.currentPosition }
+        }
+
+        private const val POSITION_SAVE_MS = 10_000L
         private const val TAG = "PlaybackService"
         private const val FADE_STEP_MS = 16
     }

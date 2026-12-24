@@ -17,14 +17,17 @@ import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 import 'package:nekoplayer_desktop/ui/cloud_files_page.dart';
+import 'package:nekoplayer_desktop/ui/festival/countdown_card.dart';
 import 'package:nekoplayer_desktop/ui/neko_app.dart';
 import 'package:nekoplayer_desktop/ui/neko_theme.dart';
+import 'package:nekoplayer_desktop/ui/social/social_profile.dart';
 import 'package:nekoplayer_desktop/ui/video/video_hub.dart';
 import 'package:nekoplayer_desktop/ui/video/video_login_dialog.dart';
 import 'package:nekoplayer_desktop/domain/lyric_source.dart';
 import 'package:nekoplayer_desktop/ui/video/video_mine_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_page.dart';
 import 'package:nekoplayer_desktop/ui/video/video_search_page.dart';
+import 'package:nekoplayer_desktop/ui/video/video_stage.dart';
 import 'package:nekoplayer_desktop/ui/video/video_watch_layout.dart';
 import 'package:nekoplayer_desktop/video/bili_client.dart';
 import 'package:nekoplayer_desktop/video/bili_episodes.dart';
@@ -35,6 +38,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'cloud_fakes.dart';
 import 'fakes.dart';
+import 'festival_fakes.dart';
+import 'festival_stage.dart';
+import 'social_fakes.dart';
 import 'video_fakes.dart';
 
 final String? _output = Platform.environment['NEKO_UI_PREVIEW_DIR'];
@@ -842,6 +848,216 @@ void main() {
       if (size.width > 500) {
         await tester.tap(find.byTooltip('分享').first);
         await _capture(tester, 'cloud-share-$suffix');
+      }
+      debugDisableShadows = true;
+    });
+  }
+
+  // 元旦特别版：真实外壳里的主页和外观设置。
+  for (final (brightness, size) in const [
+    (Brightness.dark, Size(1440, 900)),
+    (Brightness.light, Size(1440, 900)),
+    (Brightness.light, Size(420, 860)),
+  ]) {
+    final suffix = '${brightness.name}-${size.width.toInt()}';
+    testWidgets('festival shell $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      debugDisableShadows = false;
+      addTearDown(tester.view.reset);
+      final controller = await _sampleController();
+      final appearance = AppearanceController(
+        festival: FestivalRig(tester, beijing(2026, 12, 28, 19, 54, 54)).clock(),
+      )..readable = false;
+      appearance.theme = brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light;
+      await appearance.festival.start();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('preview-root'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: nekoTheme(brightness: brightness, festive: true),
+            builder: (context, child) => AppearanceScope(controller: appearance, child: child!),
+            home: PlayerShell(controller: controller),
+          ),
+        ),
+      );
+      await _capture(tester, 'festival-home-$suffix');
+      await tester.tap(find.byType(CountdownCard));
+      await _capture(tester, 'festival-time-$suffix');
+      await tester.tap(find.text('完成'));
+      await _settle(tester);
+      await tester.tap(find.text('设置').last);
+      await _settle(tester);
+      await tester.ensureVisible(find.text('主题与背景').last);
+      await _settle(tester);
+      await tester.tap(find.text('主题与背景').last);
+      await _capture(tester, 'festival-appearance-$suffix');
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      appearance.dispose();
+      debugDisableShadows = true;
+    });
+  }
+
+  // 元旦前后每个阶段的卡片，和盖上来的画面。
+  for (final (brightness, size) in const [
+    (Brightness.dark, Size(1100, 800)),
+    (Brightness.light, Size(420, 860)),
+  ]) {
+    final suffix = '${brightness.name}-${size.width.toInt()}';
+    FestivalStage stageOf(WidgetTester tester) {
+      debugDisableShadows = false;
+      // 上一个用例拆过的红包、抽过的签不能留到这一个
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      SharedPreferences.setMockInitialValues({});
+      return FestivalStage(
+        tester,
+        brightness: brightness,
+        frame: (app) => RepaintBoundary(key: const ValueKey('preview-root'), child: app),
+      );
+    }
+
+    final playing = [
+      for (final (index, (title, artist)) in const [('稻香', '周杰伦'), ('平凡之路', '朴树'), ('起风了', '买辣椒也用券')].indexed)
+        socialTrack('$index', title, artist),
+    ];
+
+    // 有倒计时在走，不能等它静止
+    Future<void> shot(WidgetTester tester, String name) async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('preview-root')));
+      await tester.runAsync(() async {
+        final data = await (await boundary.toImage()).toByteData(format: ui.ImageByteFormat.png);
+        await File('${_output!}/$name-$suffix.png').writeAsBytes(data!.buffer.asUint8List());
+      });
+    }
+
+    testWidgets('festival days $suffix', (tester) async {
+      final stage = stageOf(tester);
+      await stage.open(beijing(2026, 12, 28, 19, 54, 54), playing: playing, size: size);
+      await shot(tester, 'festival-days');
+      await stage.close();
+      debugDisableShadows = true;
+    });
+
+    testWidgets('festival eve $suffix', (tester) async {
+      final midnight = DateTime.utc(2027);
+      final stage = stageOf(tester);
+      await stage.open(beijing(2026, 12, 31, 19, 54, 54), playing: playing, size: size);
+      await shot(tester, 'festival-eve');
+      await tester.tap(find.byType(Switch));
+      await stage.settle();
+      await shot(tester, 'festival-eve-on');
+      await tester.tap(find.text('换成别的歌'));
+      await stage.settle();
+      await shot(tester, 'festival-pick-song');
+      stage.social.player.lyrics = parseLrc([
+        for (final (index, line) in const [
+          '对这个世界如果你有太多的抱怨',
+          '跌倒了就不敢继续往前走',
+          '为什么人要这么的脆弱 堕落',
+          '请你打开电视看看',
+          '多少人为生命在努力勇敢的走下去',
+          '我们是不是该知足',
+          '珍惜一切 就算没有拥有',
+          '还记得你说家是唯一的城堡',
+          '随着稻香河流继续奔跑',
+          '微微笑 小时候的梦我知道',
+        ].indexed)
+          '[00:${'${index * 5 + 10}'.padLeft(2, '0')}.00]$line',
+      ].join('\n'));
+      await tester.tap(find.textContaining('正在放的这首'));
+      await stage.settle();
+      await shot(tester, 'festival-pick-line');
+      await tester.tap(find.text('就这样'));
+      await stage.settle();
+      await shot(tester, 'festival-eve-song');
+      await tester.tap(find.byTooltip('取消'));
+      await stage.until(midnight.subtract(const Duration(seconds: 42)));
+      await shot(tester, 'festival-last-minute');
+      await stage.until(midnight.subtract(const Duration(seconds: 7)));
+      await shot(tester, 'festival-count');
+      await stage.until(midnight);
+      await tester.pump(const Duration(milliseconds: 2500));
+      await shot(tester, 'festival-fireworks');
+      await stage.close();
+      debugDisableShadows = true;
+    });
+
+    testWidgets('festival video $suffix', (tester) async {
+      final midnight = DateTime.utc(2027);
+      final stage = stageOf(tester);
+      await stage.open(beijing(2026, 12, 31, 23, 58), size: size);
+      await tester.tap(find.byType(Switch));
+      await stage.until(midnight.subtract(const Duration(seconds: 28)));
+      await stage.settle();
+      stage.core.emit(duration: const Duration(seconds: 215), position: const Duration(milliseconds: 100));
+      await stage.until(midnight.subtract(const Duration(seconds: 5)));
+      await shot(tester, 'festival-video-count');
+      tester.widget<VideoStage>(find.byType(VideoStage)).onToggleFullscreen();
+      await stage.until(midnight.subtract(const Duration(seconds: 3)));
+      await shot(tester, 'festival-video-full');
+      tester.widget<VideoStage>(find.byType(VideoStage)).onToggleFullscreen();
+      await stage.until(midnight);
+      await tester.pump(const Duration(milliseconds: 2500));
+      await shot(tester, 'festival-video-midnight');
+      await stage.close();
+      debugDisableShadows = true;
+    });
+
+    testWidgets('festival gifts $suffix', (tester) async {
+      final stage = stageOf(tester);
+      await stage.open(beijing(2027, 1, 1, 9), playing: playing, frames: const ['newyear2027'], size: size);
+      await stage.settle();
+      await shot(tester, 'festival-envelope');
+      await tester.tap(find.text('拆'));
+      await stage.settle();
+      await shot(tester, 'festival-gifts');
+      await tester.tap(find.text('收下了'));
+      await stage.settle();
+      await shot(tester, 'festival-newyear');
+      await tester.tap(find.text('抽一签'));
+      await stage.settle();
+      await shot(tester, 'festival-fortune');
+      await tester.tap(find.text('关闭'));
+      await stage.settle();
+      stage.social.site.self = true;
+      showSocialProfile(tester.element(find.byType(CountdownCard)), stage.social.social, 'me');
+      await stage.settle();
+      await shot(tester, 'festival-profile');
+      await tester.tap(find.text('头像框'));
+      await stage.settle();
+      await shot(tester, 'festival-frames');
+      await stage.close();
+      debugDisableShadows = true;
+    });
+
+    testWidgets('festival cloud $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      debugDisableShadows = false;
+      addTearDown(tester.view.reset);
+      final client = FakeCloudClient()
+        ..weekCards = 2
+        ..gifts = const {'five', 'week'}
+        ..sale = true;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('preview-root'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: nekoTheme(brightness: brightness, festive: true),
+            home: CloudFilesPage(accounts: SignedInAccounts(), transfers: fakeTransfers(client)),
+          ),
+        ),
+      );
+      await _settle(tester);
+      for (final (index, name) in const [(3, 'quota'), (4, 'sponsor')]) {
+        await tester.ensureVisible(find.byType(Tab).at(index));
+        await tester.tap(find.byType(Tab).at(index));
+        await _capture(tester, 'festival-$name-$suffix');
       }
       debugDisableShadows = true;
     });

@@ -12,13 +12,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import java.io.File
 import java.io.IOException
 import java.net.URI
 
 object PluginStore {
     const val BUILTIN_URL = "https://animemusic.bzxhkj.com/animemusic/subscription.json"
-    private const val BUILTIN_ID = "builtin-animemusic"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mutex = Mutex()
     private val ready = CompletableDeferred<Unit>()
@@ -38,18 +38,13 @@ object PluginStore {
                 }
                 val builtins = bundled["plugins"]!!.jsonArray.map { element ->
                     val descriptor = element.jsonObject
-                    MusicPlugin("animemusic-${descriptor.string("platform")}", BUILTIN_ID,
+                    MusicPlugin("animemusic-${descriptor.string("platform")}", BUILTIN_SUBSCRIPTION,
                         descriptor.string("name"), descriptor.string("update"), "animemusic/1", descriptor)
                 }
                 val loaded = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
                     file.openRead().bufferedReader().use { json.decodeFromString<PluginState>(it.readText()) }
                 } else PluginState()
-                val subscriptions = loaded.subscriptions.toMutableList()
-                if (subscriptions.none { it.id == BUILTIN_ID }) subscriptions.add(0,
-                    PluginSubscription(BUILTIN_ID, tr("Animemusic 内置订阅"), BUILTIN_URL, builtIn = true))
-                val plugins = loaded.plugins.toMutableList()
-                builtins.forEach { builtin -> if (plugins.none { it.id == builtin.id }) plugins.add(builtin) }
-                persist(loaded.copy(subscriptions = subscriptions, plugins = plugins))
+                persist(loaded.withBuiltins(builtins))
                 ready.complete(Unit)
             } catch (failure: Exception) {
                 ready.completeExceptionally(IOException(tr("音源数据读取失败，已保留原文件"), failure))
@@ -60,9 +55,10 @@ object PluginStore {
 
     suspend fun awaitReady() = ready.await()
 
+    /** 插件提供的来源。B 站不算在里面：它由本机直接取，一直都有。 */
     fun sources(snapshot: PluginState = state.value): List<PluginSource> {
         val active = snapshot.subscriptions.filter { it.enabled }.map { it.id }.toSet()
-        return snapshot.plugins.filter { it.enabled && it.subscriptionId in active }.flatMap { plugin ->
+        return snapshot.plugins.filter { it.enabled && it.subscriptionId in active && it.id != BiliMusic.SOURCE }.flatMap { plugin ->
             when {
                 plugin.format == "lx" -> (plugin.descriptor["sources"] as? JsonObject).orEmpty().map { (platform, descriptor) ->
                     PluginSource("${plugin.id}:$platform", "${plugin.name} · ${(descriptor as? JsonObject)?.string("name") ?: platform}", plugin, platform)
@@ -77,7 +73,8 @@ object PluginStore {
 
     fun source(id: String): PluginSource? = sources().firstOrNull { it.id == id }
     fun isPluginSource(id: String): Boolean = id != "netease" && id != "kugou"
-    fun sourceName(id: String): String = source(id)?.name ?: state.value.plugins.firstOrNull { it.id == id }?.name ?: id
+    fun usable(id: String): Boolean = id in officialSources || source(id) != null
+    fun sourceName(id: String): String = if (id == BiliMusic.SOURCE) tr("B站") else source(id)?.name ?: state.value.plugins.firstOrNull { it.id == id }?.name ?: id
 
     suspend fun importLocation(location: String, name: String = "", format: String = "auto") = withContext(Dispatchers.IO) {
         awaitReady()
@@ -130,8 +127,7 @@ object PluginStore {
     }
 
     private fun persist(next: PluginState) {
-        val available = sources(next).map { it.id }.toSet() + setOf("netease", "kugou")
-        val normalized = if (next.selectedSource in available) next else next.copy(selectedSource = "netease")
+        val normalized = next.withUsableSource()
         if (normalized == state.value && file.baseFile.exists()) return
         val output = file.startWrite()
         try {

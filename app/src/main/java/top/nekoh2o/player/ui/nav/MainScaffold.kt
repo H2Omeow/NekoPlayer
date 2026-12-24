@@ -5,6 +5,8 @@ import top.nekoh2o.player.ui.PlaybackProgress
 
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -55,6 +57,7 @@ import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.R
 import top.nekoh2o.player.ui.components.LocalSongShareHandler
 import top.nekoh2o.player.ui.components.ReadableContentWidth
+import top.nekoh2o.player.ui.festival.Festival
 import top.nekoh2o.player.ui.screens.HomeScreen
 import top.nekoh2o.player.ui.screens.LibraryTab
 import top.nekoh2o.player.ui.screens.MineScreen
@@ -86,6 +89,11 @@ enum class Tab(private val rawLabel: String, val icon: ImageVector, val selected
 @Composable
 fun MainScaffold(
     vm: PlayerViewModel,
+    /** 全屏播放器盖在主界面上时，提示条由外面在最上层再显示一份。 */
+    snackbar: SnackbarHostState,
+    festival: Festival,
+    /** 全屏播放器盖在主界面上，下面不用再刷新。 */
+    covered: Boolean,
     onOpenFullPlayer: () -> Unit,
     onStartSsoLogin: () -> Unit
 ) {
@@ -94,7 +102,6 @@ fun MainScaffold(
     val pendingDeepLink by SocialDeepLinks.pending.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var libraryTab by rememberSaveable { mutableStateOf(LibraryTab.HISTORY) }
-    val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.toast) {
         state.toast?.let {
@@ -110,11 +117,21 @@ fun MainScaffold(
         }
     }
 
-    LaunchedEffect(state.loggedIn) {
-        if (state.loggedIn) vm.socialVm.start() else vm.socialVm.stop()
+    LaunchedEffect(socialState.frameGift) {
+        if (socialState.frameGift == null) return@LaunchedEffect
+        val answer = snackbar.showSnackbar(
+            tr("收到一个元旦头像框，已经戴上了"), actionLabel = tr("去看看"), duration = SnackbarDuration.Long
+        )
+        if (answer == SnackbarResult.ActionPerformed) vm.socialVm.openMyProfile()
+        vm.socialVm.clearFrameGift()
+    }
+
+    LaunchedEffect(state.loggedIn, state.user?.id) {
+        if (state.loggedIn) vm.socialVm.start(state.user?.id.orEmpty()) else vm.socialVm.stop()
     }
 
     var cloudShare by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudQuota by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(pendingDeepLink, state.loggedIn) {
         val link = pendingDeepLink ?: return@LaunchedEffect
         when (link) {
@@ -138,7 +155,7 @@ fun MainScaffold(
             is SocialDeepLink.User -> {
                 tab = Tab.SOCIAL
                 if (state.loggedIn) {
-                    vm.socialVm.loadProfile(link.userId)
+                    vm.socialVm.openProfile(link.userId)
                     SocialDeepLinks.consume()
                 }
             }
@@ -149,6 +166,8 @@ fun MainScaffold(
         tab = target
         if (target == Tab.MUSIC && state.recSongs.isEmpty()) vm.loadRecommend()
     }
+
+    LaunchedEffect(Unit) { vm.socialVm.chatOpened.collect { select(Tab.SOCIAL) } }
 
     val videoRequest = VideoNow.openRequest
     LaunchedEffect(videoRequest) { if (videoRequest != null) select(Tab.VIDEO) }
@@ -222,9 +241,13 @@ fun MainScaffold(
             when (tab) {
                 Tab.HOME -> HomeScreen(
                     vm = vm,
+                    festival = festival,
+                    visible = !covered,
                     onOpenFullPlayer = onOpenFullPlayer,
                     onBrowse = { select(Tab.MUSIC) },
-                    onOpenLibrary = { libraryTab = it; select(Tab.MINE) }
+                    onOpenLibrary = { libraryTab = it; select(Tab.MINE) },
+                    onLogin = onStartSsoLogin,
+                    onSeeCards = { cloudQuota = true; select(Tab.MINE) }
                 )
                 Tab.MUSIC -> MusicScreen(vm, onOpenBiliVideo = { VideoNow.openRequest = VideoRequest(it) })
                 Tab.VIDEO -> VideoScreen(onLogin = onStartSsoLogin)
@@ -235,7 +258,9 @@ fun MainScaffold(
                     onLibraryTab = { libraryTab = it },
                     onStartSsoLogin = onStartSsoLogin,
                     cloudShare = cloudShare,
-                    onCloudShareOpened = { cloudShare = null }
+                    onCloudShareOpened = { cloudShare = null },
+                    cloudQuota = cloudQuota,
+                    onCloudQuotaOpened = { cloudQuota = false }
                 )
             }
         }
@@ -302,7 +327,7 @@ fun MainLayout(
                                         unread = if (t == Tab.SOCIAL) socialUnread else 0
                                     )
                                 },
-                                label = { Text(t.label) },
+                                label = { TabLabel(t.label) },
                                 colors = itemColors
                             )
                         }
@@ -345,7 +370,7 @@ fun MainLayout(
                                     unread = if (t == Tab.SOCIAL) socialUnread else 0
                                 )
                             },
-                            label = { Text(t.label) },
+                            label = { TabLabel(t.label) },
                             colors = railColors,
                             modifier = Modifier.padding(vertical = NekoSpace.sm)
                         )
@@ -369,6 +394,11 @@ fun MainLayout(
         }
     }
 }
+
+/** 名字长的（日文「コミュニティ」）也只占一行，两边稍微多出一点没关系。 */
+@Composable
+private fun TabLabel(text: String) =
+    Text(text, Modifier.wrapContentWidth(unbounded = true), letterSpacing = 0.sp, maxLines = 1, softWrap = false)
 
 /** 底部/侧边导航图标；社区未读用 Badge 叠在图标右上角。 */
 @Composable

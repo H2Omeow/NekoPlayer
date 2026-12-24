@@ -20,9 +20,11 @@ class CloudSponsorTab extends StatefulWidget {
 
 class _CloudSponsorTabState extends State<CloudSponsorTab> {
   List<CloudTier>? _tiers;
+  CloudDiscount? _discount;
   List<CloudOrder> _orders = const [];
   String? _error;
   int _months = 1;
+  bool _ordering = false;
 
   @override
   void initState() {
@@ -32,11 +34,12 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
 
   Future<void> _load() async {
     try {
-      final tiers = await widget.client.pricing();
+      final pricing = await widget.client.pricing();
       final orders = await widget.client.myOrders();
       if (!mounted) return;
       setState(() {
-        _tiers = tiers;
+        _tiers = pricing.tiers;
+        _discount = pricing.discount;
         _orders = orders;
         _error = null;
       });
@@ -46,13 +49,18 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
   }
 
   Future<void> _order(CloudTier tier) async {
+    // 下单要等服务器，这期间再点一下会多出一个订单
+    if (_ordering) return;
+    setState(() => _ordering = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final id = await widget.client.createOrder(tier.id, _months);
+      final order = await widget.client.createOrder(tier.id, _months);
       if (!mounted) return;
-      await _pay(id, tier.price * _months);
+      await _pay(order.id, order.amount ?? tier.price * _months);
     } on CloudException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(tr(error.message))));
+    } finally {
+      if (mounted) setState(() => _ordering = false);
     }
   }
 
@@ -75,7 +83,7 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
         Text(tr('赞赏 NekoPlayer'), style: text.titleLarge),
         const SizedBox(height: NekoSpace.xs),
         Text(
-          tr('赞赏后文件数量和单个文件大小都不限，文件永不清理，每周还会送 1 张 5 小时重置卡。付款后上传截图，人工核对后开通。'),
+          tr('赞赏后存储空间和下载额度更多，文件永不清理，每周还会送 1 张 5 小时重置卡。付款后上传截图，人工核对后开通。'),
           style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant, height: 1.6),
         ),
         const SizedBox(height: NekoSpace.lg),
@@ -100,16 +108,43 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
                 ),
             ],
           ),
+          if (_discount case final discount?) ...[
+            const SizedBox(height: NekoSpace.lg),
+            Row(
+              children: [
+                Icon(Icons.local_offer_outlined, size: 18, color: colors.primary),
+                const SizedBox(width: NekoSpace.sm),
+                Expanded(
+                  child: Text(
+                    [
+                      '${tr(discount.name)} ${discount.label}',
+                      if (discount.until > 0) tr('{time} 截止', {'time': cloudTimeLabel(discount.until)}),
+                    ].join(' · '),
+                    style: text.titleSmall?.copyWith(color: colors.primary),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: NekoSpace.lg),
           LayoutBuilder(
             builder: (context, box) {
               final columns = box.maxWidth >= 720 ? 3 : 1;
-              final width = (box.maxWidth - NekoSpace.md * (columns - 1)) / columns;
-              return Wrap(
+              return Column(
                 spacing: NekoSpace.md,
-                runSpacing: NekoSpace.md,
                 children: [
-                  for (final tier in tiers) SizedBox(width: width, child: _tierCard(tier)),
+                  // 同一排一样高，按钮才在一条线上
+                  for (var start = 0; start < tiers.length; start += columns)
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: NekoSpace.md,
+                        children: [
+                          for (var index = start; index < start + columns; index++)
+                            Expanded(child: index < tiers.length ? _tierCard(tiers[index]) : const SizedBox()),
+                        ],
+                      ),
+                    ),
                 ],
               );
             },
@@ -150,7 +185,7 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
   Widget _tierCard(CloudTier tier) {
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
-    final total = (tier.price * _months).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    final total = cloudPrice(tier.price * _months);
     Widget line(String label, int bytes, String note) => Padding(
       padding: const EdgeInsets.only(top: NekoSpace.sm),
       child: Row(
@@ -190,9 +225,28 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
               ],
             ),
             const SizedBox(height: NekoSpace.xs),
-            MemeText(
-              tr('¥{price} / 月', {'price': tier.price}),
-              style: text.headlineSmall,
+            Wrap(
+              spacing: NekoSpace.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                MemeText(
+                  tr('¥{price} / 月', {'price': cloudPrice(tier.price)}),
+                  style: text.headlineSmall,
+                ),
+                if (tier.originalPrice case final original? when original > tier.price)
+                  Semantics(
+                    label: tr('原价 ¥{price}', {'price': cloudPrice(original)}),
+                    excludeSemantics: true,
+                    child: MemeText(
+                      '¥${cloudPrice(original)}',
+                      style: text.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: NekoSpace.sm),
             line(tr('存储空间'), tier.storageBytes, tr(tier.storageNote)),
@@ -206,9 +260,10 @@ class _CloudSponsorTabState extends State<CloudSponsorTab> {
                   style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
                 ),
               ),
+            const Spacer(),
             const SizedBox(height: NekoSpace.lg),
             FilledButton(
-              onPressed: () => _order(tier),
+              onPressed: _ordering ? null : () => _order(tier),
               child: Text(_months == 1 ? tr('去赞赏') : tr('去赞赏 ¥{total}', {'total': total})),
             ),
           ],
@@ -283,9 +338,8 @@ class _PayDialogState extends State<_PayDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final amount = widget.amount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
     return AlertDialog(
-      title: MemeText(tr('扫码支付 ¥{amount}', {'amount': amount})),
+      title: MemeText(tr('扫码支付 ¥{amount}', {'amount': cloudPrice(widget.amount)})),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(

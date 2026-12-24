@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.CommentItem
 import top.nekoh2o.player.data.bilibili.CommentPage
 import top.nekoh2o.player.data.bilibili.CommentSort

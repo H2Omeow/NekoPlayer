@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/appearance_controller.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
+import 'package:nekoplayer_desktop/performance_profile.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 import 'package:nekoplayer_desktop/ui/neko_app.dart';
+import 'package:nekoplayer_desktop/ui/player_background.dart';
 import 'package:nekoplayer_desktop/ui/rotating_record.dart';
 
 import 'fakes.dart';
@@ -85,6 +88,89 @@ void main() {
       }
     },
   );
+
+  testWidgets('the wallpaper is skipped only while the player covers the window', (tester) async {
+    final player = PlayerController(engine: FakeEngine(), store: MemoryStore());
+    await player.initialize();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(navigatorKey: navigator, home: const SizedBox()));
+    PageRoute<void> open(Duration duration) {
+      final route = PageRouteBuilder<void>(
+        transitionDuration: duration,
+        reverseTransitionDuration: duration,
+        pageBuilder: (_, _, _) => FullPlayer(controller: player),
+      );
+      navigator.currentState!.push(route);
+      return route;
+    }
+
+    open(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(playerCoversWindow.value, isFalse);
+    await tester.pumpAndSettle();
+    expect(playerCoversWindow.value, isTrue);
+    navigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(playerCoversWindow.value, isFalse);
+    await tester.pumpAndSettle();
+    expect(playerCoversWindow.value, isFalse);
+
+    // 性能模式没有转场；别的页面打开时，播放页会被直接拿掉
+    final route = open(Duration.zero);
+    await tester.pumpAndSettle();
+    expect(playerCoversWindow.value, isTrue);
+    navigator.currentState!.removeRoute(route);
+    await tester.pumpAndSettle();
+    expect(playerCoversWindow.value, isFalse);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await player.flushed;
+    player.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('performance mode keeps the record still and drops the lyrics fade', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final player = PlayerController(engine: FakeEngine(), store: MemoryStore());
+    await player.initialize();
+    player.lyrics = const [LyricLine(Duration.zero, 'Lyric')];
+    final appearance = AppearanceController();
+    addTearDown(appearance.dispose);
+    for (final mode in [PerformanceMode.off, PerformanceMode.on]) {
+      appearance.performanceMode = mode;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(mode),
+          home: AppearanceScope(
+            controller: appearance,
+            child: Stack(
+              children: [
+                FullPlayer(controller: player),
+                const RotatingRecord(playing: true, child: SizedBox.square(dimension: 180)),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final still = mode == PerformanceMode.on;
+      expect(
+        tester.widgetList<RotationTransition>(find.byType(RotationTransition)).last.turns.value,
+        still ? 0 : greaterThan(0),
+      );
+      expect(find.byType(ShaderMask), still ? findsNothing : findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await player.flushed;
+    player.dispose();
+    await tester.pump();
+  });
 
   testWidgets('record rotation pauses in place and respects reduced motion', (
     tester,

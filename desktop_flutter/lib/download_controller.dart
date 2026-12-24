@@ -93,8 +93,12 @@ class DownloadController extends ChangeNotifier {
   bool _disposed = false;
   bool _running = false;
   DownloadTask? _active;
+
+  /// 正在下的时候被移除的任务：停稳了再清掉。
+  DownloadTask? _dropped;
   DownloadCancellation? _cancellation;
   Future<void> _writes = Future.value();
+  bool _saveFailed = false;
   String? error;
   Future<void> get flushed => _writes;
 
@@ -127,6 +131,7 @@ class DownloadController extends ChangeNotifier {
     String quality,
   ) async {
     if (_disposed || !_readable) return;
+    error = null;
     directory = paths.normalize(paths.absolute(directory));
     if (!await Directory(directory).exists()) {
       error = tr('下载目录不存在。');
@@ -185,9 +190,11 @@ class DownloadController extends ChangeNotifier {
   Future<void> remove(DownloadTask task, {bool deleteFiles = false}) async {
     if (_disposed || !_readable || !_tasks.contains(task)) return;
     if (_active == task) {
+      _dropped = task;
       pause(task);
       return;
     }
+    error = null;
     try {
       if (deleteFiles &&
           task.phase == DownloadPhase.completed &&
@@ -303,6 +310,10 @@ class DownloadController extends ChangeNotifier {
           _persist();
           _notify();
         }
+        if (identical(_dropped, task)) {
+          _dropped = null;
+          await remove(task);
+        }
       }
     } finally {
       _running = false;
@@ -373,7 +384,13 @@ class DownloadController extends ChangeNotifier {
       'version': 1,
       'tasks': _tasks.map((task) => task.toJson()).toList(),
     });
-    _writes = _writes.then((_) => store.write(encoded)).catchError((Object _) {
+    _writes = _writes.then((_) => store.write(encoded)).then((_) {
+      if (!_saveFailed) return;
+      _saveFailed = false;
+      error = null;
+      _notify();
+    }).catchError((Object _) {
+      _saveFailed = true;
       error = tr('下载记录保存失败，请检查磁盘空间。');
       _notify();
     });

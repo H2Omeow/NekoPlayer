@@ -13,6 +13,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -28,6 +29,8 @@ import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.i18n.NekoI18n.tr
+import top.nekoh2o.player.playback.ExoSide
+import top.nekoh2o.player.playback.SoundSide
 import top.nekoh2o.player.playback.TransferMeter
 
 private val RetryableErrors = setOf(
@@ -39,6 +42,11 @@ private val RetryableErrors = setOf(
     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 )
+
+private val VideoAudio = AudioAttributes.Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+    .build()
 
 /** B 站视频源需要的请求头；缺失会被 403。 */
 private fun biliHeaders(): Map<String, String> {
@@ -76,13 +84,7 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
     val exo: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         // 申请音频焦点：开始放视频时后台音乐会暂停，不再两路声音叠在一起（叠加后响处容易削波破音）
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build(),
-            true
-        )
+        .setAudioAttributes(VideoAudio, true)
         .build()
         .apply {
             repeatMode = Player.REPEAT_MODE_OFF
@@ -90,6 +92,9 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
             setHandleAudioBecomingNoisy(true)
             setPlaybackSpeed(defaultSpeed)
         }
+
+    /** 声音要换给音乐播放器时用。 */
+    internal val sound: SoundSide = ExoSide(exo)
 
     /** 正在出画面和声音；缓冲时为 false。 */
     var isPlaying by mutableStateOf(false)
@@ -113,6 +118,9 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
     var bytesPerSecond by mutableLongStateOf(0L)
         private set
     var speed by mutableFloatStateOf(defaultSpeed)
+        private set
+    /** 画面的宽高比；还没出画面时为 null。 */
+    var aspect by mutableStateOf<Float?>(null)
         private set
 
     internal var onEnded: () -> Unit = {}
@@ -148,6 +156,10 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
             readClock()
         }
 
+        override fun onVideoSizeChanged(size: VideoSize) {
+            if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             errorText = error.errorCodeName + "：" + (error.message ?: tr("播放失败"))
             buffering = false
@@ -176,7 +188,7 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
     }
 
     /** 换成 [source] 并从 [startMs] 开始放。 */
-    fun load(source: PlaySource, startMs: Long) {
+    fun load(source: PlaySource, startMs: Long, play: Boolean = true) {
         ended = false
         errorText = null
         hasSource = true
@@ -197,7 +209,7 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
         exo.prepare()
         if (startMs > 0) exo.seekTo(startMs)
         positionMs = startMs
-        exo.playWhenReady = true
+        exo.playWhenReady = play
         exo.setPlaybackSpeed(speed)
     }
 
@@ -208,6 +220,7 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
         exo.clearMediaItems()
         ended = false
         errorText = null
+        aspect = null
         buffering = true
         positionMs = 0
         durationMs = 0
@@ -247,6 +260,15 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
 
     /** 此刻的播放进度，比 [positionMs] 更准。 */
     fun currentPosition(): Long = if (hasSource) exo.currentPosition.coerceAtLeast(0L) else positionMs
+
+    /** 换声音时音乐会静音跑一小会儿，这时不能让它抢走音频焦点。 */
+    internal fun shareFocus(shared: Boolean) = exo.setAudioAttributes(VideoAudio, !shared)
+
+    /** 声音还给视频自己管。 */
+    internal fun ownSound() {
+        sound.setGain(1f)
+        shareFocus(false)
+    }
 
     fun release() {
         hasSource = false

@@ -11,7 +11,7 @@ import 'fakes.dart';
 
 class TestProfessional extends DspPlaybackEngine {
   final delegate = FakeEngine();
-  bool failSeek = false;
+  bool failStart = false;
   int stops = 0;
   int opens = 0;
   @override
@@ -23,20 +23,21 @@ class TestProfessional extends DspPlaybackEngine {
   @override
   String? get currentPath => delegate.currentPath;
   @override
-  Future<void> open(List<Track> tracks, int index, {bool play = true}) async {
+  Future<void> open(List<Track> tracks, int index, {bool play = true, Duration start = Duration.zero, bool skip = false}) async {
     opens++;
-    await delegate.open(tracks, index, play: play);
+    await delegate.open(tracks, index, play: play, start: start);
   }
 
   @override
   Future<void> pause() => delegate.pause();
   @override
-  Future<void> toggle() => delegate.toggle();
-  @override
-  Future<void> seek(Duration position) async {
-    if (failSeek) throw StateError('seek failed');
-    await delegate.seek(position);
+  Future<void> toggle() async {
+    if (failStart) throw StateError('start failed');
+    await delegate.toggle();
   }
+
+  @override
+  Future<void> seek(Duration position) => delegate.seek(position);
 
   @override
   Future<void> stop() async {
@@ -205,11 +206,11 @@ void main() {
   );
 
   test(
-    'failed DSP seek stops new output and preserves original offset',
+    'failed DSP start stops new output and preserves original offset',
     () async {
       await engine.open(tracks, 1);
       await engine.seek(const Duration(seconds: 40));
-      professional.failSeek = true;
+      professional.failStart = true;
       await engine.configure(const AudioEffects(enabled: true));
       expect(normal.playing, isTrue);
       expect(professional.playing, isFalse);

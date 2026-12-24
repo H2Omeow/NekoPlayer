@@ -10,7 +10,9 @@ import '../../domain/online_music.dart';
 import '../../player_controller.dart';
 import '../../video/bili_music.dart';
 import '../embedded_lyrics_view.dart';
+import '../app_shortcuts.dart';
 import '../neko_theme.dart';
+import '../playback_error.dart';
 import '../widgets/buffering.dart';
 import '../playback_options.dart';
 import '../player_background.dart';
@@ -20,6 +22,7 @@ import '../shell/player_bar.dart';
 import '../timed_lyric_text.dart';
 import '../widgets/artwork.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/paced.dart';
 import 'lyric_tuning.dart';
 
 /// Full-window "now playing" view: artwork and transport on one side,
@@ -54,6 +57,30 @@ class FullPlayer extends StatefulWidget {
 }
 
 class _FullPlayerState extends State<FullPlayer> {
+  Animation<double>? _entrance;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final entrance = ModalRoute.of(context)?.animation;
+    if (entrance == _entrance) return;
+    _entrance?.removeStatusListener(_entered);
+    _entrance = entrance?..addStatusListener(_entered);
+    if (entrance != null) _entered(entrance.status);
+  }
+
+  void _entered(AnimationStatus status) => _cover(status == AnimationStatus.completed);
+
+  // 这里可能正在搭界面，等这一步做完再通知
+  void _cover(bool value) => scheduleMicrotask(() => playerCoversWindow.value = value && mounted);
+
+  @override
+  void dispose() {
+    _entrance?.removeStatusListener(_entered);
+    _cover(false);
+    super.dispose();
+  }
+
   PlaybackView view = PlaybackView.split;
   bool dynamicLyrics = false;
   bool compactLyrics = false;
@@ -63,16 +90,18 @@ class _FullPlayerState extends State<FullPlayer> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, controller.engine]),
+    listenable: Listenable.merge([controller, controller.engine.status]),
     builder: (context, _) {
       final track = controller.current;
       final appearance = AppearanceScope.maybeOf(context);
-      return CallbackShortcuts(
-        bindings: {
+      return PlaybackShortcuts(
+        onToggle: controller.toggle,
+        onNext: controller.next,
+        onPrevious: controller.previous,
+        plainSpace: true,
+        others: {
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               Navigator.maybePop(context),
-          const SingleActivator(LogicalKeyboardKey.space): () =>
-              unawaited(controller.toggle()),
         },
         child: Focus(
           autofocus: true,
@@ -89,6 +118,7 @@ class _FullPlayerState extends State<FullPlayer> {
                   child: Column(
                     children: [
                       _topBar(context),
+                      PlaybackErrorNotice(player: controller),
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, constraints) =>
@@ -179,7 +209,7 @@ class _FullPlayerState extends State<FullPlayer> {
 
   Widget _artwork(Track? track, double size) => view == PlaybackView.record
       ? RotatingRecord(
-          playing: controller.engine.playing,
+          playing: controller.playing,
           child: Artwork(size: size, track: track, radius: size),
         )
       : DecoratedBox(
@@ -451,7 +481,7 @@ class _LyricsViewState extends State<LyricsView> {
       jump = true;
     }
     if (index == activeLine && !jump) return;
-    activeLine = index;
+    setState(() => activeLine = index);
     if (userScrolling) return;
     final target = index < 0 || index >= keys.length
         ? null
@@ -521,6 +551,22 @@ class _LyricsViewState extends State<LyricsView> {
       height: 1.45,
     );
     final active = controller.lyricIndex;
+    Widget line(LyricLine line, {required bool active}) {
+      Widget build(BuildContext context) => TimedLyricText(
+        line: line,
+        position: controller.position,
+        active: active,
+        showTranslation: controller.showTranslation,
+        style: style,
+        activeColor: colors.onSurface,
+        idleColor: colors.onSurface.withValues(alpha: 0.32),
+        textAlign: narrow ? TextAlign.center : TextAlign.start,
+      );
+      // 只有正在唱的那句、而且是逐字歌词，才需要跟着进度走
+      if (!active || line.words.isEmpty) return build(context);
+      return PlaybackProgress(controller: controller, step: const Duration(milliseconds: 50), builder: build);
+    }
+
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {
         userScrolling = true;
@@ -531,19 +577,7 @@ class _LyricsViewState extends State<LyricsView> {
         });
         return false;
       },
-      child: ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.transparent,
-            Colors.white,
-            Colors.white,
-            Colors.transparent,
-          ],
-          stops: [0, 0.12, 0.85, 1],
-        ).createShader(bounds),
-        blendMode: BlendMode.dstIn,
+      child: _EdgeFade(
         child: SingleChildScrollView(
           controller: scroll,
           padding: EdgeInsets.symmetric(
@@ -576,18 +610,7 @@ class _LyricsViewState extends State<LyricsView> {
                             : Alignment.centerLeft,
                         duration: const Duration(milliseconds: 300),
                         curve: Curves.easeOutCubic,
-                        child: TimedLyricText(
-                          line: lyrics[index],
-                          position: controller.position,
-                          active: index == active,
-                          showTranslation: controller.showTranslation,
-                          style: style,
-                          activeColor: colors.onSurface,
-                          idleColor: colors.onSurface.withValues(alpha: 0.32),
-                          textAlign: narrow
-                              ? TextAlign.center
-                              : TextAlign.start,
-                        ),
+                        child: line(lyrics[index], active: index == active),
                       ),
                     ),
                   ),
@@ -596,6 +619,28 @@ class _LyricsViewState extends State<LyricsView> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 歌词上下两端渐隐。要先画到一张单独的图上再合成，性能模式下不做。
+class _EdgeFade extends StatelessWidget {
+  const _EdgeFade({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppearanceScope.maybeOf(context)?.performanceUiEnabled ?? false) return child;
+    return ShaderMask(
+      shaderCallback: (bounds) => const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+        stops: [0, 0.12, 0.85, 1],
+      ).createShader(bounds),
+      blendMode: BlendMode.dstIn,
+      child: child,
     );
   }
 }

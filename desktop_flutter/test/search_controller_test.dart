@@ -231,4 +231,18 @@ void main() {
     expect(controller.suggestions, isEmpty);
     expect(controller.hotSearches, isEmpty);
   });
+
+  test('脚本音源的平台名随便起，也能选中和搜索', () async {
+    final catalog = PendingCatalog();
+    final controller = SearchController(catalog);
+    final source = MusicPluginSource.fromScript(
+      const {'format': 'musicfree', 'platform': '小站音乐', 'capabilities': ['search']},
+      Uri.parse('https://example.com/plugin.js'),
+      'module.exports = {}',
+    );
+    controller.selectPlugin(source);
+    expect(controller.pluginSource?.id, source.id);
+    expect(controller.provider, MusicProvider.gatewayKugou);
+    controller.dispose();
+  });
 }

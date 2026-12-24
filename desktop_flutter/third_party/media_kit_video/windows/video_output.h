@@ -117,6 +117,10 @@ class VideoOutput {
   struct TextureWakeup {
     std::mutex mutex;
     VideoOutput* output = nullptr;
+    // Set when Flutter asks for the picture, cleared when it is told about a
+    // new one. While the video is not on screen nobody asks, so frames stop
+    // forcing Flutter to repaint the whole window.
+    std::atomic<bool> frame_taken{true};
   };
 
   std::shared_ptr<PixelTexture> pixel_texture_;

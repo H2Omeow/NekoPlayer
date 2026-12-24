@@ -23,8 +23,6 @@ class BuiltinMusicPlugin {
     'music/lyric',
     'music/lyric/word',
     'music/comment',
-    'music/mv/search',
-    'music/mv/url',
     'music/toplist',
     'music/toplist/detail',
     'music/playlist',
@@ -132,13 +130,4 @@ class BuiltinMusicPlugin {
     _ => value,
   };
 
-  static String videoQuality(String platform) => switch (platform) {
-    'wy' || 'tx' => '1080',
-    'kw' => 'MP4BD',
-    'qishui' => '1080p',
-    _ => '',
-  };
-
-  static String platformFor(MusicProvider provider) =>
-      provider.gateway ?? (provider == MusicProvider.netease ? 'wy' : 'kg');
 }

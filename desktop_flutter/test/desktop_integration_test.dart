@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/desktop_integration.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
@@ -15,15 +18,55 @@ class SeekEngine extends FakeEngine {
   int nextCalls = 0;
   int opens = 0;
   @override
-  Future<void> open(List<Track> tracks, int index, {bool play = true}) async {
+  Future<void> open(List<Track> tracks, int index, {bool play = true, Duration start = Duration.zero, bool skip = false}) async {
     opens++;
-    await super.open(tracks, index, play: play);
+    await super.open(tracks, index, play: play, start: start, skip: skip);
   }
 
   @override
   Future<void> next() async {
     nextCalls++;
   }
+}
+
+class FakeVideo implements VideoRemote {
+  final asked = <String>[];
+
+  @override
+  final ValueNotifier<int> progress = ValueNotifier(0);
+  @override
+  String id = 'bili:BV1:1';
+  @override
+  String title = '一个视频';
+  @override
+  String artist = '某个 UP';
+  @override
+  bool playing = true;
+  @override
+  Duration position = const Duration(seconds: 30);
+  @override
+  Duration duration = const Duration(minutes: 5);
+  @override
+  double volume = 60;
+  @override
+  double rate = 1;
+
+  @override
+  Future<void> play() async => asked.add('play');
+  @override
+  Future<void> pause() async => asked.add('pause');
+  @override
+  Future<void> toggle() async => asked.add('toggle');
+  @override
+  Future<void> next() async => asked.add('next');
+  @override
+  Future<void> previous() async => asked.add('previous');
+  @override
+  Future<void> seek(Duration position) async => asked.add('seek ${position.inSeconds}');
+  @override
+  void setVolume(double value) => asked.add('volume $value');
+  @override
+  void setRate(double value) => asked.add('rate $value');
 }
 
 void main() {
@@ -158,6 +201,38 @@ void main() {
       );
     },
   );
+
+  test('nothing is sent before the system controls exist', () async {
+    desktop.dispose();
+    await pumpEventQueue();
+    calls.clear();
+    desktop = DesktopIntegration(player, channel: channel)
+      ..connectVideo(ChangeNotifier(), () => null);
+    await desktop.initialize();
+    await pumpEventQueue();
+    expect(
+      calls.map((call) => call.method).where((method) => method == 'initialize' || method == 'state'),
+      ['initialize', 'state'],
+    );
+  });
+
+  test('closing the window waits until everything has been saved', () async {
+    final saved = Completer<void>();
+    final listener = AppLifecycleListener(
+      onExitRequested: () async {
+        await saved.future;
+        return AppExitResponse.exit;
+      },
+    );
+    addTearDown(listener.dispose);
+    var answered = false;
+    final asked = send('quit').then((_) => answered = true);
+    await pumpEventQueue();
+    expect(answered, isFalse);
+    saved.complete();
+    await asked;
+    expect(answered, isTrue);
+  });
 
   test('native rejection never marks close to tray enabled', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -372,5 +447,59 @@ void main() {
     expect(saved['trayPlayback'], isTrue);
     expect(saved['trayVolume'], isFalse);
     expect(saved['trayLyrics'], isFalse);
+  });
+
+  test('底部显示的是视频时，媒体键和系统面板控制视频；换回音乐就控制音乐', () async {
+    await loadSong();
+    final events = ValueNotifier(0);
+    final video = FakeVideo();
+    VideoRemote? shown;
+    desktop.connectVideo(events, () => shown);
+    expect(desktop.state()['title'], 'Night');
+
+    shown = video;
+    events.value++;
+    expect(desktop.state(), containsPair('title', '一个视频'));
+    expect(desktop.state(), containsPair('artist', '某个 UP'));
+    expect(desktop.state(), containsPair('position', 30000000));
+    expect(desktop.state(), containsPair('duration', 300000000));
+    expect(desktop.state()['trackId'], startsWith('/top/nekoh2o/track/t'));
+    for (final action in ['pause', 'play', 'toggle', 'next', 'previous', 'stop']) {
+      await send('action', {'action': action});
+    }
+    await send('action', {'action': 'seek', 'value': 90000000});
+    await send('action', {'action': 'seekRelative', 'value': -99000000});
+    await send('action', {'action': 'seek', 'value': double.nan});
+    await send('action', {'action': 'volume', 'value': .5});
+    await send('action', {'action': 'rate', 'value': 1.5});
+    expect(video.asked, [
+      'pause', 'play', 'toggle', 'next', 'previous', 'pause', //
+      'seek 90', 'seek 0', 'volume 50.0', 'rate 1.5',
+    ]);
+    expect(engine.playing, isTrue, reason: '音乐没有被碰');
+    expect(engine.nextCalls, 0);
+
+    // 进度走动也要告诉系统，但不用每次都说
+    await Future<void>.delayed(Duration.zero);
+    calls.clear();
+    for (var step = 0; step < 20; step++) {
+      video.position += const Duration(milliseconds: 50);
+      video.progress.value++;
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(calls.where((call) => call.method == 'state'), hasLength(2));
+
+    shown = null;
+    events.value++;
+    expect(desktop.state()['title'], 'Night');
+    await send('action', {'action': 'pause'});
+    expect(engine.playing, isFalse);
+    expect(video.asked, hasLength(10));
+  });
+
+  test('可以把窗口叫出来', () async {
+    calls.clear();
+    await desktop.showWindow();
+    expect(calls.map((call) => call.method), ['show']);
   });
 }

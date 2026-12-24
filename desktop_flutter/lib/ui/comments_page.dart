@@ -9,6 +9,7 @@ import 'widgets/artwork.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
+import 'widgets/text_entry_dialog.dart';
 
 class CommentsPage extends StatefulWidget {
   const CommentsPage({
@@ -42,9 +43,9 @@ class _CommentsPageState extends State<CommentsPage> {
   bool posting = false;
   String account = '';
   String? error;
-  String? message;
   int generation = 0;
   int offset = 0;
+  final scroll = ScrollController();
 
   @override
   void initState() {
@@ -60,7 +61,6 @@ class _CommentsPageState extends State<CommentsPage> {
       matches = [];
       selected = null;
       error = null;
-      message = null;
       offset = 0;
       page = widget.parentPage;
     });
@@ -130,73 +130,63 @@ class _CommentsPageState extends State<CommentsPage> {
     }
   }
 
-  Future<void> mutate(Future<void> Function() action, String success) async {
+  /// 结果用底部提示说：列表翻到哪里都看得见。
+  void notify(String value) => ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(value)));
+
+  /// 点赞、删除、发评论。[apply] 直接改列表里的那一条，不给就从头读一遍并回到顶部。
+  Future<void> mutate(
+    Future<void> Function() action, {
+    String? success,
+    List<SongComment> Function(List<SongComment> comments)? apply,
+  }) async {
     if (posting || selected == null) return;
     final request = generation;
-    setState(() {
-      posting = true;
-      message = null;
-      error = null;
-    });
+    setState(() => posting = true);
     try {
       await action();
       if (!mounted || request != generation) return;
-      setState(() => message = success);
-      await fetch(reset: true);
+      if (success != null) notify(success);
+      if (apply != null) {
+        setState(() => comments = apply(comments));
+      } else {
+        await fetch(reset: true);
+        if (mounted && scroll.hasClients) scroll.jumpTo(0);
+      }
     } catch (failure) {
       if (mounted && request == generation) {
-        setState(
-          () => error = failure is MusicSearchException
-              ? failure.message
-              : tr('操作未获确认，请检查平台状态后再试，避免重复发送。'),
-        );
+        notify(failure is MusicSearchException ? failure.message : tr('操作未获确认，请检查平台状态后再试，避免重复发送。'));
       }
     } finally {
       if (mounted && request == generation) setState(() => posting = false);
     }
   }
 
+  static List<SongComment> Function(List<SongComment>) _change(
+    SongComment target,
+    SongComment? Function(SongComment comment) change,
+  ) =>
+      (comments) => [
+        for (final comment in comments)
+          if (comment.id == target.id) ?change(comment) else comment,
+      ];
+
   Future<void> compose([SongComment? reply]) async {
     if (!widget.repository.loggedIn(source)) {
-      setState(
-        () => error = tr('请先在设置中登录{provider}账号。', {
-          'provider': source.label,
-        }),
-      );
+      notify(tr('请先在设置中登录{provider}账号。', {'provider': source.label}));
       return;
     }
-    final input = TextEditingController();
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          reply == null
-              ? tr('发布到{provider}', {'provider': source.label})
-              : tr('回复 {name}', {'name': reply.user}),
-        ),
-        content: SizedBox(
-          width: 440,
-          child: TextField(
-            controller: input,
-            maxLength: 2000,
-            minLines: 3,
-            maxLines: 6,
-            decoration:       InputDecoration(hintText: tr('写下你想说的话…')),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child:       Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, input.text),
-            child:       Text(tr('确认发布')),
-          ),
-        ],
-      ),
+    final value = await showTextEntryDialog(
+      context,
+      title: reply == null
+          ? tr('发布到{provider}', {'provider': source.label})
+          : tr('回复 {name}', {'name': reply.user}),
+      hint: tr('写下你想说的话…'),
+      confirm: tr('确认发布'),
+      maxLength: 2000,
+      lines: 3,
     );
-    input.dispose();
     if (!mounted || value == null || selected == null) return;
     await mutate(
       () => widget.repository.send(
@@ -206,7 +196,11 @@ class _CommentsPageState extends State<CommentsPage> {
         parent: reply ?? widget.parent,
         page: widget.parent == null ? page : widget.parentPage,
       ),
-      tr('评论已发布。'),
+      success: tr('评论已发布。'),
+      // 回复收在那条评论下面，外面的列表只多一个数
+      apply: reply == null || widget.parent != null
+          ? null
+          : _change(reply, (comment) => comment.copyWith(replies: comment.replies + 1)),
     );
   }
 
@@ -231,7 +225,8 @@ class _CommentsPageState extends State<CommentsPage> {
     if (confirmed == true && mounted && selected != null) {
       await mutate(
         () => widget.repository.delete(source, selected!, comment),
-        tr('评论已删除。'),
+        success: tr('评论已删除。'),
+        apply: _change(comment, (comment) => comment.replies > 0 ? comment.copyWith(deleted: true) : null),
       );
     }
   }
@@ -239,6 +234,7 @@ class _CommentsPageState extends State<CommentsPage> {
   @override
   void dispose() {
     generation++;
+    scroll.dispose();
     super.dispose();
   }
 
@@ -336,7 +332,15 @@ class _CommentsPageState extends State<CommentsPage> {
                                   selected!,
                                   comment,
                                 ),
-                                comment.liked ? tr('已取消点赞。') : tr('已点赞。'),
+                                apply: _change(
+                                  comment,
+                                  (comment) => comment.copyWith(
+                                    liked: !comment.liked,
+                                    likes: comment.liked
+                                        ? (comment.likes > 0 ? comment.likes - 1 : 0)
+                                        : comment.likes + 1,
+                                  ),
+                                ),
                               ),
                         icon: Icon(
                           comment.liked
@@ -462,8 +466,7 @@ class _CommentsPageState extends State<CommentsPage> {
       ),
       const SizedBox(height: NekoSpace.sm),
       if (loading || posting) const LinearProgressIndicator(),
-      if (message case final value?) InlineNotice(value),
-      if (error case final value?) InlineNotice(value, error: true),
+      if (error case final value? when comments.isEmpty) InlineNotice(value, error: true),
     ];
     final List<Widget> body;
     if (selected == null) {
@@ -505,6 +508,8 @@ class _CommentsPageState extends State<CommentsPage> {
           if (index > 0) const Divider(),
           _comment(context, comment),
         ],
+        // 翻到底才会读下一页，没读出来也要在这里说
+        if (error case final value?) InlineNotice(value, error: true),
         if (page.hasMore)
           Center(
             child: TextButton(
@@ -527,6 +532,7 @@ class _CommentsPageState extends State<CommentsPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
           child: ListView(
+            controller: scroll,
             padding: EdgeInsets.fromLTRB(gutter, NekoSpace.sm, gutter, gutter),
             children: [...header, ...body],
           ),

@@ -1,6 +1,8 @@
 package top.nekoh2o.player.ui.screens.video
 
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.store.SettingsStore
+import top.nekoh2o.player.data.repo.StorageAccess
 import top.nekoh2o.player.data.repo.VideoDownloader
 import top.nekoh2o.player.data.repo.VideoDownloadRequest
 import top.nekoh2o.player.data.repo.VideoDownloadChoice
@@ -8,6 +10,8 @@ import androidx.compose.material.icons.outlined.Download
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.Rect
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -62,6 +66,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -87,6 +94,7 @@ import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliHttpException
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.bilibili.BiliPicture
+import top.nekoh2o.player.data.bilibili.BiliSubtitle
 import top.nekoh2o.player.data.bilibili.COMMENT_MAX_LENGTH
 import top.nekoh2o.player.data.bilibili.CommentItem
 import top.nekoh2o.player.data.bilibili.DanmakuFilter
@@ -121,18 +129,24 @@ fun VideoDetailScreen(
     onOpenDanmakuSettings: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     onToggleDanmaku: (Boolean) -> Unit,
-    onToggleAutoPlay: (Boolean) -> Unit
+    onToggleAutoPlay: (Boolean) -> Unit,
+    /** 记住选了哪种语言的字幕，null 是关掉。 */
+    onSubtitle: (BiliSubtitle?) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     // 会话不跟页面走：从底部小播放器回来时接着用，不重新加载
     val opened = remember(bvid) { VideoNow.open(context, bvid, start, repo) }
     // 合集自动放到下一集时会话会换，页面跟着换
     val session = VideoNow.session ?: opened
+    // 屏幕方向、系统栏、小窗不跟着单个视频走，换到下一集时不会闪一下
+    val bounds = remember { mutableStateOf<Rect?>(null) }
+    FullscreenEffects(session, settings.player.autoFullscreen)
+    PictureInPictureEffect(session, settings.player.pictureInPicture, bounds)
     key(session) {
         VideoDetailContent(
             session, settings, repo, account, onBack, onOpenVideo, onOpenUp, onLogin,
-            onOpenDanmakuSettings, onOpenPlayerSettings, onToggleDanmaku, onToggleAutoPlay
+            onOpenDanmakuSettings, onOpenPlayerSettings, onToggleDanmaku, onToggleAutoPlay, onSubtitle,
+            onPlayerBounds = { bounds.value = it }
         )
     }
     DisposableEffect(Unit) {
@@ -143,7 +157,55 @@ fun VideoDetailScreen(
             VideoNow.leavePage()
             Immersive.videoPage = false
             Immersive.active = false
+            Immersive.orientation = null
+            Fullscreen.value = false
         }
+    }
+}
+
+/** 全屏时独占屏幕、按画面选方向；手机横过来时自动进全屏，转回来再退出。 */
+@Composable
+private fun FullscreenEffects(session: VideoSession, autoFullscreen: Boolean) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.activity() }
+    val configuration = LocalConfiguration.current
+    var fullscreen by Fullscreen
+    val phone = configuration.smallestScreenWidthDp < 600
+    // 系统小窗也是扁的，不能当成手机横过来了
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenWidthDp >= 480
+    var wasLandscape by remember { mutableStateOf(landscape) }
+    var byRotation by remember { mutableStateOf(false) }
+    LaunchedEffect(landscape) {
+        if (landscape == wasLandscape || Immersive.pip) return@LaunchedEffect
+        wasLandscape = landscape
+        if (!landscape) {
+            if (byRotation) fullscreen = false
+        } else if (autoFullscreen && phone && !fullscreen && session.source != null && !session.portrait) {
+            byRotation = true
+            fullscreen = true
+        }
+    }
+    LaunchedEffect(fullscreen, byRotation, session.detail == null, session.portrait) {
+        if (!fullscreen) byRotation = false
+        // 下一集还没加载出来，不知道横竖，先保持原样
+        if (fullscreen && session.detail == null) return@LaunchedEffect
+        Immersive.orientation = when {
+            // 跟着手机转进来的不锁方向，不然转回去时退不出来
+            !fullscreen || byRotation -> null
+            !session.portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            phone -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> null
+        }
+    }
+    val alone = fullscreen || Immersive.pip
+    SideEffect { Immersive.active = alone }
+    DisposableEffect(fullscreen) {
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (fullscreen) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (fullscreen) controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }
 
@@ -163,7 +225,9 @@ private fun VideoDetailContent(
     onOpenDanmakuSettings: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     onToggleDanmaku: (Boolean) -> Unit,
-    onToggleAutoPlay: (Boolean) -> Unit
+    onToggleAutoPlay: (Boolean) -> Unit,
+    onSubtitle: (BiliSubtitle?) -> Unit,
+    onPlayerBounds: (Rect) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -171,6 +235,9 @@ private fun VideoDetailContent(
     val detail = session.detail
     val related = session.related
     var fullscreen by Fullscreen
+    val pip = Immersive.pip
+    // 播放器占满整个窗口：全屏，或者缩在系统小窗里
+    val filled = fullscreen || pip
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var composing by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -202,7 +269,7 @@ private fun VideoDetailContent(
         if (actionBusy) return
         actionBusy = true
         scope.launch {
-            runCatching { block() }
+            attempt { block() }
                 .onFailure { showToast(context, actionError(action, it)) }
             actionBusy = false
         }
@@ -215,7 +282,7 @@ private fun VideoDetailContent(
         val atMs = core.currentPosition()
         sendingDanmaku = true
         scope.launch {
-            val result = runCatching {
+            val result = attempt {
                 repo.postDanmaku(
                     cid = session.cid,
                     aid = d.item.aid,
@@ -288,27 +355,7 @@ private fun VideoDetailContent(
     // 过滤结果跟着设置走：屏蔽词、弹幕开关在播放途中改了要立刻生效
     val shownDanmaku = remember(session.danmaku, settings.danmaku) { DanmakuFilter.apply(session.danmaku, settings.danmaku) }
 
-    val activity = remember(context) { context.activity() }
-    LaunchedEffect(fullscreen) { Immersive.active = fullscreen }
-    DisposableEffect(fullscreen) {
-        val window = activity?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        if (fullscreen) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-            controller?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            controller?.show(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            controller?.show(WindowInsetsCompat.Type.systemBars())
-        }
-    }
-
-    if (downloading && detail != null) {
+    if (downloading && detail != null && !pip) {
         val source = session.source
         val page = detail.pages.firstOrNull { it.cid == session.cid }
         val name = if (page == null || detail.pages.size < 2) detail.item.title else "${detail.item.title} P${page.page} ${page.part}"
@@ -321,19 +368,24 @@ private fun VideoDetailContent(
             onConfirm = { choice, quality, keep ->
                 downloading = false
                 if (keep) choice.saveAsDefault(context)
-                VideoDownloader.get(context).add(
-                    VideoDownloadRequest(
-                        bvid = session.bvid,
-                        aid = detail.item.aid,
-                        cid = session.cid,
-                        title = name,
-                        durationSec = page?.duration?.takeIf { it > 0 } ?: detail.item.durationSec,
-                        quality = quality,
-                        choice = choice,
-                        folder = SettingsStore(context).load().downloadDirUri
-                    )
+                val request = VideoDownloadRequest(
+                    bvid = session.bvid,
+                    aid = detail.item.aid,
+                    cid = session.cid,
+                    title = name,
+                    durationSec = page?.duration?.takeIf { it > 0 } ?: detail.item.durationSec,
+                    quality = quality,
+                    choice = choice,
+                    folder = SettingsStore(context).load().downloadDirUri
                 )
-                showToast(context, tr("开始下载，进度在「设置 → 下载管理」里看"))
+                scope.launch {
+                    attempt { StorageAccess.ensure(context, request.folder) }
+                        .onSuccess {
+                            VideoDownloader.get(context).add(request)
+                            showToast(context, tr("开始下载，进度在「设置 → 下载管理」里看"))
+                        }
+                        .onFailure { showToast(context, it.message ?: tr("下载失败")) }
+                }
             }
         )
     }
@@ -341,7 +393,13 @@ private fun VideoDetailContent(
     BackHandler(enabled = session.comments.thread != null && tab == 1 && !fullscreen) { session.comments.closeThread() }
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
-    Box(Modifier.fillMaxSize().then(if (fullscreen) Modifier.background(Color.Black) else Modifier)) {
+    val subtitleText = remember(session) { { session.subtitleText } }
+    fun selectSubtitle(track: BiliSubtitle?) {
+        onSubtitle(track)
+        session.showSubtitle(track) { showToast(context, tr("字幕没有加载成功，请再选一次")) }
+    }
+
+    Box(Modifier.fillMaxSize().then(if (filled) Modifier.background(Color.Black) else Modifier)) {
         val d = detail
         if (session.loading) {
             LoadingPlayer(onBack)
@@ -463,7 +521,7 @@ private fun VideoDetailContent(
             CollapsingPlayerLayout(
                 state = collapse,
                 collapsible = core.paused,
-                fullscreen = fullscreen,
+                fullscreen = filled,
                 player = {
                     VideoPlayerBox(
                         core = core,
@@ -483,16 +541,24 @@ private fun VideoDetailContent(
                         onToggleDanmaku = onToggleDanmaku,
                         onOpenDanmakuSettings = onOpenDanmakuSettings,
                         onOpenPlayerSettings = onOpenPlayerSettings,
-                        collapsing = collapsing && !fullscreen,
+                        subtitles = if (session.subtitles.isEmpty() && !session.subtitlesFailed) null else SubtitleMenu(
+                            session.subtitles, session.subtitle, session.subtitlesFailed, ::selectSubtitle, session::loadSubtitles
+                        ),
+                        subtitleText = subtitleText,
+                        chapters = session.chapters,
+                        pip = pip,
+                        collapsing = collapsing && !filled,
                         showEnded = session.stein == null,
-                        modifier = Modifier.fillMaxSize()
-                    ) { controlsVisible ->
+                        modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                            onPlayerBounds(it.boundsInWindow().run { Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()) })
+                        }
+                    ) { chromeHeight ->
                         if (!collapsing || fullscreen) {
-                            session.stein?.let { SteinOverlay(it, controlsVisible) }
-                            ResumeHint(session, controlsVisible)
+                            session.stein?.let { SteinOverlay(it, controlsVisible = chromeHeight > 0.dp) }
+                            ResumeHint(session, chromeHeight)
                         }
                     }
-                    if (showContinueBar && !fullscreen) {
+                    if (showContinueBar && !filled) {
                         ContinueBar(
                             ended = core.ended,
                             onBack = onBack,
@@ -550,7 +616,7 @@ private fun VideoDetailContent(
                     }
                 }
             }
-            if (composing && !fullscreen) {
+            if (composing && !filled) {
                 DanmakuComposer(
                     text = draft,
                     onTextChange = { draft = it.take(DANMAKU_MAX_LENGTH) },
@@ -561,7 +627,7 @@ private fun VideoDetailContent(
                     onDismiss = { composing = false }
                 )
             }
-            replying?.takeIf { !fullscreen }?.let { to ->
+            replying?.takeIf { !filled }?.let { to ->
                 DanmakuComposer(
                     text = commentDraft,
                     onTextChange = { commentDraft = it.take(COMMENT_MAX_LENGTH) },
@@ -572,7 +638,7 @@ private fun VideoDetailContent(
                     onDismiss = { replying = null }
                 )
             }
-            viewing?.let { (pictures, index) -> PictureViewer(pictures, index) { viewing = null } }
+            viewing?.takeIf { !pip }?.let { (pictures, index) -> PictureViewer(pictures, index) { viewing = null } }
         }
     }
 }
@@ -597,7 +663,7 @@ internal fun LoadMoreNearEnd(state: LazyListState, enabled: Boolean = true, onLo
 
 /** 「已跳到上次看到的 12:34」，几秒后自己消失。 */
 @Composable
-private fun BoxScope.ResumeHint(session: VideoSession, controlsVisible: Boolean) {
+private fun BoxScope.ResumeHint(session: VideoSession, chromeHeight: Dp) {
     val from = session.resumedFromMs
     if (from <= 0 || session.source == null) return
     LaunchedEffect(session, from) {
@@ -607,7 +673,7 @@ private fun BoxScope.ResumeHint(session: VideoSession, controlsVisible: Boolean)
     Row(
         Modifier
             .align(Alignment.BottomStart)
-            .padding(start = 12.dp, bottom = if (controlsVisible) 56.dp else 12.dp)
+            .padding(start = 12.dp, bottom = maxOf(chromeHeight, 12.dp))
             .clip(RoundedCornerShape(8.dp))
             .background(Color.Black.copy(alpha = 0.7f))
             .padding(start = 12.dp),
@@ -628,7 +694,7 @@ private fun BoxScope.ResumeHint(session: VideoSession, controlsVisible: Boolean)
     }
 }
 
-private fun Context.activity(): ComponentActivity? {
+internal fun Context.activity(): ComponentActivity? {
     var ctx: Context? = this
     while (ctx is ContextWrapper) {
         if (ctx is ComponentActivity) return ctx
@@ -903,7 +969,7 @@ private fun UpRow(
                         busy = true
                         scope.launch {
                             val next = !following
-                            runCatching { repo.follow(d.owner.mid, next) }
+                            attempt { repo.follow(d.owner.mid, next) }
                                 .onSuccess { following = next }
                                 .onFailure { showToast(context, actionError(tr("关注"), it)) }
                             busy = false

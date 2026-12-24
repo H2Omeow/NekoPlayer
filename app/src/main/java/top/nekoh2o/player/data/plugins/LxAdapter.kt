@@ -7,15 +7,27 @@ import kotlinx.serialization.json.*
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.AudioQuality
+import top.nekoh2o.player.data.repo.KugouRepository
+import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.ResolvedAudio
 import top.nekoh2o.player.lyric.LyricParser
 import java.io.IOException
 
+/** LX 脚本只会放歌：网易和酷狗的到官方那里搜，别的平台要用户自己装了能搜的订阅。 */
 class LxAdapter(context: Context) : CommonJsAdapter(context) {
     override suspend fun search(source: PluginSource, keyword: String, page: Int): PluginSearchPage {
+        val found = when (source.platform) {
+            "wy" -> MusicRepository().search(keyword, (page - 1) * PAGE, PAGE)
+            "kg" -> KugouRepository().search(keyword, page)
+            else -> return borrow(source, keyword, page)
+        }
+        return PluginSearchPage(found.mapNotNull { lxSong(source, it) }, found.size >= PAGE)
+    }
+
+    private suspend fun borrow(source: PluginSource, keyword: String, page: Int): PluginSearchPage {
         val platform = if (source.platform == "qq") "tx" else source.platform
         val catalog = PluginStore.sources().firstOrNull { it.plugin.format == "animemusic/1" && it.platform == platform }
-            ?: throw IOException(tr("LX 仅提供解析；请启用对应 Animemusic 来源以搜索歌曲"))
+            ?: throw IOException(tr("这个平台暂时搜不了歌，可以先在网易云或酷狗里搜"))
         val result = AnimemusicAdapter().search(catalog, keyword, page)
         return result.copy(songs = result.songs.map { song ->
             val raw = song.rawPluginItem()
@@ -54,5 +66,22 @@ class LxAdapter(context: Context) : CommonJsAdapter(context) {
         if (result == JsonNull) return emptyList()
         if (result is JsonPrimitive) return LyricParser.parse(result.content, null)
         return LyricParser.parse(result.jsonObject.string("lyric", "lrc"), result.jsonObject.string("tlyric", "translation"))
+    }
+
+    companion object {
+        private const val PAGE = 30
+
+        /** 官方搜到的歌换成脚本认识的样子。 */
+        internal fun lxSong(source: PluginSource, song: Song): Song? = pluginSong(source, buildJsonObject {
+            val kugou = source.platform == "kg"
+            put("source", source.platform)
+            put("id", if (kugou) song.hash else song.id.toString())
+            put("songId", song.id.toString()); put("songmid", song.id.toString())
+            put("name", song.nm); put("singer", song.ar)
+            if (kugou) {
+                put("hash", song.hash); put("albumId", song.albumId); put("album_audio_id", song.albumAudioId.toString())
+            }
+            song.pc?.let { put("artwork", it) }
+        })
     }
 }

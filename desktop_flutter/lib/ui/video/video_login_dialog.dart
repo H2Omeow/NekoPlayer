@@ -27,6 +27,7 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
   bool expired = false;
   bool busy = false;
   Timer? poller;
+  bool polling = false;
   final cookieController = TextEditingController();
 
   @override
@@ -56,7 +57,9 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
         status = '打开哔哩哔哩 App 扫一扫';
       });
       poller = Timer.periodic(const Duration(seconds: 2), (_) async {
-        if (ticket == null) return;
+        // 网络慢时上一次还没回来就不再问：两次都回答「成功」会把后面的页面也关掉
+        if (ticket == null || polling) return;
+        polling = true;
         try {
           final result = await widget.client.qrPoll(ticket!.key);
           if (!mounted) return;
@@ -81,6 +84,8 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
           }
         } catch (_) {
           // 轮询失败继续重试
+        } finally {
+          polling = false;
         }
       });
     } catch (failure) {
@@ -88,18 +93,19 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
     }
   }
 
-  Future<void> _import(String cookie, {bool quiet = false}) async {
+  /// 能用就登录并关掉窗口，返回 true。
+  Future<bool> _import(String cookie, {bool quiet = false}) async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final session = widget.client.session;
+    final (previous, account) = (session.cookieHeader, session.account);
     await session.importCookie(cookie);
     await widget.client.refreshAccount();
     if (!session.account.isLogin) {
-      // 服务端不认这份 Cookie（过期或抄错），不能当成登录成功
-      await session.logout();
-      if (quiet) return;
-      messenger.showSnackBar(SnackBar(content: Text(tr('Cookie 无效或已过期，请重新获取'))));
-      return;
+      // 服务端不认这份 Cookie（过期或抄错），不能当成登录成功；原来登录着的也不能被它顶掉
+      previous.isEmpty ? await session.logout() : await session.restore(previous, account);
+      if (!quiet) messenger.showSnackBar(SnackBar(content: Text(tr('Cookie 无效或已过期，请重新获取'))));
+      return false;
     }
     if (session.csrf.isEmpty) {
       messenger.showSnackBar(
@@ -107,6 +113,7 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
       );
     }
     if (mounted) navigator.pop();
+    return true;
   }
 
   /// 用浏览器里已经登录的 B 站账号，读哪个由用户选。
@@ -145,8 +152,7 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
       }
       // 同一个浏览器里登录过几个账号：先试第一个能用的
       for (final login in found) {
-        await _import(login.cookie, quiet: login != found.last);
-        if (!mounted || widget.client.session.account.isLogin) return;
+        if (await _import(login.cookie, quiet: login != found.last) || !mounted) return;
       }
     } catch (_) {
       say(tr('读取浏览器失败，请改用扫码。'));
@@ -166,6 +172,8 @@ class _BiliLoginDialogState extends State<BiliLoginDialog> {
           IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close, size: 18)),
         ],
       ),
+      // 窗口矮的时候放不下，要能滚动
+      scrollable: true,
       content: SizedBox(
         width: 340,
         child: Column(

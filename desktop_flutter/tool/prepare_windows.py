@@ -46,9 +46,23 @@ def forwarder_definitions(exports):
         raise ValueError("ANGLE exports do not provide the required EGL/GLES interface")
     return {
         library: f"LIBRARY {library}.dll\nEXPORTS\n" + "".join(
-            f"  {public}=av_libglesv2.{native}\n" for public, native in sorted(symbols.items())
+            f"  {public}\n" if public == "eglQueryString" else f"  {public}=av_libglesv2.{native}\n"
+            for public, native in sorted(symbols.items())
         ) for library, symbols in (("libEGL", egl), ("libGLESv2", gles))
     }
+
+
+def egl_query_objects(exports, angle, machine):
+    """Our own eglQueryString (see native/egl_query_string.c) and what it calls in the runtime."""
+    definition = angle / "av_libglesv2.def"
+    definition.write_text("LIBRARY av_libglesv2.dll\nEXPORTS\n" + "".join(
+        f"  {name}\n" for name in exports if name.startswith("EGL_")))
+    library = angle / "av_libglesv2.lib"
+    subprocess.run(["lib.exe", "/nologo", "/machine:" + machine, "/def:" + str(definition), "/out:" + str(library)], check=True)
+    compiled = angle / "egl_query_string.obj"
+    subprocess.run(["cl.exe", "/nologo", "/c", "/O2", "/GS-", "/W4", "/WX", "/Zl", "/Fo" + str(compiled),
+                    str(ROOT / "native/egl_query_string.c")], check=True)
+    return [str(compiled), str(library)]
 
 
 def prepare_angle(target, directory):
@@ -70,10 +84,12 @@ def prepare_angle(target, directory):
     exports = re.findall(r"^\s*\d+\s+[\dA-Fa-f]+\s+[\dA-Fa-f]+\s+(\w+)", output, re.MULTILINE)
     (angle / "lib").mkdir(exist_ok=True)
     machine = "ARM64" if arch == "arm64" else "X64"
+    query = egl_query_objects(exports, angle, machine)
     for library, definition in forwarder_definitions(exports).items():
         source = angle / (library + ".def")
         source.write_text(definition)
         subprocess.run(["link.exe", "/nologo", "/dll", "/noentry", "/nodefaultlib", "/machine:" + machine,
+                        *(query if library == "libEGL" else []),
                         "/def:" + str(source), "/out:" + str(angle / (library + ".dll")),
                         "/implib:" + str(angle / "lib" / (library + ".dll.lib"))], check=True)
     verify(target, list(angle.glob("*.dll")))

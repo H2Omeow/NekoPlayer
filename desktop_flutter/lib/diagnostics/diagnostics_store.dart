@@ -4,7 +4,10 @@ import 'dart:io';
 import 'package:path/path.dart' as paths;
 
 import 'app_info.dart';
+import 'frame_stats.dart';
 import '../i18n/tr.dart';
+import '../performance_profile.dart';
+import '../playback/desktop_renderer.dart';
 
 class DiagnosticFile {
   const DiagnosticFile({
@@ -87,12 +90,24 @@ class DiagnosticsStore {
 
   /// All text logs and crash sidecars concatenated into one report.
   Future<String> exportText() async {
+    final device = await DevicePerformance.detect();
+    final frames = FrameStats.summary;
     final buffer = StringBuffer()
       ..writeln('NekoPlayer diagnostics export')
       ..writeln('version: $appVersion')
       ..writeln('exported: ${DateTime.now().toIso8601String()}')
       ..writeln(
         'os: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      )
+      ..writeln(
+        'display: ${device.resolutionLabel}, ${(device.devicePixelRatio * 100).round()}%, ${device.refreshRate.round()} Hz',
+      )
+      ..writeln('gpu: ${device.gpu}${device.displayGpu.isEmpty ? '' : ', display on ${device.displayGpu}'}')
+      ..writeln('renderer: ${runningRenderer.name}')
+      ..writeln(
+        frames == null
+            ? 'frames: -'
+            : 'frames: ${frames.count}, build ${frames.build} ms, raster ${frames.raster} ms, slowest 5% over ${frames.slow} ms',
       )
       ..writeln();
     final files = list().where((entry) => !entry.binary).toList().reversed;

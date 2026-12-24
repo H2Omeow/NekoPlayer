@@ -218,14 +218,17 @@ bool VideoOutput::RegisterPixelTexture() {
   if (pixel_texture_) return true;
   auto pixels = std::make_shared<PixelTexture>();
   auto texture = std::make_shared<flutter::TextureVariant>(
-      flutter::PixelBufferTexture(
-          [pixels](auto, auto) { return pixels->Acquire(); }));
+      flutter::PixelBufferTexture([pixels, wakeup = texture_wakeup_](auto, auto) {
+        wakeup->frame_taken = true;
+        return pixels->Acquire();
+      }));
   const auto id = registrar_->texture_registrar()->RegisterTexture(texture.get());
   if (id <= 0) return false;
   ReleaseTexture();
   texture_ = std::move(texture);
   texture_id_ = id;
   pixel_texture_ = std::move(pixels);
+  texture_wakeup_->frame_taken = true;
   readback_ = surface_manager_ != nullptr;
   report_frame_ = true;
   if (readback_) {
@@ -266,6 +269,8 @@ bool VideoOutput::Resize() {
                 kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
                 [frame, descriptor, wakeup = texture_wakeup_](auto, auto)
                     -> const FlutterDesktopGpuSurfaceDescriptor* {
+                  // Before the copy: a frame drawn during it still gets shown.
+                  wakeup->frame_taken = true;
                   if (frame->failed) return nullptr;
                   if (frame->CopyForFlutter()) return descriptor.get();
                   if (!frame->failed.exchange(true)) {
@@ -283,6 +288,7 @@ bool VideoOutput::Resize() {
           texture_ = std::move(texture);
           texture_id_ = id;
           shared_frame_ = frame;
+          texture_wakeup_->frame_taken = true;
           report_frame_ = true;
         }
       }
@@ -378,7 +384,11 @@ void VideoOutput::Render(bool redraw) {
     report_frame_ = false;
     texture_update_callback_(texture_id_, output_size_.width, output_size_.height);
   }
-  registrar_->texture_registrar()->MarkTextureFrameAvailable(texture_id_);
+  // The previous announcement is still waiting: whenever Flutter paints the
+  // video again it fetches the newest picture anyway.
+  if (texture_wakeup_->frame_taken.exchange(false)) {
+    registrar_->texture_registrar()->MarkTextureFrameAvailable(texture_id_);
+  }
 }
 
 size_t VideoOutput::PixelFrame::Prepare(software_video::Size size) {

@@ -1,5 +1,8 @@
+import 'dart:ui' show FrameTiming;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/appearance_controller.dart';
+import 'package:nekoplayer_desktop/diagnostics/frame_stats.dart';
 import 'package:nekoplayer_desktop/performance_profile.dart';
 
 DevicePerformance device({
@@ -7,12 +10,14 @@ DevicePerformance device({
   int height = 1080,
   double dpr = 1,
   bool integrated = true,
+  String gpu = '',
 }) => DevicePerformance(
   physicalWidth: width,
   physicalHeight: height,
   devicePixelRatio: dpr,
   refreshRate: 60,
   integrated: integrated,
+  gpu: gpu,
 );
 
 void main() {
@@ -45,6 +50,32 @@ void main() {
         device(integrated: false).recommendedLyricsTier,
         LyricsQualityTier.balanced,
       );
+    });
+
+    test('2K screens are only heavy for a known integrated GPU', () {
+      bool reduced({bool integrated = true, String gpu = 'Intel(R) HD Graphics 530'}) =>
+          device(width: 2560, height: 1440, integrated: integrated, gpu: gpu).shouldReduceUiEffects;
+      expect(reduced(), isTrue);
+      expect(reduced(integrated: false, gpu: 'NVIDIA GeForce GTX 1660 SUPER'), isFalse);
+      expect(reduced(gpu: ''), isFalse);
+    });
+
+    test('frame times are reported once there are enough frames', () {
+      FrameTiming frame(int build, int raster) => FrameTiming(
+        vsyncStart: 0,
+        buildStart: 0,
+        buildFinish: build,
+        rasterStart: build,
+        rasterFinish: build + raster,
+        rasterFinishWallTime: build + raster,
+      );
+      FrameStats.add([for (var i = 0; i < 20; i++) frame(2000, 8000)]);
+      expect(FrameStats.summary, isNull);
+      FrameStats.add([
+        for (var i = 0; i < 560; i++) frame(2000, 8000),
+        for (var i = 0; i < 40; i++) frame(4000, 30000),
+      ]);
+      expect(FrameStats.summary, (count: 600, build: 2.0, raster: 8.0, slow: 34.0));
     });
 
     test('unknown resolution has a stable placeholder', () {

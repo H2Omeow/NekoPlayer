@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +76,10 @@ fun SklandWebLoginDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                                 loadUrl("https://user.hypergryph.com/")
                                 webView = this
                             }
+                        },
+                        onRelease = { view ->
+                            view.stopLoading()
+                            view.destroy()
                         }
                     )
                 }
@@ -85,16 +88,6 @@ fun SklandWebLoginDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("关闭")) } }
     )
-
-    DisposableEffect(webView) {
-        onDispose {
-            webView?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                destroy()
-            }
-        }
-    }
 
     LaunchedEffect(webView) {
         val view = webView ?: return@LaunchedEffect

@@ -1,13 +1,13 @@
 #pragma once
 
-#include <flutter/binary_messenger.h>
+#include <flutter/flutter_engine.h>
 #include <windows.h>
 
 #include <memory>
 
 class DesktopIntegration {
  public:
-  DesktopIntegration(flutter::BinaryMessenger* messenger, HWND window);
+  DesktopIntegration(flutter::FlutterEngine* engine, HWND window);
   ~DesktopIntegration();
   bool HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
 

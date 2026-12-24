@@ -28,6 +28,9 @@ import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.components.SectionHeader
 import top.nekoh2o.player.ui.components.SongActions
 import top.nekoh2o.player.ui.components.SongRow
+import top.nekoh2o.player.ui.festival.Festival
+import top.nekoh2o.player.ui.festival.Lanterns
+import top.nekoh2o.player.ui.festival.NewYearHome
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
 import java.util.Calendar
@@ -35,21 +38,36 @@ import java.util.Calendar
 @Composable
 fun HomeScreen(
     vm: PlayerViewModel,
+    festival: Festival,
+    /** 被全屏播放器盖住时是 false。 */
+    visible: Boolean,
     onOpenFullPlayer: () -> Unit,
     onBrowse: () -> Unit,
-    onOpenLibrary: (LibraryTab) -> Unit
+    onOpenLibrary: (LibraryTab) -> Unit,
+    onLogin: () -> Unit,
+    /** 去云存储的「额度」。 */
+    onSeeCards: () -> Unit
 ) {
     val state by vm.ui.collectAsState()
     var addTarget by remember { mutableStateOf<top.nekoh2o.player.data.model.Song?>(null) }
     val actions = remember(vm) { vm.songActions { addTarget = it } }
     HomeContent(
         state = state,
-        greeting = greeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)),
+        greeting = if (festival.arrived) tr("新年好") else greeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)),
         actions = actions,
         onOpenFullPlayer = onOpenFullPlayer,
         onTogglePlay = vm::togglePlay,
         onBrowse = onBrowse,
-        onOpenLibrary = onOpenLibrary
+        onOpenLibrary = onOpenLibrary,
+        festive = festival.themed,
+        countdown = festival.time?.let { time ->
+            {
+                NewYearHome(
+                    vm, festival, time, visible, onLogin, onSeeCards,
+                    Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)
+                )
+            }
+        }
     )
     addTarget?.let { song -> AddToPlaylistDialog(vm, song) { addTarget = null } }
 }
@@ -69,14 +87,24 @@ fun HomeContent(
     onOpenFullPlayer: () -> Unit,
     onTogglePlay: () -> Unit,
     onBrowse: () -> Unit,
-    onOpenLibrary: (LibraryTab) -> Unit
+    onOpenLibrary: (LibraryTab) -> Unit,
+    festive: Boolean = false,
+    /** 跨年倒计时，元旦前后才有。 */
+    countdown: (@Composable () -> Unit)? = null
 ) {
     val recent = state.history.take(12)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = NekoSpace.xl)
     ) {
-        item { ScreenHeader(greeting, subtitle = tr("让喜欢的音乐，陪你一会儿")) }
+        item {
+            Box(Modifier.fillMaxWidth()) {
+                ScreenHeader(greeting, subtitle = tr("让喜欢的音乐，陪你一会儿"))
+                // 有倒计时的时候灯笼挂在那张卡片上
+                if (festive && countdown == null) Lanterns(Modifier.align(Alignment.TopEnd).padding(end = NekoSpace.xl))
+            }
+        }
+        if (countdown != null) item(key = "countdown") { countdown() }
         item {
             NowPlayingCard(
                 state = state,

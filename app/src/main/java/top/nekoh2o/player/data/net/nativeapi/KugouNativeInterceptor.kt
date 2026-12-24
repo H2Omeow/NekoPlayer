@@ -37,6 +37,8 @@ class KugouNativeInterceptor(private val sessions: KugouSessionStore) : Intercep
         val now=System.currentTimeMillis();val seconds=now/1000;val mid=cookie("KUGOU_API_MID");val token=cookie("token")
         val uid=cookie("userid").ifBlank { "0" };val dfid=cookie("dfid").ifBlank { "-" }
         fun key(data: Any)=Crypto.md5(appid.toString()+salt(lite)+ver+data)
+        // 取歌曲和 MV 地址时要带的校验值
+        fun trackKey(hash: String)=Crypto.md5(hash+(if(lite) "185672dd44712f60bb1736df5a377e82" else "57ae12eb6890223e355ccfcb74edf70d")+appid+mid+uid)
         fun rawRsa(data: JsonObject)=Crypto.rsa(data.toString().toByteArray(),rsa,padEnd=true).uppercase()
         var host="https://gateway.kugou.com";var path="";var method="GET";var router="";var web=false;var clear=false;var sign=true
         val params=linkedMapOf<String,Any?>();var data: JsonElement?=null;var rawBody: String?=null
@@ -97,6 +99,11 @@ class KugouNativeInterceptor(private val sessions: KugouSessionStore) : Intercep
                 query("keyword" to arg("keywords"),"page" to number("page",1),"pagesize" to number("pagesize",30),"platform" to "WebFilter",
                     "appid" to 1014,"srcappid" to 2919,"clientver" to 20000,"clienttime" to now,"mid" to now,"uuid" to now,"dfid" to "-")
             }
+            "search/mv" -> { path="/v1/search/mv";router="complexsearch.kugou.com"
+                query("albumhide" to 0,"iscorrection" to 1,"keyword" to arg("keywords"),"nocollect" to 0,"page" to number("page",1),
+                    "pagesize" to number("pagesize",30),"platform" to "AndroidFilter") }
+            "video/url" -> { path="/v2/interface/index";router="trackermv.kugou.com"
+                query("backupdomain" to 1,"cmd" to 123,"ext" to "mp4","ismp3" to 0,"hash" to arg("hash"),"pid" to 1,"type" to 1,"key" to trackKey(arg("hash"))) }
             "search/suggest" -> { path="/v2/getSearchTip";router="searchtip.kugou.com";query("keyword" to arg("keywords"),"AlbumTipCount" to 10,"CorrectTipCount" to 10,"MVTipCount" to 10,"MusicTipCount" to 10,"radiotip" to 1) }
             "search/lyric" -> { host="https://lyrics.kugou.com";path="/v1/search";clear=true
                 query("album_audio_id" to number("album_audio_id"),"appid" to appid,"clientver" to ver,"duration" to 0,"hash" to arg("hash"),"keyword" to arg("keywords"),"lrctxt" to 1,"man" to "no") }
@@ -107,7 +114,7 @@ class KugouNativeInterceptor(private val sessions: KugouSessionStore) : Intercep
                     "version" to 11430,"page_id" to if(lite) 967177915 else 151369488,"quality" to arg("quality","128"),"album_audio_id" to number("album_audio_id"),
                     "behavior" to arg("behavior","play"),"pid" to if(lite) 411 else 2,"cmd" to 26,"pidversion" to 3001,"IsFreePart" to 0,
                     "ppage_id" to if(lite) "356753938,823673182,967485191" else "463467626,350369493,788954147","cdnBackup" to 1,"module" to "","clientver" to 11430,
-                    "key" to Crypto.md5(arg("hash").lowercase()+(if(lite) "185672dd44712f60bb1736df5a377e82" else "57ae12eb6890223e355ccfcb74edf70d")+appid+mid+uid))
+                    "key" to trackKey(arg("hash").lowercase()))
             }
             "privilege/lite" -> { path="/v2/get_res_privilege/lite";router="media.store.kugou.com"
                 post(obj("appid" to appid,"area_code" to 1,"behavior" to arg("behavior","play"),"clientver" to ver,"need_hash_offset" to 1,"relate" to 1,"support_verify" to 1,

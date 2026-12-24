@@ -38,7 +38,7 @@ class FixtureRuntime implements PluginScriptRuntime {
     MusicPluginSource source,
     String method,
     List<Object?> args,
-  ) async => null;
+  ) async => source.lx ? 'https://audio.example/lx.mp3' : null;
 }
 
 Future<String> bundled() =>
@@ -154,6 +154,125 @@ void main() {
     },
   );
 
+  Future<PluginSubscriptions> open(MemoryStore store) async {
+    final subscriptions = PluginSubscriptions(store: store, bundled: bundled, runtime: FixtureRuntime());
+    addTearDown(subscriptions.dispose);
+    await subscriptions.initialize();
+    return subscriptions;
+  }
+
+  test('the built-in service is gone: its subscription starts off, but stays on if the user turns it on', () async {
+    final store = MemoryStore();
+    final fresh = await open(store);
+    expect(fresh.subscriptions.single.enabled, isFalse);
+    expect(fresh.sources, isEmpty);
+
+    // 1.8.3 存下的都是开着的，也没有这个标记
+    await fresh.setEnabled(fresh.subscriptions.single, true);
+    final chosen = store.value!;
+    store.value = jsonEncode((jsonDecode(chosen) as Map<String, dynamic>)..remove('gatewayOff'));
+    expect((await open(store)).subscriptions.single.enabled, isFalse);
+
+    store.value = chosen;
+    expect((await open(store)).sources, hasLength(7));
+  });
+
+  test('songs saved from the built-in sources play through the platforms themselves while it is off', () async {
+    const hash = 'ABCDEF0123456789ABCDEF0123456789';
+    OnlineSong saved(MusicProvider provider, String id) => OnlineSong(
+      provider: provider,
+      id: id,
+      title: '夜曲',
+      artist: '周杰伦',
+      albumAudioId: '32100650',
+    );
+    final store = MemoryStore();
+    final subscriptions = await open(store);
+    final requests = <CatalogRequest>[];
+    final catalog = NativeMusicCatalog(
+      subscriptions: subscriptions,
+      initializeSessions: false,
+      transport: (request) async {
+        requests.add(request);
+        return switch (request.uri.path) {
+          '/eapi/song/music/detail/get' => {
+            'code': 200,
+            'data': {
+              'h': {'size': 9},
+            },
+          },
+          '/eapi/song/enhance/player/url/v1' => {
+            'code': 200,
+            'data': [
+              {'url': 'https://audio.example/netease.mp3', 'level': 'exhigh'},
+            ],
+          },
+          '/v2/get_res_privilege/lite' => {
+            'status': 1,
+            'data': [
+              {
+                'quality': '320',
+                'hash': hash,
+                'publish': 1,
+                'info': {'filesize': 9},
+              },
+            ],
+          },
+          '/v5/url' => {
+            'status': 1,
+            'url': ['https://audio.example/kugou.mp3'],
+          },
+          '/v1/index.php/music/url' => {'code': 200, 'url': 'https://audio.example/gateway.mp3', 'quality': '320k'},
+          _ => throw StateError('${request.uri}'),
+        };
+      },
+    );
+    Future<String> play(OnlineSong song) async => (await catalog.resolve(song)).uri.path;
+
+    final netease = saved(MusicProvider.gatewayNetease, '347230');
+    expect(await play(netease), '/netease.mp3');
+    expect(netease.key, 'animemusic-wy:347230', reason: '歌自己记的来源不变');
+    expect(await play(saved(MusicProvider.gatewayKugou, hash)), '/kugou.mp3');
+    expect(requests.last.uri.queryParameters['album_audio_id'], '32100650');
+
+    // 没有官方接口，或者编号不是那个平台的
+    final gone = throwsA(isA<MusicSearchException>().having((e) => e.message, '原因', contains('内置音源的服务已经停了')));
+    final tencent = saved(MusicProvider.gatewayTencent, '003abc');
+    await expectLater(catalog.resolve(tencent), gone);
+    await expectLater(catalog.downloadable(tencent), gone);
+    await expectLater(catalog.resolve(saved(MusicProvider.gatewayNetease, 'abc')), gone);
+    await expectLater(catalog.resolve(saved(MusicProvider.gatewayKugou, '12')), gone);
+
+    // 自己装的脚本音源支持这个平台就照样能放
+    await subscriptions.save(
+      MusicSubscription(
+        url: Uri.parse('https://example.test/lx.js'),
+        sources: [
+          MusicPluginSource.fromScript(
+            {
+              'format': 'lx',
+              'platform': 'LX',
+              'capabilities': <String>[],
+              'sources': {
+                'tx': {
+                  'actions': ['musicUrl'],
+                  'qualitys': ['320k'],
+                },
+              },
+            },
+            Uri.parse('https://example.test/lx.js'),
+            'script',
+          ),
+        ],
+      ),
+    );
+    expect(await play(tencent), '/lx.mp3');
+
+    // 用户自己又把它打开，就还走原来的接口
+    await subscriptions.setEnabled(subscriptions.subscriptions.firstWhere((item) => item.builtin), true);
+    expect(await play(netease), '/gateway.mp3');
+  });
+
   test(
     'corrupt persistence remains untouched and subscriptions cannot be written',
     () async {
@@ -166,7 +285,7 @@ void main() {
       addTearDown(subscriptions.dispose);
       await subscriptions.initialize();
       expect(subscriptions.readable, isFalse);
-      expect(subscriptions.sources, hasLength(7));
+      expect(subscriptions.subscriptions.single.sources, hasLength(7));
       await expectLater(
         subscriptions.setEnabled(subscriptions.subscriptions.single, false),
         throwsStateError,

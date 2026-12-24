@@ -375,7 +375,7 @@ class _AccountMusicPageState extends State<AccountMusicPage> {
             children: [
               FilledButton.icon(
                 onPressed: () =>
-                    widget.player.play(songs.map(Track.fromOnline).toList(), 0),
+                    widget.player.play(songs.map(Track.fromOnline).toList(), 0, skip: true),
                 icon: const Icon(Icons.play_arrow_rounded),
                 label: Text(
                   tr('播放已加载的 {count} 首', {'count': songs.length}),
@@ -488,7 +488,7 @@ class _AccountMusicPageState extends State<AccountMusicPage> {
         toolbarHeight: topLevel ? 76 : null,
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([widget.player, widget.player.engine]),
+        listenable: Listenable.merge([widget.player, widget.player.engine.status]),
         builder: (context, _) => CustomScrollView(
           slivers: [
             SliverPadding(

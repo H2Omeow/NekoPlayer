@@ -112,11 +112,28 @@ class BiliDownloads extends ChangeNotifier {
   DownloadCancellation? _cancellation;
   bool _running = false;
   bool _disposed = false;
+  final _swept = <String>{};
 
   void add(BiliDownloadTask task) {
     _tasks.add(task);
     _notify();
+    if (_swept.add(task.directory)) unawaited(_sweep(task.directory));
     unawaited(_drain());
+  }
+
+  /// 上次没下完就退出留下的临时文件：任务不记下来，接不上了，隔天就清掉。
+  Future<void> _sweep(String directory) async {
+    final stale = RegExp(r'^\.nekoplayer-\d+-[0-9a-f]+-(video|audio|merged)[^/\\]*\.part$');
+    try {
+      await for (final file in Directory(directory).list(followLinks: false)) {
+        final name = paths.basename(file.path);
+        if (file is! File || !stale.hasMatch(name)) continue;
+        if (_tasks.any((task) => name.startsWith('.nekoplayer-${task.id}-'))) continue;
+        if (DateTime.now().difference((await file.stat()).modified) > const Duration(days: 1)) await file.delete();
+      }
+    } on FileSystemException {
+      // 清不掉不影响下载
+    }
   }
 
   void retry(BiliDownloadTask task) {

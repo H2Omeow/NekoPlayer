@@ -148,10 +148,9 @@ class KugouRepository(
         data.items("songs").ifEmpty { data.items("info") }.map(::song)
     }.orEmpty()
 
-    suspend fun search(keyword: String, page: Int = 1): List<Song> = optional {
+    suspend fun search(keyword: String, page: Int = 1): List<Song> =
         get("search", mapOf("keywords" to keyword, "page" to page.toString(), "pagesize" to "30"))
             .payload().let { it.items("lists").ifEmpty { it.items("info") } }.map(::song)
-    }.orEmpty()
 
     suspend fun searchSuggest(keyword: String): List<String> = optional {
         val data = get("search/suggest", mapOf("keywords" to keyword)).payload()
@@ -174,6 +173,11 @@ class KugouRepository(
             quality?.let { KgQualityItem(it, if (it == "flac") tr("无损") else it + " kbps", info.number("bitrate").toInt()) }
         }.distinctBy { it.quality }
     }.orEmpty()
+
+    suspend fun searchMv(keyword: String, page: Int): JsonObject =
+        get("search/mv", mapOf("keywords" to keyword, "page" to page.toString(), "pagesize" to "30")).payload()
+
+    suspend fun mvAddress(hash: String): JsonObject = get("video/url", mapOf("hash" to hash)).payload()
 
     suspend fun getLyric(hash: String): String? = optional {
         require(hash.matches(Regex("[a-fA-F0-9]{32}")))

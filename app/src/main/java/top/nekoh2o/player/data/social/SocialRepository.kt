@@ -15,9 +15,8 @@ import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class SocialRepository {
+class SocialRepository(private val api: SocialApi = ApiFactory.social) {
 
-    private val api = ApiFactory.social
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
     suspend fun presence(ids: List<String>): Set<String> {
@@ -62,11 +61,21 @@ class SocialRepository {
     suspend fun userShares(id: String): List<SocialShare> =
         call { api.userShares(id).also { check(it.code) }.shares }
 
-    suspend fun followers(id: String): List<SocialProfile> =
-        call { api.followers(id).also { check(it.code) }.users }
+    /** 粉丝（[followers] 为真）或关注的人，从第 [offset] 个开始的一页（[PAGE] 个）。 */
+    suspend fun people(id: String, followers: Boolean, offset: Int): SocialPeopleResp = call {
+        (if (followers) api.followers(id, offset, PAGE) else api.following(id, offset, PAGE)).also { check(it.code) }
+    }
 
-    suspend fun following(id: String): List<SocialProfile> =
-        call { api.following(id).also { check(it.code) }.users }
+    suspend fun myPlaylists(): List<SocialPlaylist> = call { api.myPlaylists().also { check(it.code) }.playlists }
+
+    /** 公开本机歌单 [localId]，或者把改动更新上去。 */
+    suspend fun publishPlaylist(localId: String, request: PublishPlaylistRequest): SocialPlaylist =
+        call { api.publishPlaylist(localId, request).also { check(it.code) }.playlist ?: throw SocialException(tr("操作失败")) }
+
+    suspend fun unpublishPlaylist(localId: String) = call { api.unpublishPlaylist(localId).also { check(it.code) } }
+
+    suspend fun playlist(id: String): SocialPlaylist =
+        call { api.playlist(id).also { check(it.code) }.playlist ?: throw SocialException(tr("歌单不存在或没有公开")) }
 
     suspend fun follow(id: String, following: Boolean): SocialFollowResp =
         call { (if (following) api.follow(id, FollowRequest(true)) else api.unfollow(id)).also { check(it.code) } }
@@ -97,14 +106,11 @@ class SocialRepository {
     suspend fun share(token: String): SocialShare =
         call { api.share(token).also { check(it.code) }.share ?: throw SocialException(tr("分享不存在")) }
 
-    suspend fun revokeShare(token: String): SocialShare =
-        call { api.revokeShare(token).also { check(it.code) }.share ?: throw SocialException(tr("分享不存在")) }
+    suspend fun preferences(): SocialPreferencesResp = call { api.preferences().also { check(it.code) } }
 
-    suspend fun preferences(): SocialPreferences =
-        call { api.preferences().also { check(it.code) }.preferences }
-
-    suspend fun savePreferences(prefs: SocialPreferences): SocialPreferences =
-        call { api.savePreferences(PreferencesRequest(prefs.dmPolicy, prefs.listening, prefs.activity)).also { check(it.code) }.preferences }
+    /** 只交改了的那一项：[key] 是 [SocialPreferences] 里的名字，或 [SocialScope] 里的一类。 */
+    suspend fun savePreference(key: String, value: String): SocialPreferencesResp =
+        call { api.savePreferences(mapOf(key to value)).also { check(it.code) } }
 
     suspend fun unread(): Int = call { api.unread().also { check(it.code) }.unread }
 
@@ -133,6 +139,11 @@ class SocialRepository {
         } catch (e: IOException) {
             throw SocialException(tr("网络连接失败，请检查网络"))
         }
+    }
+
+    companion object {
+        /** 关注列表一页多少人。 */
+        const val PAGE = 30
     }
 }
 
@@ -180,12 +191,15 @@ class SocialSseConnection internal constructor(private val call: okhttp3.Call) :
     }
 
     companion object {
+        private const val SILENCE_SECONDS = 70L
+
         fun open(): SocialSseConnection {
             val token = CookieStore.appTokenValue()
             if (token.isEmpty()) throw SocialException(tr("请先登录"), 401)
             val url = (ApiFactory.BASE + "social/events").toHttpUrl()
             val client = ApiFactory.client().newBuilder()
-                .readTimeout(0, TimeUnit.MILLISECONDS)
+                // 服务器每二十秒左右发一次心跳；这么久什么都没有，就是断了却没人通知，得重连
+                .readTimeout(SILENCE_SECONDS, TimeUnit.SECONDS)
                 .callTimeout(0, TimeUnit.MILLISECONDS)
                 .build()
             val request = Request.Builder()

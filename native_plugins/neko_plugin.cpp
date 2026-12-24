@@ -18,7 +18,7 @@ constexpr size_t kMemoryLimit = 32 * 1024 * 1024;
 constexpr size_t kStackLimit = 512 * 1024;
 constexpr size_t kJobLimit = 1024;
 constexpr char kOutOfMemory[] = "{\"ok\":false,\"error\":\"out of memory\"}";
-constexpr char kTimeout[] = "{\"ok\":false,\"error\":\"eval exceeded 750 ms\"}";
+constexpr char kTimeout[] = "{\"ok\":false,\"error\":\"eval exceeded its time limit\"}";
 constexpr char kJobLimitError[] = "{\"ok\":false,\"error\":\"pending promise jobs exceeded 1024\"}";
 constexpr char kPendingError[] = "{\"ok\":false,\"error\":\"VM has pending jobs after a failed eval; close and recreate it\"}";
 
@@ -66,6 +66,12 @@ struct Vm {
     }
   }
 };
+
+// Parsing alone takes a slow phone seconds for the 1.2 MB bundled runtime, so large sources
+// get 5 ms more per KiB. Small ones, endless loops included, still stop after 750 ms.
+std::chrono::milliseconds time_limit(size_t length) {
+  return std::chrono::milliseconds(750 + static_cast<long long>(length / 1024) * 5);
+}
 
 int interrupt(JSRuntime *, void *opaque) {
   auto &vm = *static_cast<Vm *>(opaque);
@@ -179,7 +185,7 @@ const char *neko::eval_utf8(void *handle, const char *source, size_t length) {
     if (vm.terminal_error) return vm.terminal_error;
     if (!source) return "{\"ok\":false,\"error\":\"source is null\"}";
     vm.clear_rejections();
-    vm.deadline = Clock::now() + std::chrono::milliseconds(750);
+    vm.deadline = Clock::now() + time_limit(length);
     vm.timed_out = false;
     vm.host_oom = false;
     vm.active = true;

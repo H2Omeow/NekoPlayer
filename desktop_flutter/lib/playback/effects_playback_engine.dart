@@ -1,4 +1,3 @@
-import '../i18n/tr.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/audio_effects.dart';
 import '../domain/library.dart';
 import '../domain/online_music.dart';
+import '../i18n/tr.dart';
 import 'dsp_playback_engine.dart';
 import 'playback_engine.dart';
 
@@ -45,7 +45,19 @@ class EffectsPlaybackEngine extends PlaybackEngine {
   bool changing = false;
   String? effectsError;
   bool _settingsReadable = true;
+  @override
+  Object? get extraStatus => (changing, effects, effectsError);
   Future<void> _writes = Future.value();
+  Future<void> _commands = Future.value();
+
+  /// 换内核和换歌一个一个来，不然原来的内核会在后面接着响。
+  Future<void> _inOrder(Future<void> Function() action) {
+    final command = _commands.then((_) async {
+      if (!_disposed) await action();
+    });
+    _commands = command.catchError((Object _) {});
+    return command;
+  }
 
   Future<void> initializeEffects() async {
     try {
@@ -68,47 +80,49 @@ class EffectsPlaybackEngine extends PlaybackEngine {
     effectsError = null;
     notifyListeners();
     final previous = effects;
-    final old = active;
-    final target = next.enabled ? professional : normal;
-    final wasPlaying = old.playing;
-    final offset = old.position;
-    final selected = old.index;
     try {
-      professional.configure(next);
-      if (next.enabled != previous.enabled && _tracks.isNotEmpty) {
-        await old.pause();
-        try {
-          await target.open(_tracks, selected, play: false);
-          if (offset > Duration.zero) await target.seek(offset);
-          if (wasPlaying) await target.toggle();
-        } catch (_) {
-          if (next.enabled) {
-            await professional.stop();
-          } else {
-            await normal.pause();
-          }
-          if (wasPlaying && !old.playing) await old.toggle();
-          rethrow;
-        }
-      }
-      effects = next;
-      if (!next.enabled && previous.enabled) await professional.stop();
-      if (_settingsReadable) {
-        final encoded = jsonEncode(effects.toJson());
-        final write = _writes.then((_) => _writeSettings(encoded));
-        _writes = write.catchError((Object _) {});
-        try {
-          await write;
-        } catch (_) {
-          effectsError = tr('音效已应用，但设置保存失败。');
-        }
-      }
+      await _inOrder(() => _apply(next, previous));
     } catch (_) {
       professional.configure(previous);
       effectsError = tr('音效切换失败，已保留原播放模式。请确认同架构解码组件完整，且音频设备可用。');
     } finally {
       changing = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> _apply(AudioEffects next, AudioEffects previous) async {
+    final old = active;
+    final target = next.enabled ? professional : normal;
+    final wasPlaying = old.playing;
+    final offset = old.position;
+    final selected = old.index;
+    professional.configure(next);
+    if (next.enabled != previous.enabled && _tracks.isNotEmpty) {
+      await old.pause();
+      try {
+        await target.open(_tracks, selected, play: false, start: offset);
+        if (wasPlaying) await target.toggle();
+      } catch (_) {
+        if (next.enabled) {
+          await professional.stop();
+        } else {
+          await normal.pause();
+        }
+        if (wasPlaying && !old.playing) await old.toggle();
+        rethrow;
+      }
+    }
+    effects = next;
+    if (!next.enabled && previous.enabled) await professional.stop();
+    if (!_settingsReadable) return;
+    final encoded = jsonEncode(effects.toJson());
+    final write = _writes.then((_) => _writeSettings(encoded));
+    _writes = write.catchError((Object _) {});
+    try {
+      await write;
+    } catch (_) {
+      effectsError = tr('音效已应用，但设置保存失败。');
     }
   }
 
@@ -130,7 +144,11 @@ class EffectsPlaybackEngine extends PlaybackEngine {
   @override
   bool get buffering => changing || active.buffering;
   @override
+  bool get loading => active.loading;
+  @override
   Duration get position => active.position;
+  @override
+  Duration get livePosition => active.livePosition;
   @override
   Duration get duration => active.duration;
   @override
@@ -142,41 +160,72 @@ class EffectsPlaybackEngine extends PlaybackEngine {
   @override
   String? get currentPath => active.currentPath;
   @override
+  Track? get currentTrack => active.currentTrack;
+  @override
   ResolvedAudio? get currentAudio => active.currentAudio;
   @override
   String? get error => active.error;
   @override
-  Future<void> open(List<Track> tracks, int index, {bool play = true}) async {
-    if (changing) throw StateError('Audio effects switch in progress');
-    await active.open(tracks, index, play: play);
-    _tracks = List.of(tracks);
+  void clearError() => active.clearError();
+
+  @override
+  set onNotice(void Function(String message)? value) {
+    super.onNotice = value;
+    normal.onNotice = value;
+    professional.onNotice = value;
   }
 
   @override
-  Future<void> replaceQueue(List<Track> tracks, int index) async {
-    if (changing) throw StateError('Audio effects switch in progress');
+  set keepGoing(bool value) {
+    super.keepGoing = value;
+    normal.keepGoing = value;
+    professional.keepGoing = value;
+  }
+
+  @override
+  Future<void> open(
+    List<Track> tracks,
+    int index, {
+    bool play = true,
+    Duration start = Duration.zero,
+    bool skip = false,
+  }) => _inOrder(() async {
+    await active.open(tracks, index, play: play, start: start, skip: skip);
+    _tracks = List.of(tracks);
+  });
+
+  @override
+  void giveUp() => active.giveUp();
+
+  @override
+  Future<void> replaceQueue(List<Track> tracks, int index) => _inOrder(() async {
     await active.replaceQueue(tracks, index);
     _tracks = List.of(tracks);
-  }
+  });
 
   @override
-  Future<void> clearQueue() async {
-    if (changing) throw StateError('Audio effects switch in progress');
-    await normal.clearQueue();
-    await professional.clearQueue();
-    _tracks = [];
+  Future<void> clearQueue() {
+    giveUp();
+    return _inOrder(() async {
+      await normal.clearQueue();
+      await professional.clearQueue();
+      _tracks = [];
+    });
   }
 
+  /// 正在换内核时等它换完，平时马上生效。
+  Future<void> _now(Future<void> Function() action) => changing ? _inOrder(action) : action();
+
   @override
-  Future<void> toggle() => active.toggle();
+  Future<void> toggle() => _now(() => active.toggle());
   @override
-  Future<void> pause() => active.pause();
+  Future<void> pause() => _now(() => active.pause());
   @override
-  Future<void> next() => active.next();
+  Future<void> next() => _inOrder(() => active.next());
   @override
-  Future<void> previous() => active.previous();
+  Future<void> previous() => _inOrder(() => active.previous());
   @override
-  Future<void> seek(Duration position) => active.seek(position);
+  Future<void> seek(Duration position) => _inOrder(() => active.seek(position));
   @override
   Future<void> setVolume(double value) async {
     await normal.setVolume(value);

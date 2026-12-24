@@ -23,7 +23,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.serialization.json.*
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.plugins.MusicPlugin
+import top.nekoh2o.player.data.plugins.PluginSubscription
 import top.nekoh2o.player.ui.components.DetailTopBar
 import top.nekoh2o.player.ui.components.NekoChip
 import top.nekoh2o.player.ui.components.PageContentPadding
@@ -66,7 +68,7 @@ fun PluginManagerScreen(onBack: () -> Unit, manager: PluginManagerViewModel = vi
                 item {
                     SettingsSection(
                         title = tr("添加订阅或脚本"),
-                        description = tr("支持 Animemusic、MusicFree / Baka CommonJS 和 LX。LX 通过已启用的对应 Animemusic 来源搜索。")
+                        description = tr("支持 Animemusic、MusicFree / Baka CommonJS 和 LX。LX 脚本只负责播放，搜歌用网易云和酷狗的。")
                     ) {
                         Column(
                             Modifier.padding(NekoSpace.lg),
@@ -98,38 +100,14 @@ fun PluginManagerScreen(onBack: () -> Unit, manager: PluginManagerViewModel = vi
                     }
                 }
                 items(state.subscriptions, key = { it.id }) { subscription ->
-                    SettingsSection(
-                        title = subscription.name,
-                        description = subscription.location.ifBlank { null }
-                    ) {
-                        SettingsSwitchTile(
-                            title = tr("启用订阅"),
-                            subtitle = if (subscription.builtIn) tr("内置 · 免登录") else tr("外部订阅 / 脚本"),
-                            checked = subscription.enabled,
-                            onCheckedChange = { manager.enableSubscription(subscription.id, it) },
-                            enabled = !status.busy
-                        )
-                        state.plugins.filter { it.subscriptionId == subscription.id }.forEach { plugin ->
-                            SettingsSwitchTile(
-                                title = plugin.name,
-                                subtitle = tr("{format} · {version}", "format" to plugin.format, "version" to plugin.version.ifBlank { tr("未标注版本") }),
-                                checked = plugin.enabled,
-                                onCheckedChange = { manager.enablePlugin(plugin.id, it) },
-                                enabled = !status.busy && subscription.enabled
-                            )
-                            if (plugin.format != "animemusic/1") {
-                                SettingsTile(title = tr("配置 {name} 的变量", "name" to plugin.name), enabled = !status.busy, onClick = { configuring = plugin })
-                            }
-                        }
-                        Row(Modifier.padding(horizontal = NekoSpace.sm)) {
-                            TextButton(onClick = { manager.update(subscription.id) }, enabled = !status.busy) { Text(tr("更新")) }
-                            if (!subscription.builtIn) TextButton(
-                                onClick = { deleting = subscription.id },
-                                enabled = !status.busy,
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                            ) { Text(tr("删除")) }
-                        }
-                    }
+                    SubscriptionCard(
+                        subscription, state.plugins.filter { it.subscriptionId == subscription.id }, status.busy,
+                        onEnable = { manager.enableSubscription(subscription.id, it) },
+                        onEnablePlugin = { plugin, on -> manager.enablePlugin(plugin.id, on) },
+                        onConfigure = { configuring = it },
+                        onUpdate = { manager.update(subscription.id) },
+                        onDelete = { deleting = subscription.id }
+                    )
                 }
             }
         }
@@ -144,6 +122,57 @@ fun PluginManagerScreen(onBack: () -> Unit, manager: PluginManagerViewModel = vi
     configuring?.let { plugin -> PluginVariablesDialog(plugin, onDismiss = { configuring = null }) { values ->
         manager.configure(plugin.id, values); configuring = null
     } }
+}
+
+/** 一个订阅：开关、里面的音源、更新和删除。 */
+@Composable
+internal fun SubscriptionCard(
+    subscription: PluginSubscription,
+    plugins: List<MusicPlugin>,
+    busy: Boolean,
+    onEnable: (Boolean) -> Unit,
+    onEnablePlugin: (MusicPlugin, Boolean) -> Unit,
+    onConfigure: (MusicPlugin) -> Unit,
+    onUpdate: () -> Unit,
+    onDelete: () -> Unit
+) {
+    SettingsSection(
+        title = subscription.name,
+        description = subscription.location.takeIf { it.isNotBlank() && !subscription.builtIn }
+    ) {
+        SettingsSwitchTile(
+            title = tr("启用订阅"),
+            subtitle = when {
+                !subscription.builtIn -> tr("外部订阅 / 脚本")
+                subscription.enabled -> tr("内置 · 免登录")
+                else -> tr("这个服务已经停了，先帮你关着。等它恢复了再打开。")
+            },
+            checked = subscription.enabled,
+            onCheckedChange = onEnable,
+            enabled = !busy
+        )
+        // B 站不靠这个服务，一直都有，不在这里开关
+        plugins.filter { it.id != BiliMusic.SOURCE }.forEach { plugin ->
+            SettingsSwitchTile(
+                title = plugin.name,
+                subtitle = tr("{format} · {version}", "format" to plugin.format, "version" to plugin.version.ifBlank { tr("未标注版本") }),
+                checked = plugin.enabled,
+                onCheckedChange = { onEnablePlugin(plugin, it) },
+                enabled = !busy && subscription.enabled
+            )
+            if (plugin.format != "animemusic/1") {
+                SettingsTile(title = tr("配置 {name} 的变量", "name" to plugin.name), enabled = !busy, onClick = { onConfigure(plugin) })
+            }
+        }
+        Row(Modifier.padding(horizontal = NekoSpace.sm)) {
+            TextButton(onClick = onUpdate, enabled = !busy) { Text(tr("更新")) }
+            if (!subscription.builtIn) TextButton(
+                onClick = onDelete,
+                enabled = !busy,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text(tr("删除")) }
+        }
+    }
 }
 
 @Composable

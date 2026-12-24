@@ -34,9 +34,9 @@ class ImportEngine extends FakeEngine {
   bool failClear = false;
 
   @override
-  Future<void> open(List<Track> tracks, int index, {bool play = true}) async {
+  Future<void> open(List<Track> tracks, int index, {bool play = true, Duration start = Duration.zero, bool skip = false}) async {
     opens++;
-    await super.open(tracks, index, play: play);
+    await super.open(tracks, index, play: play, start: start, skip: skip);
   }
 
   @override

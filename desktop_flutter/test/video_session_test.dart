@@ -156,7 +156,7 @@ void main() {
       expect(session.cid, 10);
       expect(player.sources.single.start, const Duration(seconds: 125));
       expect((session.resume.value!.position.inSeconds, session.resume.value!.page), (125, 2));
-      expect(client.requestsTo('/x/player/wbi/v2'), isEmpty, reason: '没登录不用问 B 站');
+      expect(client.requestsTo('/x/player/wbi/v2').single.queryParameters['cid'], '10', reason: '只问这一段分了哪些章节');
       await session.playFromStart();
       await settle(tester);
       expect((session.cid, session.resume.value), (9, null));
@@ -253,6 +253,118 @@ void main() {
       expect(client.postsTo(path), hasLength(1));
       expect((session.error, messages.length, tester.takeException()), (null, 0, null));
       unawaited(sub.cancel());
+    });
+  });
+
+  group('打不开和断线', () {
+    testWidgets('取不到视频信息时可以重试，成功后照原来要的打开', (tester) async {
+      await start(tester, detail: detailOf(pages: parts));
+      client.detailFailure = const BiliException('连不上');
+      await session.open(sampleVideo, cid: 10, start: const Duration(seconds: 50));
+      await settle(tester);
+      expect(session.error, contains('连不上'));
+      client.detailFailure = null;
+      await session.retry();
+      await loaded(tester, seconds: 300, at: 50);
+      expect(session.error, isNull);
+      expect((session.cid, player.sources.single.start), (10, const Duration(seconds: 50)));
+    });
+
+    testWidgets('取不到播放地址时，点播放就是再试一次', (tester) async {
+      await start(tester);
+      client.playFailure = const BiliException('连不上');
+      await session.open(sampleVideo, start: const Duration(seconds: 50));
+      await settle(tester);
+      expect(session.error, contains('连不上'));
+      client.playFailure = null;
+      await session.toggle();
+      await loaded(tester, at: 50);
+      expect((session.error, session.playing), (null, true));
+      expect(player.sources.single.start, const Duration(seconds: 50));
+    });
+
+    testWidgets('播放器打不开地址时停下来，不会一直显示在放', (tester) async {
+      await start(tester);
+      await session.open(sampleVideo);
+      await settle(tester);
+      expect(session.playing, isTrue);
+      player.emit(error: 'Failed to open https://example.test/9.m4s?token=1');
+      await settle(tester);
+      expect((session.error, session.playing), ('连不上视频服务器，请检查网络后重试。', false));
+    });
+
+    testWidgets('播放器点名打不开的地址，探测时又通了也换成备用的', (tester) async {
+      await start(tester);
+      client.playBackups = const ['https://backup.test/9.m4s'];
+      await session.open(sampleVideo);
+      await loaded(tester, at: 30);
+      player.emit(error: 'Failed to open ${player.sources.single.uri}.');
+      await settle(tester);
+      expect(player.sources.last.uri, 'https://backup.test/9.m4s');
+      expect(player.sources.last.start, const Duration(seconds: 30));
+      expect(session.error, isNull);
+    });
+
+    testWidgets('放到一半断了：换个新地址从断的地方接着放；又断在同一处就算放完', (tester) async {
+      await start(tester, detail: detailOf(pages: parts));
+      await session.open(sampleVideo);
+      await loaded(tester, at: 80);
+      await finish(tester, seconds: 80);
+      expect((session.cid, session.playing), (9, true));
+      expect(client.playCalls, hasLength(2));
+      expect(player.sources.last.start, const Duration(seconds: 80));
+      await loaded(tester, at: 80);
+      await finish(tester, seconds: 80);
+      expect(session.cid, 10, reason: '不会在同一处来回试');
+    });
+
+    testWidgets('断了又连不上：说明原因，重试时从断的地方接着放', (tester) async {
+      await start(tester);
+      await session.open(sampleVideo);
+      await loaded(tester, at: 80);
+      client.playFailure = const BiliException('连不上');
+      await finish(tester, seconds: 80);
+      expect(session.error, contains('连不上'));
+      client.playFailure = null;
+      await session.retry();
+      await settle(tester);
+      expect(session.error, isNull);
+      expect(player.sources.last.start, const Duration(seconds: 80));
+    });
+
+    testWidgets('报过错但还在往前放：提示自己消失', (tester) async {
+      await start(tester);
+      await session.open(sampleVideo);
+      await loaded(tester, at: 80);
+      player.emit(error: 'tcp: timed out');
+      await settle(tester);
+      expect((session.error, session.playing), ('tcp: timed out', true));
+      player.emit(position: const Duration(milliseconds: 80900));
+      await settle(tester);
+      expect(session.error, isNotNull);
+      player.emit(position: const Duration(milliseconds: 81100));
+      await settle(tester);
+      expect(session.error, isNull);
+      expect(client.playCalls, hasLength(1));
+    });
+
+    testWidgets('登录后换成能看的更高清晰度，从现在的位置接着放', (tester) async {
+      await start(tester);
+      client.playQuality = 32;
+      await session.open(sampleVideo);
+      await loaded(tester, at: 60);
+      client.playQuality = 80;
+      await BiliSession.instance.saveAccount(member);
+      await settle(tester);
+      expect((session.source!.quality, player.opened), (80, 2));
+      expect(player.sources.last.start, const Duration(seconds: 60));
+      await loaded(tester, at: 60);
+
+      // 登录信息刷新、清晰度没变时都不重新打开
+      await BiliSession.instance.saveAccount(member);
+      await BiliSession.instance.saveAccount(guest);
+      await settle(tester);
+      expect(player.opened, 2);
     });
   });
 

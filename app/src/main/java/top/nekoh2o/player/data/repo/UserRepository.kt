@@ -20,6 +20,7 @@ import top.nekoh2o.player.data.sync.PatchResult
 import top.nekoh2o.player.data.sync.SyncCodec
 import top.nekoh2o.player.data.sync.SyncRemote
 import top.nekoh2o.player.data.sync.SyncSection
+import java.io.IOException
 
 class UserRepository : SyncRemote {
 
@@ -138,16 +139,14 @@ class UserRepository : SyncRemote {
             if (resp.code == 200) resp.playlist else emptyList()
         }.getOrDefault(emptyList())
 
-    /**
-     * 获取网易云红心歌曲 ID 列表
-     */
-    suspend fun fetchNcLikeList(uid: Long): List<Long> =
-        runCatching {
-            val cookie = top.nekoh2o.player.data.net.CookieStore.userCookieValue()
-            if (cookie.isEmpty()) return@runCatching emptyList()
-            val resp = ncApi.likeList(uid, cookie)
-            if (resp.code == 200) resp.ids else emptyList()
-        }.getOrDefault(emptyList())
+    /** 网易云红心歌曲的编号；没取到会报错，不能当成一首都没有。 */
+    suspend fun fetchNcLikeList(uid: Long): List<Long> {
+        val cookie = top.nekoh2o.player.data.net.CookieStore.userCookieValue()
+        if (cookie.isEmpty()) return emptyList()
+        val resp = ncApi.likeList(uid, cookie)
+        if (resp.code != 200) throw IOException(tr("红心歌曲没有取到"))
+        return resp.ids
+    }
 
     /**
      * 获取网易云播放记录

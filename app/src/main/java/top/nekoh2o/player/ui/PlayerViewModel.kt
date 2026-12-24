@@ -19,16 +19,25 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import top.nekoh2o.player.PlayerApp
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.cache.MusicCache
+import top.nekoh2o.player.data.festival.FestivalClock
+import top.nekoh2o.player.data.festival.FestivalStore
+import top.nekoh2o.player.data.festival.FestivalTime
+import top.nekoh2o.player.data.festival.MidnightPlan
+import top.nekoh2o.player.data.festival.MidnightTiming
+import top.nekoh2o.player.data.festival.MidnightVideo
 import top.nekoh2o.player.data.model.AlbumItem
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.ArtistItem
@@ -39,16 +48,21 @@ import top.nekoh2o.player.data.model.CachedItem
 import top.nekoh2o.player.data.model.DownloadTask
 import top.nekoh2o.player.data.model.DownloadedSong
 import top.nekoh2o.player.data.model.EQPresets
+import top.nekoh2o.player.data.model.FestivalTheme
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.playback.TransferMeter
+import top.nekoh2o.player.ui.components.songKey
+import top.nekoh2o.player.ui.festival.MidnightSongPlayer
+import top.nekoh2o.player.ui.festival.MidnightVideoPlayer
 import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.ui.screens.video.VideoRequest
 import top.nekoh2o.player.ui.screens.video.VideoSession
 import top.nekoh2o.player.ui.screens.video.VideoStart
+import top.nekoh2o.player.ui.viewmodel.SearchViewModel
 import top.nekoh2o.player.data.model.User
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
@@ -56,7 +70,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
-import top.nekoh2o.player.data.repo.BiliSongLyrics
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.Downloader
 import top.nekoh2o.player.data.repo.LyricOrigin
@@ -64,6 +77,8 @@ import top.nekoh2o.player.data.repo.LyricSaveTo
 import top.nekoh2o.player.data.repo.LyricSource
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.SongLyric
+import top.nekoh2o.player.data.repo.SongLyricLoader
+import top.nekoh2o.player.data.repo.delayedBy
 import top.nekoh2o.player.data.plugins.PluginStore
 import top.nekoh2o.player.data.repo.LoginCheck
 import top.nekoh2o.player.data.repo.SavedLogin
@@ -72,15 +87,17 @@ import top.nekoh2o.player.data.repo.checkLoginPatiently
 import top.nekoh2o.player.data.sync.LocalSyncData
 import top.nekoh2o.player.data.sync.SyncEngine
 import top.nekoh2o.player.data.sync.SyncSection
-import top.nekoh2o.player.data.store.LyricFixStore
 import top.nekoh2o.player.data.store.SettingsStore
 import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.i18n.NekoI18n
-import top.nekoh2o.player.lyric.LyricParser
 import top.nekoh2o.player.playback.FloatingLyricService
 import top.nekoh2o.player.playback.FloatingLyricState
+import top.nekoh2o.player.playback.MidnightPlayer
+import top.nekoh2o.player.playback.MidnightShow
+import top.nekoh2o.player.playback.PlayQueue
 import top.nekoh2o.player.playback.PlaybackService
-import top.nekoh2o.player.ui.manager.LyricManager
+import top.nekoh2o.player.playback.SleepTimer
+import top.nekoh2o.player.playback.lyricIndexAt
 import java.io.File
 
 enum class PlayMode { LOOP, SINGLE, RANDOM }
@@ -117,6 +134,10 @@ data class UiState(
     val albumResults: List<AlbumItem> = emptyList(),
     val searching: Boolean = false,
     val hasMore: Boolean = true,
+    /** 搜索没有内容可显示：空字符串是没有搜到，其他是没有成功的原因；null 是有结果或还没搜。 */
+    val searchNotice: String? = null,
+    /** 往后翻页没有取到，等用户点重试。 */
+    val moreFailed: Boolean = false,
     val recPlaylists: List<PersonalizedItem> = emptyList(),
     val recSongs: List<Song> = emptyList(),
     val recLoading: Boolean = false,
@@ -208,11 +229,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val libraryVm = top.nekoh2o.player.ui.viewmodel.LibraryViewModel(app)
     val neteaseVm = top.nekoh2o.player.ui.viewmodel.NeteaseAccountViewModel(app)
     val kugouVm = top.nekoh2o.player.ui.viewmodel.KugouAccountViewModel(app)
-    val socialVm = top.nekoh2o.player.ui.social.SocialViewModel(app) { song, progress ->
-        playSharedSong(song, progress)
-    }
+    val socialVm = top.nekoh2o.player.ui.social.SocialViewModel(app, local, object : top.nekoh2o.player.ui.social.SocialHost {
+        override fun play(songs: List<Song>, index: Int, positionMs: Long) {
+            if (controller == null) toast(tr("播放器尚未就绪，请稍后再试")) else playAll(songs, index, positionMs)
+        }
+        override fun keepPlaylist(name: String, songs: List<Song>) = createPlaylist(name, songs)
+    })
     private val socialRepo by lazy { top.nekoh2o.player.data.social.SocialRepository() }
     private val listeningReporter = top.nekoh2o.player.data.social.ListeningReporter()
+    val festivalClock = FestivalClock()
+    val festivalStore = FestivalStore(app)
+
+    /** 踩点跨年：到零点放什么。 */
+    val midnight = MidnightShow(viewModelScope, festivalStore, ::midnightPlayer, trouble = {
+        toast(it.song?.let { song -> tr("「{title}」放不了，零点就不换歌了", "title" to song.nm) } ?: tr("零点的视频没能放出来"))
+    })
+
+    /** 每次回到前台变一下。手机睡着时等待的计时是停着的，醒来要重新算还有多久到零点。 */
+    private val returns = MutableStateFlow(0)
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
@@ -221,15 +255,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val playbackProgress: StateFlow<PlaybackProgress> = _progress
 
     private var controller: MediaController? = null
-    private val queue = mutableListOf<Song>()
+    private val queue get() = PlayQueue.songs
 
-    private var searchOffset = 0
     private var searchKeyword = ""
-    private var searchLoading = false
 
     private var progressJob: Job? = null
     private var suggestJob: Job? = null
-    private var sleepJob: Job? = null
     private var sourceSearchJob: Job? = null
     private var recommendationJob: Job? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -246,6 +277,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         connectController()
+        FloatingLyricState.feeder = this
+        viewModelScope.launch { PlaybackService.skipped.collect(::toast) }
+        viewModelScope.launch { SleepTimer.minutes.collect { _ui.value = _ui.value.copy(sleepMinutes = it) } }
+        viewModelScope.launch { SleepTimer.fired.collect { toast(tr("定时关闭已触发")) } }
 
         viewModelScope.launch {
             // 等待 CookieStore 和 ApiFactory 初始化完成
@@ -266,6 +301,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             // 检测网易云 Cookie 有效性
             runCatching { checkNcCookieValidity() }
                 .onFailure { Log.e(TAG, "检测网易云登录状态失败", it) }
+        }
+        viewModelScope.launch {
+            combine(
+                festivalClock.network,
+                _ui.map { it.settings.run { Triple(festivalTheme, festivalNetworkTime, festivalZone) } }.distinctUntilChanged(),
+                returns
+            ) { network, (theme, useNetwork, zone), _ ->
+                FestivalTime(network, useNetwork, zone).takeIf { theme != FestivalTheme.OFF }
+            }.collectLatest { time -> if (time != null) midnight.follow(time, festivalClock.video) }
         }
         refreshWallpaper(_ui.value.settings.landscapeMode)
         // 一直在放时定期告诉社区，停下一会儿后说停了
@@ -328,20 +372,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
             controllerAttempts = 0
             controller = connected
-            VideoNow.onVideoPlaying = { controller?.pause() }
+            // 换声音时两边会同时响一会儿
+            VideoNow.onVideoPlaying = { if (incoming == null) controller?.pause() }
             connected.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    _ui.value = _ui.value.copy(isPlaying = isPlaying)
+                    _ui.value = _ui.value.copy(isPlaying = connected.isPlayingNow)
                     updateProgressLoop()
-                    if (isPlaying) VideoNow.onMusicPlaying()
+                    // 通知会晚到一点，以播放器现在的状态为准
+                    if (isPlaying && incoming == null && PlaybackService.sound?.playing != false) VideoNow.onMusicPlaying()
+                    recordPlayed()
                     tickListening()
                 }
                 override fun onPlayerError(error: PlaybackException) {
+                    incoming?.let {
+                        // 音乐放不了：视频一直没停，退回去接着看
+                        incoming = null
+                        it.abandon()
+                        syncFromController()
+                        closePlayer.tryEmit(Unit)
+                        toast(tr("音频无法播放，请检查网络、文件与播放设备。"))
+                        return
+                    }
                     // 启动时恢复上次的歌、还没点播放，这时失败不打扰
                     if (connected.playWhenReady) toast(tr("音频无法播放，请检查网络、文件与播放设备。"))
                 }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     onSongChanged()
+                    recordPlayed()
                     tickListening()
                 }
                 override fun onPlaybackStateChanged(state: Int) {
@@ -359,8 +416,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 val savedSpeed = _ui.value.settings.playbackSpeed
                 if (savedSpeed != 1.0f) connected.setPlaybackSpeed(savedSpeed)
             }.onFailure { Log.w(TAG, "恢复播放倍速失败", it) }
-            // 恢复上次播放状态；队列损坏时清除即可，不影响启动
-            restorePlaybackState()
+            restorePlayback(connected)
         }, MoreExecutors.directExecutor())
     }
 
@@ -370,12 +426,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _ui.value = _ui.value.copy(
             queue = queue.toList(),
             currentIndex = if (queue.isNotEmpty()) c.currentMediaItemIndex else -1,
-            isPlaying = c.isPlaying
+            isPlaying = c.isPlayingNow
         )
         _progress.value = progressOf(c)
     }
 
+    /** 视频转成音乐的途中以视频为准。 */
+    private val MediaController.isPlayingNow get() = incoming?.playing ?: isPlaying
+
     private fun progressOf(c: MediaController): PlaybackProgress {
+        incoming?.video?.core?.let { video ->
+            val pos = video.currentPosition()
+            return PlaybackProgress(pos, video.durationMs, currentLyricIndex(pos), video.bufferedMs.coerceAtLeast(pos))
+        }
         val pos = c.currentPosition.coerceAtLeast(0)
         return PlaybackProgress(
             pos, c.duration.coerceAtLeast(0), currentLyricIndex(pos),
@@ -390,7 +453,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 播放和缓冲时都要更新进度。 */
     private fun updateProgressLoop() {
         val c = controller ?: return
-        if (!c.isPlaying && !c.isStalled) stopProgressLoop()
+        if (incoming == null && !c.isPlaying && !c.isStalled) stopProgressLoop()
         else if (progressJob?.isActive != true) startProgressLoop()
     }
 
@@ -404,7 +467,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val song = queue.getOrNull(c.currentMediaItemIndex)
         val position = c.currentPosition
         val duration = c.duration.takeIf { it > 0 } ?: 0L
-        when (val action = listeningReporter.update(System.currentTimeMillis(), song, c.isPlaying)) {
+        when (val action = listeningReporter.update(System.currentTimeMillis(), song, c.isPlayingNow)) {
             is top.nekoh2o.player.data.social.ListeningReporter.Action.Report -> viewModelScope.launch {
                 runCatching { socialRepo.reportListening(action.song, position, duration) }
                     .onFailure { listeningReporter.reset() }
@@ -425,14 +488,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             lyrics = emptyList(),
             lyricInfo = LyricInfo()
         )
-        _progress.value = PlaybackProgress(0L, c.duration.coerceAtLeast(0), -1)
-        if (song != null) {
-            local.addHistory(song)
-            pushMineToState()
-            loadLyric(song)
-        }
-        // 自动保存播放状态
-        saveCurrentPlaybackState()
+        _progress.value = if (incoming != null) progressOf(c) else PlaybackProgress(0L, c.duration.coerceAtLeast(0), -1)
+        if (song != null) loadLyric(song)
+    }
+
+    private var recorded: Song? = null
+
+    /** 真的放出来了才记进「最近播放」，换列表、连着跳过时路过的不算。 */
+    private fun recordPlayed() {
+        val c = controller?.takeIf { it.isPlaying } ?: return
+        val song = queue.getOrNull(c.currentMediaItemIndex) ?: return
+        if (recorded?.let { sameSong(it, song) } == true) return
+        recorded = song
+        local.addHistory(song)
+        pushMineToState()
     }
 
     private fun startProgressLoop() {
@@ -441,57 +510,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 val c = controller ?: break
                 val progress = progressOf(c)
-                val pos = progress.positionMs
-                val li = progress.lyricIndex
                 _progress.value = progress
-                // 同步悬浮窗歌词（主行 + 翻译行 + 逐字进度）
-                if (_ui.value.settings.floatingLyricEnabled && FloatingLyricState.enabled.value) {
-                    val cur = if (li >= 0) _ui.value.lyrics.getOrNull(li) else null
-                    FloatingLyricState.publish(cur?.text ?: "")
-                    val trans = if (_ui.value.settings.floatingLyricShowTranslation) cur?.translation ?: "" else ""
-                    FloatingLyricState.publishTranslation(trans)
-                    // 双行模式无翻译时用下一句作兜底
-                    val nextText = if (li >= 0) _ui.value.lyrics.getOrNull(li + 1)?.text ?: "" else ""
-                    FloatingLyricState.publishNextLine(nextText)
-                    FloatingLyricState.publishProgress(lineFillFraction(li, pos))
-                }
+                if (FloatingLyricState.enabled.value) FloatingLyricState.show(_ui.value.lyrics, progress.positionMs)
                 delay(100)
             }
         }
     }
     private fun stopProgressLoop() { progressJob?.cancel(); progressJob = null }
 
-    private fun currentLyricIndex(posMs: Long): Int {
-        val lys = _ui.value.lyrics
-        if (lys.isEmpty()) return -1
-        val sec = posMs / 1000.0
-        var idx = -1
-        for (i in lys.indices.reversed()) {
-            if (lys[i].time <= sec) { idx = i; break }
-        }
-        return idx
-    }
-
-    /**
-     * 当前行的填充比例 0f~1f，供悬浮窗卡拉OK渐变使用。
-     * 有逐字时间时按逐字进度累加字符占比；无逐字时整行直接高亮（返回 1f），
-     * 不做逐字扫光，避免没有逐字歌词的歌曲被误加渐变。
-     */
-    private fun lineFillFraction(lineIndex: Int, posMs: Long): Float {
-        val lys = _ui.value.lyrics
-        val line = lys.getOrNull(lineIndex) ?: return 0f
-        val sec = posMs / 1000.0
-        val words = line.words
-        if (words.isNullOrEmpty()) return 1f // 无逐字时间：整行高亮，不逐字渐变
-        val totalChars = words.sumOf { it.text.length }.coerceAtLeast(1)
-        var filled = 0.0
-        for (w in words) {
-            val p = ((sec - w.start) / w.dur).coerceIn(0.0, 1.0)
-            filled += w.text.length * p
-            if (p < 1.0) break
-        }
-        return (filled / totalChars).toFloat().coerceIn(0f, 1f)
-    }
+    private fun currentLyricIndex(posMs: Long): Int = lyricIndexAt(_ui.value.lyrics, posMs)
 
     private fun Song.toMediaItem(): MediaItem =
         MediaItem.Builder()
@@ -512,7 +539,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * 切换音乐源（网易云/酷狗）
      */
     fun switchMusicSource(source: String) {
-        if (PluginStore.isPluginSource(source) && PluginStore.source(source) == null) return
+        if (!PluginStore.usable(source)) return
         applyMusicSource(source)
         viewModelScope.launch { PluginStore.selectSource(source) }
     }
@@ -520,15 +547,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyMusicSource(source: String) {
         sourceSearchJob?.cancel()
         recommendationJob?.cancel()
-        searchLoading = false
         searchKeyword = ""
         _ui.value = _ui.value.copy(
             musicSource = source,
-            searchType = if (PluginStore.isPluginSource(source)) SearchType.SONG else _ui.value.searchType,
+            // 歌手和专辑只有网易云能搜
+            searchType = if (source == "netease") _ui.value.searchType else SearchType.SONG,
             results = emptyList(),
             artistResults = emptyList(),
             albumResults = emptyList(),
             searching = false,
+            searchNotice = null,
             recLoading = false,
             hasMore = false,
             suggestions = emptyList(),
@@ -667,7 +695,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ==================== 搜索 ====================
     fun onQueryChange(q: String) {
-        _ui.value = _ui.value.copy(query = q)
+        _ui.value = _ui.value.copy(query = q, searchNotice = _ui.value.searchNotice.takeIf { q.isNotBlank() })
         searchVm.getSuggestions(q, _ui.value.musicSource) { suggestions ->
             _ui.value = _ui.value.copy(suggestions = suggestions)
         }
@@ -686,11 +714,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val kw = keyword.trim()
         if (kw.isEmpty()) return
         searchKeyword = kw
-        searchOffset = 0
         _ui.value = _ui.value.copy(
             query = kw, searching = true,
             results = emptyList(), artistResults = emptyList(), albumResults = emptyList(),
-            suggestions = emptyList(), hasMore = true
+            suggestions = emptyList(), hasMore = true, searchNotice = null, moreFailed = false
         )
         sourceSearchJob?.cancel()
         val source = _ui.value.musicSource
@@ -698,36 +725,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         sourceSearchJob = viewModelScope.launch {
             val result = searchVm.search(kw, type, source)
             if (_ui.value.musicSource != source) return@launch
-            searchOffset = result.songs.size + result.artists.size + result.albums.size
             _ui.value = _ui.value.copy(
-                results = result.songs,
-                artistResults = result.artists,
-                albumResults = result.albums,
+                results = result.songs.distinctBy(::songKey),
+                artistResults = result.artists.distinctBy { it.id },
+                albumResults = result.albums.distinctBy { it.id },
                 searching = false,
-                hasMore = result.hasMore
+                hasMore = result.hasMore,
+                searchNotice = result.error ?: "".takeIf { result.isEmpty }
             )
-            result.error?.let {
-                AppLog.warn("search", "搜索失败 source=$source: $it")
-                toast(it)
-            }
+            result.error?.let { AppLog.warn("search", "搜索失败 source=$source: $it") }
         }
     }
 
     fun loadMoreSearch() {
-        if (searchLoading || !_ui.value.hasMore || searchKeyword.isEmpty()) return
-        searchLoading = true
+        if (_ui.value.searching || sourceSearchJob?.isActive == true || !_ui.value.hasMore || searchKeyword.isEmpty()) return
         val source = _ui.value.musicSource
+        _ui.value = _ui.value.copy(moreFailed = false)
         sourceSearchJob = viewModelScope.launch {
-            val result = searchVm.loadMore(_ui.value.searchType, source, _ui.value.hasMore)
+            val result = searchVm.loadMore(_ui.value.searchType, source)
             if (_ui.value.musicSource != source) return@launch
-            searchOffset += result.songs.size + result.artists.size + result.albums.size
+            // 翻页时偶尔会重复给出前面的内容
             _ui.value = _ui.value.copy(
-                results = _ui.value.results + result.songs,
-                artistResults = _ui.value.artistResults + result.artists,
-                albumResults = _ui.value.albumResults + result.albums,
-                hasMore = result.hasMore
+                results = (_ui.value.results + result.songs).distinctBy(::songKey),
+                artistResults = (_ui.value.artistResults + result.artists).distinctBy { it.id },
+                albumResults = (_ui.value.albumResults + result.albums).distinctBy { it.id },
+                hasMore = result.hasMore,
+                moreFailed = result.error != null
             )
-            searchLoading = false
             result.error?.let {
                 AppLog.warn("search", "加载更多失败 source=$source: $it")
                 toast(it)
@@ -735,21 +759,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // 加载歌手热门歌曲并返回（供 UI 导航到详情页用）
-    fun loadArtistSongs(artistId: Long, onResult: (List<Song>) -> Unit) {
-        viewModelScope.launch {
-            val songs = searchVm.getArtistTopSongs(artistId)
-            onResult(songs)
-        }
-    }
+    /** 歌手热门歌曲，给详情页用。 */
+    suspend fun artistSongs(artistId: Long): Result<List<Song>> = searchVm.getArtistTopSongs(artistId)
 
-    // 加载专辑歌曲并返回
-    fun loadAlbumSongs(albumId: Long, onResult: (List<Song>) -> Unit) {
-        viewModelScope.launch {
-            val songs = searchVm.getAlbumDetail(albumId)
-            onResult(songs)
-        }
-    }
+    /** 专辑里的歌曲。 */
+    suspend fun albumSongs(albumId: Long): Result<List<Song>> = searchVm.getAlbumDetail(albumId)
 
     // ==================== 推荐 ====================
     fun loadRecommend() {
@@ -768,12 +782,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPlaylist(id: Long) {
-        viewModelScope.launch {
-            val songs = searchVm.getPlaylistDetail(id)
-            if (songs.isNotEmpty()) {
-                _ui.value = _ui.value.copy(results = songs, hasMore = false)
+        sourceSearchJob?.cancel()
+        val source = _ui.value.musicSource
+        _ui.value = _ui.value.copy(searching = true, searchNotice = null)
+        sourceSearchJob = viewModelScope.launch {
+            val found = searchVm.getPlaylistDetail(id)
+            if (_ui.value.musicSource != source) return@launch
+            _ui.value = _ui.value.copy(searching = false)
+            found.onSuccess { songs ->
+                if (songs.isEmpty()) return@launch toast(tr("歌单是空的"))
+                _ui.value = _ui.value.copy(results = songs.distinctBy(::songKey), hasMore = false)
                 searchKeyword = ""
-            }
+            }.onFailure { toast(it.message?.ifBlank { null } ?: tr("歌单没有取到，请稍后再试")) }
         }
     }
 
@@ -781,17 +801,61 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playNow(song: Song) {
         val c = controller ?: return
-        val existing = queue.indexOfFirst { sameSong(it, song) }
-        if (existing != -1 && existing == c.currentMediaItemIndex) { c.play(); return }
-        if (existing != -1) { queue.removeAt(existing); c.removeMediaItem(existing) }
-        val insertAt = if (queue.isEmpty()) 0 else c.currentMediaItemIndex + 1
-        queue.add(insertAt, song)
-        c.addMediaItem(insertAt, song.toMediaItem())
-        c.seekTo(insertAt, 0)
-        c.prepare()
+        incoming?.finishNow()
+        if (queue.getOrNull(c.currentMediaItemIndex)?.let { sameSong(it, song) } != true) switchTo(c, song, 0)
         c.play()
+    }
+
+    /** 插到正在放的那首后面，换过去停在 [positionMs]；正在放的就是它的话只跳位置。 */
+    private fun switchTo(c: MediaController, song: Song, positionMs: Long) {
+        val existing = queue.indexOfFirst { sameSong(it, song) }
+        if (existing != -1 && existing == c.currentMediaItemIndex) c.seekTo(positionMs) else {
+            if (existing != -1) { queue.removeAt(existing); c.removeMediaItem(existing) }
+            val insertAt = if (queue.isEmpty()) 0 else c.currentMediaItemIndex + 1
+            queue.add(insertAt, song)
+            c.addMediaItem(insertAt, song.toMediaItem())
+            c.seekTo(insertAt, positionMs)
+        }
+        c.prepare()
         syncFromController()
-        saveCurrentPlaybackState()
+        saveQueue()
+    }
+
+    private fun midnightPlayer(plan: MidnightPlan, video: MidnightVideo?): MidnightPlayer? {
+        fun music(song: Song) = MidnightSongPlayer(song, _ui.value.settings.playbackSpeed) { wanted, positionMs ->
+            controller?.let {
+                incoming?.finishNow()
+                switchTo(it, wanted, positionMs)
+                it.pause()
+            } != null
+        }
+        plan.song?.let { return music(it) }
+        return video?.let { MidnightVideoPlayer(appContext, it, ::music, ::uncover) }
+    }
+
+    /** 全屏播放器和用户主页会挡住下面的页面，先收起来。 */
+    fun uncover() {
+        closePlayer.tryEmit(Unit)
+        socialVm.closePanels()
+    }
+
+    /** 给踩点跨年找歌用，不动音乐页的搜索结果。 */
+    suspend fun findSongs(keyword: String) =
+        SearchViewModel(appContext).search(keyword, SearchType.SONG, _ui.value.musicSource)
+
+    /** 一首歌的歌词，和播放时看到的一样：用户挪过的也算上。 */
+    suspend fun lyricOf(song: Song): List<LyricLine> {
+        if (isCurrent(song) && _ui.value.lyrics.isNotEmpty()) return _ui.value.lyrics
+        var found = SongLyric()
+        lyricLoader.load(song) { found = it }
+        return found.lines.delayedBy(lyricFixes.offset(song, found.lines))
+    }
+
+    /** 选的那个当地几点几分几秒开始放；没得放是 null。 */
+    fun midnightStart(plan: MidnightPlan): String? {
+        val video = festivalClock.video
+        val at = if (plan.song != null) plan.at else video?.at ?: return null
+        return midnightPlayer(plan, video)?.let { MidnightTiming.startsAt(at, it.speed) }
     }
 
     fun addToQueue(song: Song) {
@@ -802,16 +866,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.addMediaItem(song.toMediaItem())
         syncFromController()
         toast(tr("已添加到播放列表"))
-        saveCurrentPlaybackState()
+        saveQueue()
     }
 
     fun removeFromQueue(index: Int) {
         val c = controller ?: return
         if (index !in queue.indices) return
+        incoming?.finishNow()
         queue.removeAt(index)
         c.removeMediaItem(index)
         syncFromController()
-        saveCurrentPlaybackState()
+        saveQueue()
     }
 
     fun moveInQueue(from: Int, to: Int) {
@@ -821,44 +886,36 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         queue.add(to, s)
         c.moveMediaItem(from, to)
         syncFromController()
-        saveCurrentPlaybackState()
+        saveQueue()
     }
 
     fun playAt(index: Int) {
         val c = controller ?: return
         if (index !in queue.indices) return
+        incoming?.finishNow()
         c.seekTo(index, 0); c.prepare(); c.play()
         syncFromController()
-        saveCurrentPlaybackState()
     }
 
     // ==================== 播放控制 ====================
-    /** 播放出错后播放器会停住，不重新加载的话怎么拖、怎么点都没有反应。 */
-    private fun MediaController.reviveIfFailed() {
-        if (playerError != null && playbackState == Player.STATE_IDLE) prepare()
-    }
-
+    // 播放位置由播放服务记着；出错停住之后的重新加载也在那边，见 SkipUnplayable
     fun togglePlay() {
-        controller?.let { if (it.isPlaying) it.pause() else { it.reviveIfFailed(); it.play() } }
-        saveCurrentPlaybackState()
+        incoming?.let { it.video.core.togglePlay(); syncFromController(); return }
+        controller?.let { if (it.isPlaying) it.pause() else it.play() }
     }
     fun next() {
+        incoming?.finishNow()
         controller?.seekToNext()
-        saveCurrentPlaybackState()
     }
     fun prev() {
+        incoming?.finishNow()
         controller?.seekToPrevious()
-        saveCurrentPlaybackState()
     }
     fun seekTo(ms: Long) {
         val safe = ms.coerceAtLeast(0L)
-        controller?.run { seekTo(safe); reviveIfFailed() }
+        val video = incoming?.video?.core
+        if (video != null) video.seekTo(safe) else controller?.seekTo(safe)
         _progress.value = _progress.value.copy(positionMs = safe, lyricIndex = currentLyricIndex(safe))
-        // 延迟保存，避免拖动进度条时频繁写入
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(500)
-            saveCurrentPlaybackState()
-        }
     }
 
     fun cyclePlayMode() {
@@ -868,17 +925,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             PlayMode.SINGLE -> PlayMode.RANDOM
             PlayMode.RANDOM -> PlayMode.LOOP
         }
-        when (next) {
-            PlayMode.LOOP -> { c.repeatMode = Player.REPEAT_MODE_ALL; c.shuffleModeEnabled = false }
-            PlayMode.SINGLE -> { c.repeatMode = Player.REPEAT_MODE_ONE; c.shuffleModeEnabled = false }
-            PlayMode.RANDOM -> { c.repeatMode = Player.REPEAT_MODE_ALL; c.shuffleModeEnabled = true }
-        }
-        _ui.value = _ui.value.copy(playMode = next)
+        settingsStore.playMode = next.name
+        applyPlayMode(c, next)
+    }
+
+    private fun applyPlayMode(c: MediaController, mode: PlayMode) {
+        c.repeatMode = if (mode == PlayMode.SINGLE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
+        c.shuffleModeEnabled = mode == PlayMode.RANDOM
+        _ui.value = _ui.value.copy(playMode = mode)
     }
 
     // ==================== 歌词 ====================
-    private val lyricFixes by lazy { LyricFixStore(getApplication()) }
-    private val biliLyrics by lazy { BiliSongLyrics(lyricFixes) }
+    private val lyricLoader by lazy { SongLyricLoader(getApplication()) }
+    private val lyricFixes get() = lyricLoader.fixes
+    private val biliLyrics get() = lyricLoader.bili
     private var lyricJob: Job? = null
     /** 没算用户调整的歌词。 */
     private var lyricBase = SongLyric()
@@ -886,28 +946,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadLyric(song: Song) {
         lyricJob?.cancel()
         lyricBase = SongLyric()
-        val bili = BiliMusic.isBili(song)
         _ui.value = _ui.value.copy(lyricInfo = LyricInfo(loading = true))
         lyricJob = viewModelScope.launch {
-            // 已下载且带本地 .lrc → 优先读本地，不走网络
-            val local = DownloadIndex.get(song)?.lrcPath
-                ?.let { withContext(Dispatchers.IO) { LyricManager.readLrcFile(getApplication(), it) } }
-                ?.takeIf { it.isNotBlank() }?.let { LyricParser.parse(it) }.orEmpty()
-            if (local.isNotEmpty()) showLyric(song, SongLyric(local))
-            if (local.isEmpty() || bili) {
-                val found = try {
-                    if (bili) withTimeout(30_000) { biliLyrics.load(song) } else SongLyric(repo.lyric(song))
-                } catch (e: TimeoutCancellationException) {
-                    SongLyric()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    SongLyric()
-                }
-                // B 站歌下载时的歌词可能没对过时间，有更准的就换上；没有就还用本地的
-                if (local.isEmpty() || found.lines.isNotEmpty() &&
-                    (found.origin != LyricOrigin.UNALIGNED || lyricFixes.source(song) != null)) showLyric(song, found)
-            }
+            lyricLoader.load(song) { showLyric(song, it) }
             _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(loading = false))
         }
     }
@@ -949,7 +990,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyLyricOffset(offsetMs: Long) {
         val base = lyricBase
-        val shifted = if (offsetMs == 0L) base.lines else base.lines.map { it.delayed(offsetMs / 1000.0) }
+        val shifted = base.lines.delayedBy(offsetMs)
         val info = _ui.value.lyricInfo
         _ui.value = _ui.value.copy(
             lyrics = shifted,
@@ -957,9 +998,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         )
         _progress.value = _progress.value.copy(lyricIndex = currentLyricIndex(_progress.value.positionMs))
     }
-
-    private fun LyricLine.delayed(seconds: Double) =
-        copy(time = time + seconds, words = words?.map { it.copy(start = it.start + seconds) })
 
     private fun setLyricOffset(offsetMs: Long) {
         val song = _ui.value.current ?: return
@@ -1042,21 +1080,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun isFav(song: Song) = libraryVm.isFavorite(song)
 
-    fun createPlaylist(name: String) {
-        libraryVm.createPlaylist(name)
+    fun createPlaylist(name: String, songs: List<Song> = emptyList()) {
+        libraryVm.createPlaylist(name, songs)
         pushMineToState()
     }
-    fun deletePlaylist(index: Int) {
-        libraryVm.deletePlaylist(index)
+    fun deletePlaylist(id: String) {
+        libraryVm.deletePlaylist(id)
         pushMineToState()
     }
-    fun addToPlaylist(index: Int, song: Song) {
-        val ok = libraryVm.addToPlaylist(index, song)
+    fun addToPlaylist(playlistId: String, song: Song) {
+        val ok = libraryVm.addToPlaylist(playlistId, song)
         pushMineToState()
         toast(if (ok) tr("已添加到歌单") else tr("歌曲已在歌单中"))
     }
-    fun removeFromPlaylist(plIndex: Int, songIndex: Int) {
-        libraryVm.removeFromPlaylist(plIndex, songIndex)
+    fun removeFromPlaylist(playlistId: String, songIndex: Int, song: Song) {
+        libraryVm.removeFromPlaylist(playlistId, songIndex, song)
         pushMineToState()
     }
 
@@ -1070,22 +1108,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.addMediaItems(fresh.map { it.toMediaItem() })
         syncFromController()
         toast(tr("已添加到播放列表"))
-        saveCurrentPlaybackState()
+        saveQueue()
     }
 
     /** 播放全部：将一批歌曲替换当前队列并从第 0 首开始播放 */
     fun playAll(songs: List<Song>, index: Int = 0, positionMs: Long = 0, play: Boolean = true) {
-        val c = controller ?: return
         if (songs.isEmpty()) { toast(tr("列表为空")); return }
-        c.clearMediaItems()
+        incoming?.finishNow()
+        load(songs, index, positionMs, play)
+    }
+
+    private fun load(songs: List<Song>, index: Int, positionMs: Long, play: Boolean) {
+        val c = controller ?: return
+        val list = songs.toList()
         queue.clear()
-        queue.addAll(songs)
-        c.addMediaItems(songs.map { it.toMediaItem() })
-        c.seekTo(index.coerceIn(songs.indices), positionMs.coerceAtLeast(0))
+        queue.addAll(list)
+        c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(list.indices), positionMs.coerceAtLeast(0))
         c.prepare()
         if (play) c.play() else c.pause()
         syncFromController()
-        saveCurrentPlaybackState()
+        saveQueue()
     }
 
     /**
@@ -1096,13 +1138,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val detail = video.detail ?: return false
         val c = controller
         if (c == null) { toast(tr("播放器尚未就绪，请稍后再试")); return false }
-        val position = video.handoffMs
-        val playing = !video.core.paused
         val (songs, index) = insertIntoQueue(
             queue.toList(), c.currentMediaItemIndex, BiliMusic.allPages(detail), video.pageIndex
         )
-        VideoNow.close()
-        playAll(songs, index, position, playing)
+        switchToMusic(video, songs, index)
         return true
     }
 
@@ -1110,39 +1149,69 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun listenToVideo(songs: List<Song>, index: Int, positionMs: Long): Boolean {
         if (songs.isEmpty()) return false
         if (controller == null) { toast(tr("播放器尚未就绪，请稍后再试")); return false }
-        playAll(songs, index, positionMs)
+        val video = VideoNow.session
+        if (video != null && !video.core.paused) switchToMusic(video, songs, index)
+        else playAll(songs, index, positionMs)
         return true
+    }
+
+    /** 正在转成音乐的视频：歌已经换好、静音准备着，响的还是视频。 */
+    private var incoming: VideoHandoff? = null
+
+    /** 视频转成音乐没成，播放器界面要收起来。 */
+    val closePlayer = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private fun switchToMusic(video: VideoSession, songs: List<Song>, index: Int) {
+        if (incoming?.video === video) return
+        incoming?.finishNow()
+        val music = PlaybackService.sound
+        if (music == null || !video.core.isPlaying) {
+            // 停着或正在缓冲，本来就没有声音，直接换
+            val position = video.handoffMs
+            val playing = !video.core.paused
+            VideoNow.onMusicPlaying()
+            load(songs, index, position, playing)
+            return
+        }
+        val handoff = VideoHandoff(video, music) { from, playing ->
+            incoming = null
+            controller?.let { c ->
+                if (from != null) {
+                    c.seekTo(from)
+                    if (playing) c.play()
+                }
+            }
+            syncFromController()
+            updateProgressLoop()
+        }
+        incoming = handoff
+        load(songs, index, handoff.startMs, play = false)
+        handoff.start(viewModelScope)
+        updateProgressLoop()
     }
 
     /** 播放器里的「看视频」：回到这首歌对应的视频，从听到的位置接着看。 */
     fun watchCurrentVideo() {
+        incoming?.let {
+            // 还没换完，视频一直没停，直接回去
+            incoming = null
+            it.abandon()
+            syncFromController()
+            VideoNow.openRequest = VideoRequest(it.video.bvid)
+            return
+        }
         val (bvid, page) = _ui.value.current?.let(BiliMusic::parse) ?: return
         val position = controller?.currentPosition?.coerceAtLeast(0) ?: 0
         controller?.pause()
         VideoNow.openRequest = VideoRequest(bvid, VideoStart(position, page = page))
     }
 
-    /** 从分享链接打开歌曲，并跳到分享者给出的播放进度。 */
-    fun playSharedSong(song: Song, progressMs: Long) {
-        if (controller == null) {
-            toast(tr("播放器尚未就绪，请稍后再试"))
-            return
-        }
-        playAll(listOf(song))
-        if (progressMs > 0) {
-            viewModelScope.launch {
-                kotlinx.coroutines.delay(900)
-                controller?.seekTo(progressMs.coerceAtLeast(0))
-                syncFromController()
-            }
-        }
-    }
-
     private fun pushMineToState() {
         _ui.value = _ui.value.copy(
             history = local.history.toList(),
             favorites = local.favorites.toList(),
-            playlists = local.playlists.toList()
+            // 歌单里的歌是原地增删的，不复制一份界面看不出变化
+            playlists = local.playlists.map { it.copy(songs = it.songs.toMutableList()) }
         )
     }
 
@@ -1186,6 +1255,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         NekoI18n.setLanguage(getApplication(), tag)
         _ui.value = _ui.value.copy(settings = updated)
     }
+    fun setFestivalTheme(v: FestivalTheme) {
+        val updated = settingsVm.setFestivalTheme(v, _ui.value.settings)
+        _ui.value = _ui.value.copy(settings = updated)
+    }
+    fun setFestivalNetworkTime(v: Boolean) {
+        val updated = settingsVm.setFestivalNetworkTime(v, _ui.value.settings)
+        _ui.value = _ui.value.copy(settings = updated)
+    }
+    fun setFestivalZone(v: String) {
+        val updated = settingsVm.setFestivalZone(v, _ui.value.settings)
+        _ui.value = _ui.value.copy(settings = updated)
+    }
+    /** 每年的跨年烟花只放一次；返回这次该不该放。 */
+    fun celebrate(year: Int): Boolean = (festivalStore.celebratedYear != year).also { if (it) festivalStore.celebratedYear = year }
+
     fun setControlAlpha(v: Float) {
         val updated = settingsVm.setControlAlpha(v, _ui.value.settings)
         _ui.value = _ui.value.copy(settings = updated)
@@ -1306,16 +1390,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun setSleepTimer(minutes: Int) {
-        sleepJob?.cancel()
-        _ui.value = _ui.value.copy(sleepMinutes = minutes)
-        if (minutes <= 0) { toast(tr("已取消定时关闭")); return }
-        toast(tr("将在 {minutes} 分钟后暂停", "minutes" to minutes))
-        sleepJob = viewModelScope.launch {
-            delay(minutes * 60_000L)
-            controller?.pause()
-            _ui.value = _ui.value.copy(sleepMinutes = 0)
-            toast(tr("定时关闭已触发"))
-        }
+        SleepTimer.set(minutes)
+        toast(if (minutes <= 0) tr("已取消定时关闭") else tr("将在 {minutes} 分钟后暂停", "minutes" to minutes))
     }
 
     // ==================== 倍速 ====================
@@ -1341,7 +1417,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * @param quality 音质标识：standard / higher / exhigh / lossless
      */
     fun downloadSong(song: Song, quality: String = _ui.value.quality) {
-        viewModelScope.launch {
+        Downloader.scope.launch {
             downloadVm.downloadSong(
                 song = song,
                 quality = quality,
@@ -1359,9 +1435,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 删除一首已下载歌曲（同时删除索引和文件）。 */
     fun removeDownloaded(song: Song) {
-        downloadVm.removeDownloaded(song)
+        val deleted = downloadVm.removeDownloaded(song)
         _ui.value = _ui.value.copy(downloadedSongs = DownloadIndex.all())
-        toast(tr("已删除"))
+        toast(if (deleted) tr("已删除") else tr("记录已移除，但文件没能删掉，请到下载文件夹里手动删除"))
     }
 
     /** 刷新已下载列表 */
@@ -1404,10 +1480,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             context.startActivity(intent)
             return
         }
-        val updated = settingsVm.setFloatingLyricEnabled(wantEnable, _ui.value.settings)
-        _ui.value = _ui.value.copy(settings = updated)
+        setFloatingLyricEnabled(wantEnable)
         val serviceIntent = Intent(context, FloatingLyricService::class.java)
         if (wantEnable) context.startService(serviceIntent) else context.stopService(serviceIntent)
+    }
+
+    private fun setFloatingLyricEnabled(enabled: Boolean) {
+        _ui.value = _ui.value.copy(settings = settingsVm.setFloatingLyricEnabled(enabled, _ui.value.settings))
+    }
+
+    /** 开着悬浮歌词，但窗口已经随进程或长时间暂停没了：重新打开；权限被收回了就把开关关上。 */
+    private fun resumeFloatingLyric() {
+        if (!_ui.value.settings.floatingLyricEnabled || FloatingLyricState.enabled.value) return
+        if (!Settings.canDrawOverlays(appContext)) return setFloatingLyricEnabled(false)
+        runCatching { appContext.startService(Intent(appContext, FloatingLyricService::class.java)) }
+            .onFailure { Log.w(TAG, "悬浮歌词没有打开", it) }
     }
 
     // ==================== 电池优化豁免 ====================
@@ -1523,7 +1610,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Activity 回到前台时调用，同步层自行节流。 */
     fun onAppForeground() {
+        returns.value++
+        socialVm.setForeground(true)
         cloudSync.onForeground()
+        resumeFloatingLyric()
         if (loginUnchecked) refreshLogin()
         // 启动时播放服务连接失败的话，回到前台再试一次
         if (controller == null) {
@@ -1533,6 +1623,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             connectController()
         }
     }
+
+    fun onAppBackground() = socialVm.setForeground(false)
 
     fun logout() {
         viewModelScope.launch {
@@ -1643,10 +1735,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             // 创建新播放列表并添加歌曲
-            val localPl = local.createPlaylist(playlist.name)
-            songs.forEach { localPl.songs.add(it) }
-            local.savePlaylists()
-            pushMineToState()
+            createPlaylist(playlist.name, songs)
             toast(tr("已导入歌单：{name}（{count} 首）", "name" to playlist.name, "count" to songs.size))
         }
     }
@@ -1675,77 +1764,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ==================== 播放状态保存/恢复 ====================
 
-    /**
-     * 恢复上次播放状态
-     */
-    private fun restorePlaybackState() {
-        android.util.Log.d("PlayerViewModel", "开始尝试恢复播放状态")
-        val state = settingsStore.loadPlaybackState()
-        if (state == null) {
-            android.util.Log.d("PlayerViewModel", "没有保存的播放状态")
+    /** 界面关掉过而音乐还在的，接着显示正在放的；否则把上次的播放列表放回去，停在上次的位置等用户点播放。 */
+    private fun restorePlayback(c: MediaController) {
+        applyPlayMode(c, PlayMode.entries.firstOrNull { it.name == settingsStore.playMode } ?: PlayMode.LOOP)
+        if (c.mediaItemCount > 0 && c.mediaItemCount == queue.size) {
+            onSongChanged()
+            syncFromController()
+            updateProgressLoop()
             return
         }
-        if (state.queue.isEmpty()) {
-            android.util.Log.w("PlayerViewModel", "保存的队列为空")
-            return
-        }
-        val c = controller
-        if (c == null) {
-            android.util.Log.e("PlayerViewModel", "恢复播放状态失败：controller 为 null")
-            return
-        }
-
-        viewModelScope.launch {
-            try {
-                android.util.Log.d("PlayerViewModel", "恢复播放状态：队列 ${state.queue.size} 首，索引 ${state.currentIndex}，进度 ${state.position} ms")
-                // 恢复队列
-                queue.clear()
-                queue.addAll(state.queue)
-                c.clearMediaItems()
-                c.addMediaItems(state.queue.map { it.toMediaItem() })
-
-                // 恢复播放位置
-                val safeIndex = state.currentIndex.coerceIn(0, state.queue.size - 1)
-                c.seekTo(safeIndex, state.position)
-                c.prepare()
-                // 不自动播放，让用户手动开始
-
-                syncFromController()
-                android.util.Log.d("PlayerViewModel", "播放状态恢复成功")
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                // 旧版本保存的队列可能缺字段或已损坏；清掉状态继续启动
-                android.util.Log.e("PlayerViewModel", "恢复播放状态失败，已清除保存的队列", error)
-                AppLog.error(TAG, "恢复播放状态失败，已清除保存的队列", error)
-                queue.clear()
-                runCatching { c.clearMediaItems() }
-                runCatching { settingsStore.clearPlaybackState() }
-                syncFromController()
-            }
+        queue.clear()
+        val saved = settingsStore.loadPlaybackState() ?: return
+        try {
+            load(saved.queue, saved.currentIndex, saved.position, play = false)
+        } catch (error: Exception) {
+            // 旧版本保存的队列可能缺字段或已损坏；清掉状态继续启动
+            AppLog.error(TAG, "恢复播放状态失败，已清除保存的队列", error)
+            queue.clear()
+            runCatching { c.clearMediaItems() }
+            settingsStore.clearPlaybackState()
+            syncFromController()
         }
     }
 
-    /**
-     * 保存当前播放状态
-     */
-    fun saveCurrentPlaybackState() {
-        val c = controller
-        if (c == null) {
-            android.util.Log.w("PlayerViewModel", "保存播放状态失败：controller 为 null")
-            return
-        }
-        if (queue.isEmpty()) {
-            android.util.Log.w("PlayerViewModel", "保存播放状态跳过：队列为空")
-            return
-        }
-
-        val currentIndex = c.currentMediaItemIndex.coerceAtLeast(0)
-        val position = c.currentPosition.coerceAtLeast(0)
-
-        android.util.Log.d("PlayerViewModel", "正在保存播放状态：队列 ${queue.size} 首，索引 $currentIndex，进度 $position ms")
-        settingsStore.savePlaybackState(queue.toList(), currentIndex, position)
-        android.util.Log.d("PlayerViewModel", "播放状态已保存")
+    /** 播放列表变了之后调用。 */
+    private fun saveQueue() {
+        val c = controller ?: return
+        settingsStore.savePlaybackState(queue.toList(), c.currentMediaItemIndex.coerceAtLeast(0), c.currentPosition.coerceAtLeast(0))
     }
 
     fun setAudioEffectEngine(engine: AudioEffectEngine) {
@@ -1852,11 +1897,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        // 保存播放状态
-        saveCurrentPlaybackState()
+        if (FloatingLyricState.feeder === this) FloatingLyricState.feeder = null
         stopProgressLoop()
         controllerRetryJob?.cancel()
         VideoNow.onVideoPlaying = {}
+        socialVm.stop()
         controller?.release()
         super.onCleared()
     }

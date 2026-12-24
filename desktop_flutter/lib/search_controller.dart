@@ -57,8 +57,10 @@ class SearchController extends ChangeNotifier {
     _suggestTimer?.cancel();
     _suggestRequest++;
     _hotRequest++;
+    // 自己导入的脚本音源平台名随便起，歌都记在这一类下面（见 ScriptMusicCatalog）
     provider = MusicProvider.values.firstWhere(
       (item) => item.gateway == source.platform,
+      orElse: () => MusicProvider.gatewayKugou,
     );
     pluginSource = source;
     songs = [];
