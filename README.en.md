@@ -142,10 +142,18 @@ Kotlin with Jetpack Compose, Media3 / ExoPlayer, Retrofit with OkHttp, Coil, Cor
 - [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
 - [Material Design 3](https://m3.material.io/), [Jetpack Compose](https://developer.android.com/jetpack/compose), [Media3](https://developer.android.com/guide/topics/media/media3)
 
-## License and disclaimer
+## License
 
-The repository does not declare an overall license; MIT texts for the referenced music API projects are bundled in `app/src/main/assets/licenses/`. The project is for learning and research; music and video rights belong to the respective platforms and authors.
+NekoPlayer is licensed under [PolyForm Strict 1.0.0](LICENSE). You may use it for free and read the source code. **Redistribution is not allowed.**
+
+Work by others, such as the dynamic lyrics engine, media_kit, FFmpeg, and libmpv, keeps its own license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Official installers are published only on this repository's [Releases](https://github.com/H2Omeow/NekoPlayer/releases) page.
+
+## Disclaimer
+
+The project is for learning and research. Music and video rights belong to the respective platforms and authors.
 
 ## Contributing
 
-Issues and pull requests are welcome. Changes touching server endpoints should include verification steps.
+Issues and pull requests are welcome. Changes touching server endpoints should include verification steps. By submitting a change you allow this project to use, modify, and publish it.
