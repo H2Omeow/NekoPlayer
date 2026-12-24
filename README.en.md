@@ -4,6 +4,8 @@
 
 A music and video player for Android, Windows, and Linux. Music comes from NetEase Cloud Music, KuGou, and aggregated sources; video connects directly to Bilibili. The app also provides account sync, community features, file storage, and an admin panel.
 
+NekoPlayer is free and its source code is public. Redistribution is not allowed. See [License](#license).
+
 The current release is **v1.8.3** (Android `versionCode 49`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v1.8.3 release notes (Chinese)](docs/RELEASE_v1.8.3.md)
 
 ## Download and install
@@ -15,6 +17,11 @@ The current release is **v1.8.3** (Android `versionCode 49`). The desktop app ha
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | Requires GTK 3 and libmpv. |
 
 The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.3/NekoPlayer-v1.8.3.apk) · [v1.8.3 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.3) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+
+> **Known issues in v1.8.3**
+>
+> - The built-in aggregated sources (marked "Built-in", such as Kuwo, QQ, Migu, and Qishui) and music video search do not work for now. The third-party service behind them has shut down, and we are preparing a replacement. NetEase Cloud Music, KuGou, and Bilibili are not affected.
+> - On Windows, the app crashes when you close its window. This does not affect playback, and the app exits by itself after a few seconds. v2.0.0 will fix this and is planned for release before New Year.
 
 ## What's new in v1.8.3
 

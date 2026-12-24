@@ -4,6 +4,8 @@
 
 面向 Android、Windows 与 Linux 的音乐与视频播放器。音乐侧接入网易云、酷狗及聚合音源，视频侧直连 B 站；同时提供账号同步、社区、文件云存储与管理后台。
 
+软件免费，源代码公开，不可二次分发，见 [许可证](#许可证)。
+
 当前版本为 **v1.8.3**（Android `versionCode 49`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v1.8.3 更新说明](docs/RELEASE_v1.8.3.md)
 
 ## 下载与安装
@@ -15,6 +17,11 @@
 | Linux x64 / ARM64 | `.deb` / `.rpm` / `.tar.gz` | 需要 GTK 3 和 libmpv |
 
 发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v1.8.3/NekoPlayer-v1.8.3.apk) · [v1.8.3 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.8.3) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+
+> **v1.8.3 已知问题**
+>
+> - 带「内置」字样的音源（酷我、QQ、咪咕、汽水等）和 MV 搜索暂时不可用：它们依赖的第三方服务已经停止，正在准备替代方案。网易云、酷狗和 B 站不受影响。
+> - Windows 版关闭窗口时会崩溃，不影响播放和使用，程序几秒后自己退出。v2.0.0 会修复，计划元旦前发布。
 
 ## v1.8.3 更新
 

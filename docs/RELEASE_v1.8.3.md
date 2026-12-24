@@ -4,6 +4,11 @@ Android / Windows / Linux
 
 本版充实了社区功能，并修复了启动时显示未登录的问题。
 
+## 已知问题
+
+- **带「内置」字样的音源和 MV 搜索暂时不可用**：酷我、QQ、咪咕、汽水等依赖的第三方服务已经停止，正在准备替代方案。网易云、酷狗和 B 站不受影响。
+- **Windows 版关闭窗口时会崩溃**：不影响播放和使用，程序几秒后自己退出。v2.0.0 会修复，计划元旦前发布。
+
 ## 社区
 
 - **正在听**：关注动态顶部显示关注的人正在听的歌。点「一起听」会从对方当前的进度开始播放。
@@ -22,3 +27,8 @@ Android / Windows / Linux
 - Windows 和 Linux 请按系统与架构选择对应安装包。下载后可用 `SHA256SUMS` 校验。
 - Android 官方 APK 可覆盖安装并保留现有数据（`versionCode 49`）。
 - 桌面安装包没有代码签名，Windows SmartScreen 可能拦截，选择「仍要运行」即可。
+
+## 许可证
+
+- 源代码公开，使用 [PolyForm Strict 1.0.0](https://github.com/H2Omeow/NekoPlayer/blob/main/LICENSE) 许可证，不可二次分发。
+- 官方安装包只在 GitHub 仓库发布。
