@@ -45,6 +45,8 @@ import kotlinx.coroutines.launch
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.QrState
 import top.nekoh2o.player.data.bilibili.QrTicket
+import top.nekoh2o.player.data.net.allowThirdParty
+import top.nekoh2o.player.data.net.clearAll
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -339,7 +341,7 @@ private fun WebPane(onCookies: (String) -> Unit) {
     val target = "https://passport.bilibili.com/login"
 
     // 先清掉 WebView 里可能残留的旧登录态，避免把上一次的 Cookie 当成新登录
-    remember { CookieManager.getInstance().removeAllCookies(null); true }
+    remember { CookieManager.getInstance().clearAll(); true }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -377,7 +379,7 @@ private fun WebPane(onCookies: (String) -> Unit) {
                                 "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
                                     "Chrome/124.0.0.0 Mobile Safari/537.36"
                             CookieManager.getInstance().setAcceptCookie(true)
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            CookieManager.getInstance().allowThirdParty(this)
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     loaded = true

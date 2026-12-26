@@ -18,6 +18,7 @@ import top.nekoh2o.player.data.plugins.qualityKey
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
@@ -485,8 +486,11 @@ private fun PlayerTopBar(
         IconButton(onClick = controls.onShare) {
             Icon(Icons.Filled.Share, contentDescription = tr("分享歌曲"), tint = TextMain)
         }
-        IconButton(onClick = controls.onDynamicLyrics) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = tr("动态歌词"), tint = TextMain)
+        // 4.4 自带的浏览器内核太旧，动态歌词的网页跑不起来
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            IconButton(onClick = controls.onDynamicLyrics) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = tr("动态歌词"), tint = TextMain)
+            }
         }
     }
 }

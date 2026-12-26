@@ -48,7 +48,7 @@ object DiagnosticsReporter {
             appendLine("platform: android")
             appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
             appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("abis: ${Build.SUPPORTED_ABIS.joinToString()}")
+            appendLine("abis: ${abis()}")
             appendLine("locale: ${Locale.getDefault().toLanguageTag()}")
             appendLine("timezone: ${TimeZone.getDefault().id}")
             appendLine("screen: ${metrics.widthPixels}x${metrics.heightPixels} @ ${metrics.density}")
@@ -105,4 +105,9 @@ object DiagnosticsReporter {
             AppLog.redact(String(input.readBytes(), Charsets.UTF_8))
         }
     }.getOrElse { "读取失败：${it.message}" }
+
+    @Suppress("DEPRECATION")
+    private fun abis(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) Build.SUPPORTED_ABIS.joinToString()
+        else listOf(Build.CPU_ABI, Build.CPU_ABI2).filter { it.isNotEmpty() }.joinToString()
 }

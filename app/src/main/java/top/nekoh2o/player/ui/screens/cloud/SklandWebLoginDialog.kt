@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens.cloud
 
+import top.nekoh2o.player.data.net.allowThirdParty
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 
 import android.annotation.SuppressLint
@@ -71,7 +72,7 @@ fun SklandWebLoginDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                                 settings.databaseEnabled = true
                                 settings.userAgentString =
                                     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                CookieManager.getInstance().allowThirdParty(this)
                                 webViewClient = WebViewClient()
                                 loadUrl("https://user.hypergryph.com/")
                                 webView = this

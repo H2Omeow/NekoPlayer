@@ -1,5 +1,6 @@
 package top.nekoh2o.player.update
 
+import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,7 +55,9 @@ class UpdateChecker(
     private val client: OkHttpClient = defaultClient(),
     private val repoUrl: String = REPO_URL,
     private val apiUrl: String = LATEST_API,
-    private val rawBase: String = RAW_BASE
+    private val rawBase: String = RAW_BASE,
+    /** 安卓 4.4 要用单独编译的安装包。 */
+    private val kitkat: Boolean = Build.VERSION.SDK_INT in 1..20
 ) {
     @Serializable
     private data class Asset(
@@ -94,7 +97,7 @@ class UpdateChecker(
 
     suspend fun latest(source: UpdateSource = DIRECT): ReleaseInfo = withContext(Dispatchers.IO) {
         try {
-            parse(get(source.wrap(apiUrl), json = true)).copy(source = source)
+            parse(get(source.wrap(apiUrl), json = true), kitkat).copy(source = source)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -119,7 +122,7 @@ class UpdateChecker(
             notes = notes.trim(),
             pageUrl = "$repoUrl/releases/tag/$tag",
             publishedAt = "",
-            apkUrl = "$repoUrl/releases/download/$tag/NekoPlayer-$tag.apk",
+            apkUrl = "$repoUrl/releases/download/$tag/NekoPlayer-$tag" + (if (kitkat) KITKAT_SUFFIX else ".apk"),
             apkSize = 0,
             source = source
         )
@@ -172,11 +175,17 @@ class UpdateChecker(
             return if (t.endsWith("/")) t else "$t/"
         }
 
-        internal fun parse(body: String): ReleaseInfo {
+        /** 安卓 4.4 专用安装包的文件名结尾，例如 NekoPlayer-v2.1.0-android4.4.apk。 */
+        private const val KITKAT_SUFFIX = "-android4.4.apk"
+
+        internal fun parse(body: String, kitkat: Boolean = false): ReleaseInfo {
             val r = json.decodeFromString<Release>(body)
             val version = r.tag.trim().removePrefix("v").removePrefix("V")
             if (version.isEmpty() || r.draft || r.prerelease) throw IOException("没有可用的正式版本")
-            val apk = r.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) && it.url.isNotEmpty() }
+            val apk = r.assets.firstOrNull {
+                it.name.endsWith(".apk", ignoreCase = true) && it.url.isNotEmpty() &&
+                    it.name.endsWith(KITKAT_SUFFIX, ignoreCase = true) == kitkat
+            }
             return ReleaseInfo(
                 version = version,
                 title = r.name?.takeIf { it.isNotBlank() } ?: "NekoPlayer $version",

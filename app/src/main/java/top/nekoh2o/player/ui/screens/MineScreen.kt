@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens
 
+import top.nekoh2o.player.data.net.clearAll
 import top.nekoh2o.player.ui.components.RegisterAccountButton
 import androidx.activity.compose.BackHandler
 
@@ -153,8 +154,7 @@ fun MineScreen(
                 MineCallbacks(
                     onLogin = onStartSsoLogin,
                     onLogout = {
-                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                        android.webkit.CookieManager.getInstance().flush()
+                        android.webkit.CookieManager.getInstance().clearAll()
                         vm.logout()
                     },
                     onSettings = { page = MinePage.SETTINGS },

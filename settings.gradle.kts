@@ -19,4 +19,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "NekoPlayer"
+// 只有编安卓 4.4 专用包（-Pkitkat）时才用得到
+if (providers.gradleProperty("kitkat").isPresent) includeBuild("kitkat")
 include(":app")

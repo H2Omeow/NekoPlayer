@@ -1,5 +1,6 @@
 package top.nekoh2o.player.data.bilibili
 
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
 import android.util.Log
@@ -24,8 +25,16 @@ object VideoCodecs {
             .getOrDefault(setOf(AVC))
     }
 
+    private fun codecs(): List<MediaCodecInfo> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.asList()
+        } else {
+            @Suppress("DEPRECATION")
+            List(MediaCodecList.getCodecCount()) { MediaCodecList.getCodecInfoAt(it) }
+        }
+
     private fun detect(): Set<Int> {
-        val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
+        val decoders = codecs().filter { !it.isEncoder }
         fun has(mime: String, hardwareOnly: Boolean = false) = decoders.any { info ->
             info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
                 (!hardwareOnly || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || info.isHardwareAccelerated)

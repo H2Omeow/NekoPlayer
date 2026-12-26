@@ -1,5 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 只在加 -Pkitkat 编安卓 4.4 专用包时起作用：这些库写着最低 5.0，缺的接口由 kitkat/ 补上 -->
+    <uses-sdk
+        tools:overrideLibrary="androidx.activity, androidx.activity.ktx, androidx.activity.compose, androidx.autofill,
+            androidx.compose.animation, androidx.compose.animation.core, androidx.compose.foundation,
+            androidx.compose.foundation.layout, androidx.compose.material.icons,
+            androidx.compose.material.icons.extended, androidx.compose.material.ripple,
+            androidx.compose.material3, androidx.compose.runtime, androidx.compose.runtime.saveable,
+            androidx.compose.ui, androidx.compose.ui.geometry, androidx.compose.ui.graphics,
+            androidx.compose.ui.text, androidx.compose.ui.tooling, androidx.compose.ui.tooling.data,
+            androidx.compose.ui.tooling.preview, androidx.compose.ui.unit, androidx.compose.ui.util,
+            androidx.customview.poolingcontainer, androidx.datastore, androidx.datastore.core,
+            androidx.datastore.preferences, androidx.datastore.preferences.core, androidx.emoji2,
+            androidx.graphics.path, androidx.lifecycle.compose, androidx.lifecycle.runtime,
+            androidx.lifecycle.runtime.compose, androidx.lifecycle.viewmodel.compose, androidx.navigation,
+            androidx.navigation.common, androidx.navigation.common.ktx, androidx.navigation.compose,
+            androidx.navigation.runtime, androidx.navigation.runtime.ktx, androidx.savedstate,
+            androidx.savedstate.ktx, coil.base, coil.compose.base, coil.compose.singleton, coil.singleton,
+            sh.calvin.reorderable" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -33,7 +53,7 @@
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.NekoPlayer">
 
         <activity
             android:name=".MainActivity"

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 界面由 Compose 自己画，这里只决定窗口的底色和有没有标题栏。安卓 5.0 起用 values-v21 里的 -->
+    <style name="Theme.NekoPlayer" parent="@android:style/Theme.Holo.NoActionBar" />
+</resources>

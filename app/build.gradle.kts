@@ -7,6 +7,10 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// 安卓 4.4 专用包：./gradlew assembleRelease -Pkitkat，做法见 kitkat/README.md
+val kitkat = providers.gradleProperty("kitkat").isPresent
+if (kitkat) apply(plugin = "top.nekoh2o.kitkat")
+
 // ==================== 版本管理 ====================
 val versionProps = Properties().also { props ->
     val f = file("version.properties")
@@ -40,15 +44,19 @@ android {
 
     defaultConfig {
         applicationId = "top.nekoh2o.player"
-        minSdk = 21
+        minSdk = if (kitkat) 19 else 21
         targetSdk = 34
         versionCode = buildVersionCode
         versionName = buildVersionName
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            // 4.4 没有 64 位系统
+            abiFilters += if (kitkat) listOf("armeabi-v7a", "x86") else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         }
+        if (kitkat) multiDexEnabled = true
     }
+    // 从 r26 起的 NDK 编不了 4.4 的程序
+    if (kitkat) ndkVersion = "25.2.9519653"
 
     // 正式签名：CI 通过环境变量注入。本地无这些变量时 release 走 debug 签名，
     // 不影响本地 assembleDebug / assembleRelease 流程。
@@ -72,6 +80,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (kitkat) proguardFile("src/kitkat/proguard-rules.pro")
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
@@ -85,7 +94,11 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    sourceSets.getByName("main").assets.srcDir("../desktop_flutter/assets")
+    sourceSets.getByName("main") {
+        assets.srcDir("../desktop_flutter/assets")
+        java.srcDir(if (kitkat) "src/kitkat/java" else "src/modern/java")
+        if (kitkat) res.srcDir("src/kitkat/res")
+    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -141,4 +154,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     // Gson for saving playback state
     implementation("com.google.code.gson:gson:2.10.1")
+    if (kitkat) {
+        implementation("androidx.multidex:multidex:2.0.1")
+        implementation("org.conscrypt:conscrypt-android:2.5.2")
+    }
 }

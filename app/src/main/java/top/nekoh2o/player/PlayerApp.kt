@@ -1,16 +1,22 @@
 package top.nekoh2o.player
 
 import android.app.Application
+import android.content.Context
+import android.os.Build
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import top.nekoh2o.player.data.cache.MusicCache
 import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
 import top.nekoh2o.player.data.net.LegacyTls
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.KugouRepository
 import top.nekoh2o.player.data.repo.LocalStore
@@ -19,7 +25,7 @@ import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.diagnostics.CrashLog
 import top.nekoh2o.player.i18n.NekoI18n
 
-class PlayerApp : Application() {
+class PlayerApp : Application(), ImageLoaderFactory {
 
     private val scopeHandler = CoroutineExceptionHandler { _, error ->
         Log.e(TAG, "后台初始化任务失败", error)
@@ -29,6 +35,18 @@ class PlayerApp : Application() {
 
     lateinit var localStore: LocalStore
         private set
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        SystemCompat.install(this)
+    }
+
+    /** 图片也要用补过根证书的客户端，否则旧系统上封面和头像加载不出来。 */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient { OkHttpClient.Builder().withModernRoots().build() }
+        // 4.4 没有它用来监听网络变化的接口
+        .networkObserverEnabled(Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP)
+        .build()
 
     override fun onCreate() {
         super.onCreate()
