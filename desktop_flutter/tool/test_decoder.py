@@ -108,7 +108,7 @@ class DecoderTests(unittest.TestCase):
                 self.assertIn("--arch=" + arch, options)
                 self.assertIn("--extra-ldflags=-Wl,-rpath-link=" + str(Path("/target/usr/lib") / library), options)
         for target, prefix, root in (
-            ("linux-arm64", "", "/target"),
+            ("linux-arm64", "", None),
             ("linux-arm64", "/tools/target-", None),
             ("linux-x64", "/tools/target-", None),
             ("windows-arm64", "/tools/target-", "/target"),
@@ -116,6 +116,19 @@ class DecoderTests(unittest.TestCase):
             with self.subTest(target=target, prefix=prefix, root=root):
                 with self.assertRaises(ValueError):
                     configure_options(target, prefix, "x86_64", root)
+
+    def test_linux_cross_build_without_a_prefix_uses_clang(self):
+        for target, triplet in (("linux-arm", "armv7-linux-gnueabihf"), ("linux-x86", "i686-linux-gnu"), ("linux-arm64", "aarch64-linux-gnu")):
+            with self.subTest(target=target):
+                options = configure_options(target, "", "x86_64", "/target")
+                for option in ("--enable-cross-compile", "--sysroot=/target", f"--cc=clang --target={triplet}", "--ar=llvm-ar", "--strip=llvm-strip"):
+                    self.assertIn(option, options)
+                self.assertFalse(any(option.startswith("--cross-prefix") for option in options))
+        root = self.cross_sysroot()
+        with patch("build_decoder.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "-lgnutls")), \
+                patch("build_decoder.run", side_effect=lambda arguments, directory, _: (Path(directory) / "probe").write_bytes(elf(183))) as probe:
+            validate_linux_toolchain("linux-arm64", "", root, linux_cross_environment("linux-arm64", root))
+        self.assertEqual(probe.call_args.args[0][:3], ["clang", "--target=aarch64-linux-gnu", "-fuse-ld=lld"])
 
     def test_linux_cross_tls_rejects_host_architecture_and_escaping_links(self):
         root = self.cross_sysroot(machine=62)

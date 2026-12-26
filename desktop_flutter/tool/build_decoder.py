@@ -30,6 +30,7 @@ LINUX_COMPILERS = {
     "x86": "i686-linux-gnu", "arm": "arm-linux-gnueabihf",
 }
 LINUX_TRIPLETS = {**LINUX_COMPILERS, "x86": "i386-linux-gnu"}
+CLANG_TARGETS = {**LINUX_COMPILERS, "arm": "armv7-linux-gnueabihf"}
 
 
 def sha256(path):
@@ -51,6 +52,11 @@ def source_archive(cache):
     return archive
 
 
+def linux_compiler(target, prefix):
+    """GCC cross compilers of a distribution bring their own headers, which must match the sysroot. Clang does not."""
+    return [prefix + "gcc"] if prefix else ["clang", "--target=" + CLANG_TARGETS[target.split("-")[1]]]
+
+
 def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
     if target not in TARGETS:
         raise ValueError("Unsupported decoder target")
@@ -62,8 +68,8 @@ def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
         raise ValueError("Windows decoder builds require a native target LLVM-MinGW --toolchain-prefix")
     if windows and linux_sysroot:
         raise ValueError("A Linux sysroot cannot be used for Windows decoder builds")
-    if not windows and bool(prefix) != bool(linux_sysroot):
-        raise ValueError("Linux cross builds require both --toolchain-prefix and --linux-sysroot")
+    if not windows and prefix and not linux_sysroot:
+        raise ValueError("Linux cross builds with --toolchain-prefix require --linux-sysroot")
     if not windows and arch != native_arch and not linux_sysroot:
         raise ValueError("Linux cross builds require an explicit target toolchain and isolated TLS sysroot")
     options = [
@@ -91,7 +97,10 @@ def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
             triplet = LINUX_TRIPLETS[arch]
             options += [
                 "--enable-cross-compile", "--target-os=linux",
-                "--cross-prefix=" + prefix,
+                *(["--cross-prefix=" + prefix] if prefix else [
+                    "--cc=" + " ".join(linux_compiler(target, prefix)), "--extra-ldflags=-fuse-ld=lld",
+                    *(f"--{tool}=llvm-{tool}" for tool in ("ar", "nm", "ranlib", "strip")),
+                ]),
                 "--sysroot=" + str(linux_sysroot),
                 "--extra-ldflags=-Wl,-rpath-link=" + str(Path(linux_sysroot) / "usr/lib" / triplet),
                 "--pkg-config=pkg-config",
@@ -123,10 +132,12 @@ def linux_cross_environment(target, sysroot):
 
 def validate_linux_toolchain(target, prefix, sysroot, environment):
     arch = target.split("-")[1]
-    expected = LINUX_COMPILERS[arch]
-    machine = subprocess.run([prefix + "gcc", "-dumpmachine"], capture_output=True, text=True, check=True).stdout.strip()
-    if machine != expected:
-        raise ValueError(f"Compiler target {machine} does not match {expected}")
+    compiler = linux_compiler(target, prefix)
+    if prefix:
+        expected = LINUX_COMPILERS[arch]
+        machine = subprocess.run([*compiler, "-dumpmachine"], capture_output=True, text=True, check=True).stdout.strip()
+        if machine != expected:
+            raise ValueError(f"Compiler target {machine} does not match {expected}")
     flags = shlex.split(subprocess.run(
         ["pkg-config", "--cflags", "--libs", "gnutls"],
         env=environment, capture_output=True, text=True, check=True,
@@ -139,7 +150,7 @@ def validate_linux_toolchain(target, prefix, sysroot, environment):
         source = Path(temporary) / "probe.c"
         source.write_text("#include <gnutls/gnutls.h>\nint main(void) { return gnutls_global_init(); }\n")
         binary = Path(temporary) / "probe"
-        run([prefix + "gcc", "--sysroot=" + str(root), source, "-o", binary,
+        run([*compiler, *([] if prefix else ["-fuse-ld=lld"]), "--sysroot=" + str(root), source, "-o", binary,
              "-Wl,-rpath-link=" + str(root / "usr/lib" / LINUX_TRIPLETS[arch]), *flags], temporary, environment)
         verify(target, [binary])
 
@@ -245,8 +256,8 @@ def build(target, work, prefix="", jobs=2, linux_sysroot=None):
 def main():
     parser = argparse.ArgumentParser(description="Build pinned FFmpeg and ffprobe for Flutter DSP (run through deploy/run-low-resource.sh)")
     parser.add_argument("target", choices=TARGETS)
-    parser.add_argument("--toolchain-prefix", default="", help="Executable prefix: LLVM-MinGW for Windows, GNU target toolchain for Linux cross builds")
-    parser.add_argument("--linux-sysroot", type=Path, help="Isolated target sysroot containing GnuTLS headers and libraries; requires --toolchain-prefix")
+    parser.add_argument("--toolchain-prefix", default="", help="Executable prefix: LLVM-MinGW for Windows, GNU target toolchain for Linux cross builds (Clang without it)")
+    parser.add_argument("--linux-sysroot", type=Path, help="Isolated target sysroot containing GnuTLS headers and libraries, such as one from linux_sysroot.py")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--work-directory", type=Path, default=ROOT / "build/decoder")
     args = parser.parse_args()

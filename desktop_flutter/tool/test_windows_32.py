@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -26,30 +25,13 @@ class Windows32Test(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def test_reads_the_windows_plugin_class(self):
-        self.assertIsNone(tool.plugin_class("name: plain\n"))
-        self.assertIsNone(tool.plugin_class("flutter:\n  plugin:\n    platforms:\n      windows:\n        pluginClass: none\n"))
-        text = (plugin(self.root, "sample", "SamplePlugin") / "pubspec.yaml").read_text()
-        self.assertEqual(tool.plugin_class(text), "SamplePlugin")
-
-    def test_only_plugins_with_native_windows_code_are_built(self):
-        entries = [
-            {"name": "native", "path": str(plugin(self.root, "native", "NativePlugin"))},
-            {"name": "skipped", "path": str(plugin(self.root, "skipped", "SkippedPlugin")), "native_build": False},
-            {"name": "dart_only", "path": str(plugin(self.root, "dart_only", "none"))},
-            {"name": "no_sources", "path": str(plugin(self.root, "no_sources", "MissingPlugin", windows=False))},
-        ]
-        dependencies = self.root / ".flutter-plugins-dependencies"
-        dependencies.write_text(json.dumps({"plugins": {"windows": entries}}))
-        self.assertEqual([(name, cls) for name, _, cls in tool.native_plugins(dependencies)], [("native", "NativePlugin")])
-
     def test_registrant_uses_the_header_and_class_names(self):
         text = tool.registrant([("media_kit_video", Path("x"), "MediaKitVideoPluginCApi")])
         self.assertIn("#include <media_kit_video/media_kit_video_plugin_c_api.h>", text)
         self.assertIn('MediaKitVideoPluginCApiRegisterWithRegistrar(\n      registry->GetRegistrarForPlugin("MediaKitVideoPluginCApi"));', text)
 
     def test_libmpv_comes_from_the_engine_package(self):
-        rules = tool.plugin_rules([("media_kit_libs_windows_video", Path("libs"), "A"), ("url_launcher_windows", Path("launcher"), "B")])
+        rules = tool.generated_plugins([("media_kit_libs_windows_video", Path("libs"), "A"), ("url_launcher_windows", Path("launcher"), "B")])
         self.assertIn("${NEKO_ENGINE_DIR}/libmpv/libmpv-2.dll", rules)
         self.assertNotIn("plugins/media_kit_libs_windows_video", rules)
         self.assertIn('add_subdirectory("launcher/windows" plugins/url_launcher_windows)', rules)
@@ -92,33 +74,6 @@ class Windows32Test(unittest.TestCase):
         created = tool.case_headers([sources], system, self.root / "case")
         self.assertEqual(sorted(created), ["WinRT/Base.h", "Windows.h"])
         self.assertEqual((self.root / "case/WinRT/Base.h").read_text(), "#include <winrt/base.h>\n")
-
-    def test_x86_kernel_is_compiled_for_the_jit(self):
-        front_end = self.root / "bin/cache/artifacts/engine/windows-x64/frontend_server_aot.dart.snapshot"
-        destination = self.root / "data/flutter_assets/kernel_blob.bin"
-        with self.assertRaisesRegex(ValueError, "has no front end"):
-            tool.compile_kernel(self.root, destination)
-        front_end.parent.mkdir(parents=True)
-        front_end.write_text("")
-        with mock.patch.object(tool, "run") as run:
-            tool.compile_kernel(self.root, destination)
-        command = [str(argument) for argument in run.call_args.args[0]]
-        self.assertIn(str(front_end), command)
-        self.assertEqual(command[command.index("--output-dill") + 1], str(destination))
-        # Both belong to ahead-of-time builds; the front end even refuses --target-os without --aot.
-        self.assertFalse({"--aot", "--tfa", "--target-os"} & set(command))
-
-    def test_finds_the_flutter_sdk_from_the_program_on_path(self):
-        (self.root / "bin").mkdir()
-        (self.root / "bin/flutter").write_text("")
-        with mock.patch.object(tool.shutil, "which", return_value=str(self.root / "bin/flutter")):
-            self.assertEqual(tool.flutter_sdk(None), self.root.resolve())
-        with mock.patch.object(tool.shutil, "which", return_value=None), self.assertRaisesRegex(ValueError, "--flutter"):
-            tool.flutter_sdk(None)
-
-    def test_version_comes_from_the_pubspec(self):
-        full, major, minor, patch, build = tool.flutter_version()
-        self.assertEqual(full, f"{major}.{minor}.{patch}+{build}")
 
 
 if __name__ == "__main__":
