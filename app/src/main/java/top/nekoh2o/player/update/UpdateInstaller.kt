@@ -22,6 +22,7 @@ import kotlinx.coroutines.runInterruptible
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import java.io.File
 import java.io.IOException
@@ -66,7 +67,7 @@ object UpdateInstaller {
     @Volatile
     var dialogVisible = false
 
-    internal var client: OkHttpClient = OkHttpClient.Builder()
+    internal var client: OkHttpClient = OkHttpClient.Builder().withModernRoots()
         .connectTimeout(10, TimeUnit.SECONDS)
         // 20 秒收不到任何数据就算这个来源不通，换下一个
         .readTimeout(20, TimeUnit.SECONDS)

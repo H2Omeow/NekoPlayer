@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens
 
+import top.nekoh2o.player.ui.SystemPermissions
 import top.nekoh2o.player.ui.components.bufferingText
 import top.nekoh2o.player.ui.components.rememberStalledLong
 import androidx.compose.ui.draw.clip
@@ -17,7 +18,6 @@ import top.nekoh2o.player.data.plugins.qualityKey
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.res.Configuration
-import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
@@ -176,7 +176,7 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onDownload = { downloading = vm.ui.value.current },
             onComments = { commenting = vm.ui.value.current },
             onFloating = {
-                if (!Settings.canDrawOverlays(context)) showFloatingPermDialog = true
+                if (!SystemPermissions.canDrawOverlays(context)) showFloatingPermDialog = true
                 else vm.toggleFloatingLyric(context)
             },
             onDynamicLyrics = { showDynamicLyrics = true },

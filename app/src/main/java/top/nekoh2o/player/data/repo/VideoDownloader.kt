@@ -24,6 +24,7 @@ import top.nekoh2o.player.data.bilibili.DanmakuAss
 import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.bilibili.Mp4Merge
 import top.nekoh2o.player.data.bilibili.PlaySource
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
@@ -267,7 +268,7 @@ class VideoDownloader(
                 VideoDownloader(
                     cache = File(app.cacheDir, "video-download"),
                     // 视频放在 B 站的 CDN 上，不带本站的登录信息
-                    http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build(),
+                    http = OkHttpClient.Builder().withModernRoots().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build(),
                     playUrl = { bvid, cid, quality -> repo.play(bvid, cid, quality) },
                     danmaku = { cid, aid, seconds -> repo.danmaku(cid, aid, seconds) },
                     target = { folder -> deviceTarget(app, folder) }

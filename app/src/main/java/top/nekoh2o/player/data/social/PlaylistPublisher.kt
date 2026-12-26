@@ -83,7 +83,7 @@ class PlaylistPublisher(
         val rows = repo.myPlaylists().associateBy { it.localId }
         _published.value = rows
         // 别的设备公开的，本机从现在的样子记起；以后在这里改了才往上传
-        local.playlists.filter { it.id in rows }.forEach { signatures.putIfAbsent(key(it.id), signature(it)) }
+        local.playlists.filter { it.id in rows }.forEach { signatures.getOrPut(key(it.id)) { signature(it) } }
         recheck.tryEmit(Unit)
     }
 

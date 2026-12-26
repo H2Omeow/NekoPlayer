@@ -67,8 +67,8 @@ class NeteaseNativeInterceptor(private val prefs: ProviderPreferences) : Interce
         val cookies = (p["cookie"] ?: CookieStore.activeCookie()).split(';').mapNotNull { part ->
             val i=part.indexOf('=');if(i<=0) null else part.substring(0,i).trim() to part.substring(i+1).trim()
         }.filter { (k,v) -> k.matches(Regex("[A-Za-z0-9_]+")) && v.none { it=='\r'||it=='\n' } }.toMap().toMutableMap()
-        cookies.putIfAbsent("deviceId",device);cookies.putIfAbsent("os","pc");cookies.putIfAbsent("appver","3.1.17.204416")
-        cookies.putIfAbsent("osver","Microsoft-Windows-10-Professional-build-19045-64bit");cookies.putIfAbsent("channel","netease")
+        cookies.getOrPut("deviceId") { device };cookies.getOrPut("os") { "pc" };cookies.getOrPut("appver") { "3.1.17.204416" }
+        cookies.getOrPut("osver") { "Microsoft-Windows-10-Professional-build-19045-64bit" };cookies.getOrPut("channel") { "netease" }
         cookies["__remember_me"]="true";cookies["ntes_kaola_ad"]="1";cookies["_ntes_nuid"]=device
         data=JsonObject(data+("e_r" to JsonPrimitive(false)))
         val url: String

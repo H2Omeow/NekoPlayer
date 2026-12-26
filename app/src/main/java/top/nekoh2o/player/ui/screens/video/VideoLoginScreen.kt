@@ -1,6 +1,7 @@
 package top.nekoh2o.player.ui.screens.video
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -388,6 +389,12 @@ private fun WebPane(onCookies: (String) -> Unit) {
                                     error: android.webkit.WebResourceError?
                                 ) {
                                     if (request?.isForMainFrame == true) blocked = true
+                                }
+
+                                // Android 5 只会调用这个旧版本
+                                @Deprecated("Deprecated in Java")
+                                override fun onReceivedError(view: WebView?, code: Int, description: String?, url: String?) {
+                                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) blocked = true
                                 }
                             }
                             loadUrl(target)

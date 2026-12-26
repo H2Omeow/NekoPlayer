@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens
 
+import android.os.Build
 import top.nekoh2o.player.ui.PlaybackProgress
 
 import top.nekoh2o.player.i18n.NekoI18n.tr
@@ -149,6 +150,12 @@ private fun DynamicLyricsWebView(state: UiState, progress: PlaybackProgress, mod
                         override fun onReceivedError(view: WebView, request: WebResourceRequest,
                             error: android.webkit.WebResourceError) {
                             if (request.isForMainFrame) failed = true
+                        }
+
+                        // Android 5 只会调用这个旧版本
+                        @Deprecated("Deprecated in Java")
+                        override fun onReceivedError(view: WebView, code: Int, description: String?, url: String?) {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) failed = true
                         }
                     }
                     loadUrl(LyricsPage)

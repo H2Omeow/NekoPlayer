@@ -14,6 +14,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.nekoh2o.player.data.net.CookieStore
 import java.util.concurrent.TimeUnit
+import top.nekoh2o.player.data.net.withModernRoots
 
 /**
  * 云存储 / 赞赏 / 森空岛绑定接口。
@@ -29,7 +30,7 @@ object CloudApi {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OkHttpClient.Builder().withModernRoots()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)

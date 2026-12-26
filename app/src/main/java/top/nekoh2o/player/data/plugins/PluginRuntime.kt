@@ -1,5 +1,6 @@
 package top.nekoh2o.player.data.plugins
 
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.Context
@@ -20,7 +21,7 @@ import kotlin.coroutines.resumeWithException
 
 internal object PluginHttp {
     const val MAX_BYTES = 5 * 1024 * 1024
-    val client = OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
+    val client = OkHttpClient.Builder().withModernRoots().cookieJar(CookieJar.NO_COOKIES)
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
 

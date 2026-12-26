@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import top.nekoh2o.player.data.net.withModernRoots
 
 /**
  * 从哪里取更新：GitHub 直连，或「前缀 + 完整 GitHub 地址」形式的镜像站。
@@ -154,7 +155,7 @@ class UpdateChecker(
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
         private val TAG_IN_URL = Regex("/releases/tag/([^/?#]+)")
 
-        private fun defaultClient() = OkHttpClient.Builder()
+        private fun defaultClient() = OkHttpClient.Builder().withModernRoots()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)

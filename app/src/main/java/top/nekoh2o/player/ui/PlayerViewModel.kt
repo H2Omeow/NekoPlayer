@@ -68,7 +68,6 @@ import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
 import android.content.Context
 import android.content.Intent
-import android.os.PowerManager
 import android.provider.Settings
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.Downloader
@@ -1331,10 +1330,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 queue, local.history, local.favorites,
                 _ui.value.results, _ui.value.recSongs
             )
-            sources.forEach { list -> list.forEach { lookup.putIfAbsent(MusicCache.cacheKeyForSong(it), it) } }
-            local.playlists.forEach { pl -> pl.songs.forEach { lookup.putIfAbsent(MusicCache.cacheKeyForSong(it), it) } }
+            sources.forEach { list -> list.forEach { lookup.getOrPut(MusicCache.cacheKeyForSong(it)) { it } } }
+            local.playlists.forEach { pl -> pl.songs.forEach { lookup.getOrPut(MusicCache.cacheKeyForSong(it)) { it } } }
             // 已下载索引兜底
-            DownloadIndex.all().forEach { lookup.putIfAbsent(MusicCache.cacheKeyForSong(it.song), it.song) }
+            DownloadIndex.all().forEach { lookup.getOrPut(MusicCache.cacheKeyForSong(it.song)) { it.song } }
 
             val size = MusicCache.cacheSpace() / keys.size.coerceAtLeast(1)
             val items = keys.map { key ->
@@ -1472,7 +1471,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun toggleFloatingLyric(context: Context) {
         val wantEnable = !_ui.value.settings.floatingLyricEnabled
-        if (wantEnable && !Settings.canDrawOverlays(context)) {
+        if (wantEnable && !SystemPermissions.canDrawOverlays(context)) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 android.net.Uri.parse("package:${context.packageName}")
@@ -1492,7 +1491,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 开着悬浮歌词，但窗口已经随进程或长时间暂停没了：重新打开；权限被收回了就把开关关上。 */
     private fun resumeFloatingLyric() {
         if (!_ui.value.settings.floatingLyricEnabled || FloatingLyricState.enabled.value) return
-        if (!Settings.canDrawOverlays(appContext)) return setFloatingLyricEnabled(false)
+        if (!SystemPermissions.canDrawOverlays(appContext)) return setFloatingLyricEnabled(false)
         runCatching { appContext.startService(Intent(appContext, FloatingLyricService::class.java)) }
             .onFailure { Log.w(TAG, "悬浮歌词没有打开", it) }
     }
@@ -1503,8 +1502,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * 调用方在此之前应已向用户说明为何需要该权限。
      */
     fun requestIgnoreBatteryOptimizations(context: Context) {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
+        if (!SystemPermissions.ignoresBatteryOptimizations(context)) {
             val intent = Intent(
                 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 android.net.Uri.parse("package:${context.packageName}")

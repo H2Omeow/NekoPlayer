@@ -2,6 +2,7 @@ package top.nekoh2o.player.ui.screens
 
 import androidx.activity.compose.BackHandler
 
+import androidx.core.content.ContextCompat
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 
 import android.content.ClipData
@@ -662,7 +663,7 @@ private fun BackupSettings(context: Context) {
                     if (text.isNullOrBlank()) {
                         Toast.makeText(context, tr("没有可用的崩溃日志"), Toast.LENGTH_SHORT).show()
                     } else {
-                        context.getSystemService(ClipboardManager::class.java)
+                        ContextCompat.getSystemService(context, ClipboardManager::class.java)
                             ?.setPrimaryClip(ClipData.newPlainText("NekoPlayer crash log", text))
                         Toast.makeText(context, tr("已复制崩溃日志"), Toast.LENGTH_SHORT).show()
                     }

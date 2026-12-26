@@ -40,7 +40,7 @@ android {
 
     defaultConfig {
         applicationId = "top.nekoh2o.player"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 34
         versionCode = buildVersionCode
         versionName = buildVersionName
