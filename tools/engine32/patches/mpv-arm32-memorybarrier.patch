@@ -1,0 +1,15 @@
+index f535f1f1..6cf880b2 100644
+--- a/video/out/opengl/ra_gl.c
++++ b/video/out/opengl/ra_gl.c
+@@ -4,6 +4,11 @@
+ #include "utils.h"
+ #include "ra_gl.h"
+ 
++#if defined(_WIN32) && defined(__arm__)
++// winnt.h defines this as a function-like macro on 32-bit ARM only.
++#undef MemoryBarrier
++#endif
++
+ static struct ra_fns ra_fns_gl;
+ 
+ // For ra.priv

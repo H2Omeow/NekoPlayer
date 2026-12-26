@@ -1,0 +1,32 @@
+# 32 位移植用：不静态链接 ANGLE，运行时按需加载程序目录里的 libEGL.dll / libGLESv2.dll。
+# 找不到时 EGL 初始化失败，Flutter 自动改用软件渲染。
+config("gl_prototypes") {
+  defines = [
+    "KHRONOS_STATIC",
+    "GL_GLES_PROTOTYPES=1",
+    "EGL_EGL_PROTOTYPES=1",
+    "GL_GLEXT_PROTOTYPES",
+    "EGL_EGLEXT_PROTOTYPES",
+  ]
+}
+
+config("includes") {
+  include_dirs = [ "include" ]
+  defines = [ "KHRONOS_STATIC" ]
+}
+
+source_set("libEGL_static") {
+  public_configs = [
+    ":includes",
+    ":gl_prototypes",
+  ]
+  sources = [ "neko_egl_loader.cc" ]
+}
+
+source_set("libGLESv2_static") {
+  public_configs = [
+    ":includes",
+    ":gl_prototypes",
+  ]
+  sources = [ "neko_gles_loader.cc" ]
+}

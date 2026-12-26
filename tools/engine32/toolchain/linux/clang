@@ -1,0 +1,4 @@
+#!/bin/sh
+# 系统的 clang 18 不认识引擎用的几个新警告开关，忽略即可。x86 默认不开 SSE2，而 BoringSSL、Skia 和 Dart 都需要。
+case " $* " in *" --target=i686-"*) set -- -msse2 -mfpmath=sse "$@";; esac
+exec /usr/bin/clang "$@" -Wno-unknown-warning-option -Wno-error -w

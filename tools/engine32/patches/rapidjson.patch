@@ -1,0 +1,20 @@
+diff --git a/BUILD.gn b/BUILD.gn
+new file mode 100644
+index 0000000..29db334
+--- /dev/null
++++ b/BUILD.gn
+@@ -0,0 +1,14 @@
++config("rapidjson_config") {
++  include_dirs = [ "include" ]
++  defines = [
++    "RAPIDJSON_HAS_STDSTRING",
++    "RAPIDJSON_HAS_CXX11_RANGE_FOR",
++    "RAPIDJSON_HAS_CXX11_RVALUE_REFS",
++    "RAPIDJSON_HAS_CXX11_TYPETRAITS",
++    "RAPIDJSON_HAS_CXX11_NOEXCEPT",
++  ]
++}
++
++source_set("rapidjson") {
++  public_configs = [ ":rapidjson_config" ]
++}

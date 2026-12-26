@@ -1,0 +1,14 @@
+Windows 10 on ARM32 ships no opengl32.dll, so gl-win32 must stay disabled there.
+The ANGLE interop only needs EGL headers and loads libEGL.dll at run time.
+
+--- a/meson.build
++++ b/meson.build
+@@ -1154,7 +1154,7 @@
+ endif
+ 
+ egl_angle = get_option('egl-angle').require(
+-    features['gl-win32'] and
++    win32 and
+         cc.has_header_symbol('EGL/eglext.h',
+                              'EGL_D3D_TEXTURE_2D_SHARE_HANDLE_ANGLE',
+                              prefix: '#include <EGL/egl.h>') and

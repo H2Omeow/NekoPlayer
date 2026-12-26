@@ -1,0 +1,142 @@
+diff --git a/runtime/bin/BUILD.gn b/runtime/bin/BUILD.gn
+index ecff06a6..657b2d47 100644
+--- a/runtime/bin/BUILD.gn
++++ b/runtime/bin/BUILD.gn
+@@ -1056,8 +1056,14 @@ if (dart_target_arch != "ia32" && dart_target_arch != "x86") {
+ } else {
+   copy("dart") {
+     deps = [ ":dartvm" ]
+-    sources = [ "$root_build_dir/dartvm${executable_suffix}" ]
+-    outputs = [ "$root_build_dir/dart${executable_suffix}" ]
++
++    # executable_suffix follows the host, but these programs run on the target.
++    target_suffix = ""
++    if (is_win) {
++      target_suffix = ".exe"
++    }
++    sources = [ "$root_out_dir/dartvm${target_suffix}" ]
++    outputs = [ "$root_out_dir/dart${target_suffix}" ]
+   }
+ }
+ 
+diff --git a/runtime/bin/directory_win.cc b/runtime/bin/directory_win.cc
+index 8867d9b7..c3068fe4 100644
+--- a/runtime/bin/directory_win.cc
++++ b/runtime/bin/directory_win.cc
+@@ -454,7 +454,7 @@ static const char* CreateTempFromUUID(const char* prefix) {
+     return nullptr;
+   }
+   wchar_t* uuid_string;
+-  status = UuidToStringW(&uuid, &uuid_string);
++  status = UuidToStringW(&uuid, reinterpret_cast<RPC_WSTR*>(&uuid_string));
+   if (status != RPC_S_OK) {
+     return nullptr;
+   }
+@@ -463,7 +463,7 @@ static const char* CreateTempFromUUID(const char* prefix) {
+   if (!path.AddW(uuid_string)) {
+     return nullptr;
+   }
+-  RpcStringFreeW(&uuid_string);
++  RpcStringFreeW(reinterpret_cast<RPC_WSTR*>(&uuid_string));
+   if (!CreateDirectoryW(path.AsStringW(), nullptr)) {
+     return nullptr;
+   }
+diff --git a/runtime/bin/file_win.cc b/runtime/bin/file_win.cc
+index b6c09913..32fa33db 100644
+--- a/runtime/bin/file_win.cc
++++ b/runtime/bin/file_win.cc
+@@ -841,7 +841,7 @@ static std::unique_ptr<wchar_t[]> GetDirectoryPath(
+ }
+ 
+ static void FreeUUID(wchar_t* ptr) {
+-  RpcStringFreeW(&ptr);
++  RpcStringFreeW(reinterpret_cast<RPC_WSTR*>(&ptr));
+ }
+ 
+ static std::unique_ptr<wchar_t, decltype(FreeUUID)*> GenerateUUIDString() {
+@@ -851,7 +851,7 @@ static std::unique_ptr<wchar_t, decltype(FreeUUID)*> GenerateUUIDString() {
+     return {nullptr, nullptr};
+   }
+   wchar_t* uuid_string;
+-  status = UuidToStringW(&uuid, &uuid_string);
++  status = UuidToStringW(&uuid, reinterpret_cast<RPC_WSTR*>(&uuid_string));
+   if (status != RPC_S_OK) {
+     return {nullptr, nullptr};
+   }
+diff --git a/runtime/bin/socket_base_win.cc b/runtime/bin/socket_base_win.cc
+index 5c882acd..8e31c29a 100644
+--- a/runtime/bin/socket_base_win.cc
++++ b/runtime/bin/socket_base_win.cc
+@@ -7,6 +7,8 @@
+ 
+ #include "bin/socket_base.h"
+ 
++#include <errno.h>
++
+ #include "bin/builtin.h"
+ #include "bin/eventhandler.h"
+ #include "bin/file.h"
+diff --git a/runtime/vm/compiler/ffi/abi.h b/runtime/vm/compiler/ffi/abi.h
+index 1c2bd405..4d926db2 100644
+--- a/runtime/vm/compiler/ffi/abi.h
++++ b/runtime/vm/compiler/ffi/abi.h
+@@ -44,6 +44,12 @@ enum class Abi {
+   kWindowsX64,
+ 
+   kMacOSRiscv64 = kLinuxRiscv64,  // To build simriscv64 on Mac.
++
++  // Windows ARM32 uses the same sizes and alignments as Linux ARM hard-float
++  // (AAPCS-VFP, 32-bit long and pointers, 8-byte aligned int64/double). The
++  // only difference visible to package:ffi is WChar: 2 bytes, not 4. Sharing
++  // the value keeps the stock Dart front end and platform dill usable.
++  kWindowsArm = kLinuxArm,
+ };
+ 
+ const int64_t num_abis = static_cast<int64_t>(Abi::kWindowsX64) + 1;
+diff --git a/runtime/vm/constants_arm.h b/runtime/vm/constants_arm.h
+index 390eee34..d877f495 100644
+--- a/runtime/vm/constants_arm.h
++++ b/runtime/vm/constants_arm.h
+@@ -35,9 +35,14 @@ namespace dart {
+ 
+ // We support both VFPv3-D16 and VFPv3-D32 profiles, but currently only one at
+ // a time.
+-#if defined(DART_TARGET_OS_ANDROID) || defined(DART_TARGET_OS_LINUX)
++//
++// Windows guarantees VFPv3-D32, but kAbiVolatileFpuRegs below does not list
++// D16-D31, which C code may clobber. Doubles kept there across a runtime or FFI
++// call would be corrupted, so Windows uses the profile shared with Linux.
++#if defined(DART_TARGET_OS_ANDROID) || defined(DART_TARGET_OS_LINUX) ||        \
++    defined(DART_TARGET_OS_WINDOWS)
+ #define VFPv3_D16
+-#elif defined(DART_TARGET_OS_MACOS_IOS) || defined(DART_TARGET_OS_WINDOWS)
++#elif defined(DART_TARGET_OS_MACOS_IOS)
+ #define VFPv3_D32
+ #else
+ #error Which VFP?
+diff --git a/runtime/vm/globals.h b/runtime/vm/globals.h
+index dfe39451..1a5170aa 100644
+--- a/runtime/vm/globals.h
++++ b/runtime/vm/globals.h
+@@ -193,7 +193,7 @@ typedef uword cpp_vtable;
+ 
+ // When using GCC we can use GCC attributes to ensure that certain
+ // constants are 8 or 16 byte aligned.
+-#if defined(DART_HOST_OS_WINDOWS)
++#if defined(_MSC_VER)
+ #define ALIGN8 __declspec(align(8))
+ #define ALIGN16 __declspec(align(16))
+ #else
+diff --git a/runtime/vm/os_win.cc b/runtime/vm/os_win.cc
+index 133b8733..f1803753 100644
+--- a/runtime/vm/os_win.cc
++++ b/runtime/vm/os_win.cc
+@@ -288,7 +288,7 @@ void OS::DebugBreak() {
+ #if defined(_MSC_VER)
+   // Microsoft Visual C/C++ or drop-in replacement.
+   __debugbreak();
+-#elif defined(__GCC__)
++#elif defined(__GNUC__)
+   __builtin_trap();
+ #else
+   // Microsoft style assembly.

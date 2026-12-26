@@ -1,0 +1,53 @@
+diff --git a/modules/skparagraph/src/ParagraphImpl.cpp b/modules/skparagraph/src/ParagraphImpl.cpp
+index c102c2a..b7fe38e 100644
+--- a/modules/skparagraph/src/ParagraphImpl.cpp
++++ b/modules/skparagraph/src/ParagraphImpl.cpp
+@@ -1053,7 +1053,11 @@ void ParagraphImpl::computeEmptyMetrics() {
+         textStyle.getHeightOverride()) {
+         const auto intrinsicHeight = fEmptyMetrics.height();
+         const auto strutHeight = textStyle.getHeight() * textStyle.getFontSize();
+-        if (paragraphStyle().getStrutStyle().getHalfLeading()) {
++        if (intrinsicHeight <= 0) {
++            // None of the requested or default families exist, so there are no metrics to
++            // scale. Dividing by zero would give the paragraph an infinite height.
++            fEmptyMetrics.update(-strutHeight * 0.8f, strutHeight * 0.2f, 0);
++        } else if (paragraphStyle().getStrutStyle().getHalfLeading()) {
+             fEmptyMetrics.update(
+                 fEmptyMetrics.ascent(),
+                 fEmptyMetrics.descent(),
+diff --git a/src/ports/SkScalerContext_win_dw.cpp b/src/ports/SkScalerContext_win_dw.cpp
+index d0d1b8f..28acab6 100644
+--- a/src/ports/SkScalerContext_win_dw.cpp
++++ b/src/ports/SkScalerContext_win_dw.cpp
+@@ -50,6 +50,13 @@
+ #include <dwrite_1.h>
+ #include <dwrite_3.h>
+ 
++// mingw-w64 follows the Wine IDL, which cannot overload methods and appends an underscore.
++#if defined(__MINGW32__)
++#define SK_DW_GET_GLYPH_IMAGE_FORMATS GetGlyphImageFormats_
++#else
++#define SK_DW_GET_GLYPH_IMAGE_FORMATS GetGlyphImageFormats
++#endif
++
+ namespace {
+ static inline const constexpr bool kSkShowTextBlitCoverage = false;
+ 
+@@ -1731,7 +1738,7 @@ bool SkScalerContext_DW::generatePngMetrics(const SkGlyph& glyph, SkRect* bounds
+     }
+ 
+     DWRITE_GLYPH_IMAGE_FORMATS imageFormats;
+-    HRBM(fontFace4->GetGlyphImageFormats(glyph.getGlyphID(), 0, UINT32_MAX, &imageFormats),
++    HRBM(fontFace4->SK_DW_GET_GLYPH_IMAGE_FORMATS(glyph.getGlyphID(), 0, UINT32_MAX, &imageFormats),
+          "Cannot get glyph image formats.");
+     if (!(imageFormats & DWRITE_GLYPH_IMAGE_FORMATS_PNG)) {
+         return false;
+@@ -2279,7 +2286,7 @@ bool SkScalerContext_DW::drawSVGImage(const SkGlyph& glyph, SkCanvas& canvas) {
+     }
+ 
+     DWRITE_GLYPH_IMAGE_FORMATS imageFormats;
+-    HRBM(fontFace4->GetGlyphImageFormats(glyph.getGlyphID(), 0, UINT32_MAX, &imageFormats),
++    HRBM(fontFace4->SK_DW_GET_GLYPH_IMAGE_FORMATS(glyph.getGlyphID(), 0, UINT32_MAX, &imageFormats),
+          "Cannot get glyph image formats.");
+     if (!(imageFormats & DWRITE_GLYPH_IMAGE_FORMATS_SVG)) {
+         return false;

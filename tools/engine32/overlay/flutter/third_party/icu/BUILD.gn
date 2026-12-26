@@ -1,0 +1,67 @@
+# 32 位移植用的 ICU 规则：源码是 unicode-org 官方 release-78.1，数据文件用 Flutter 发行版自带的 icudtl.dat。
+config("icu_config") {
+  defines = [
+    "USING_SYSTEM_ICU=1",
+    "U_STATIC_IMPLEMENTATION",
+    "U_USING_ICU_NAMESPACE=0",
+    "ICU_UTIL_DATA_IMPL=ICU_UTIL_DATA_FILE",
+  ]
+  include_dirs = [
+    "source/common",
+    "source/i18n",
+  ]
+}
+
+config("icu_code") {
+  defines = [
+    "HAVE_DLOPEN=0",
+    "UCONFIG_ONLY_HTML_CONVERSION=1",
+    "UCONFIG_USE_ML_PHRASE_BREAKING=0",
+  ]
+}
+
+_common = exec_script("list.py", [ "common" ], "list lines")
+_i18n = exec_script("list.py", [ "i18n" ], "list lines")
+
+source_set("headers") {
+  public_configs = [ ":icu_config" ]
+}
+
+static_library("icuuc_private") {
+  configs -= [ "//build/config/compiler:no_rtti" ]
+  configs += [ "//build/config/compiler:rtti" ]
+  sources = _common + [ "source/stubdata/stubdata.cpp" ]
+  defines = [ "U_COMMON_IMPLEMENTATION" ]
+  configs += [ ":icu_code" ]
+  public_configs = [ ":icu_config" ]
+}
+
+static_library("icui18n") {
+  configs -= [ "//build/config/compiler:no_rtti" ]
+  configs += [ "//build/config/compiler:rtti" ]
+  sources = _i18n
+  defines = [ "U_I18N_IMPLEMENTATION" ]
+  configs += [ ":icu_code" ]
+  public_configs = [ ":icu_config" ]
+  public_deps = [ ":icuuc" ]
+}
+
+group("icuuc") {
+  public_deps = [ ":icuuc_private" ]
+  public_configs = [ ":icu_config" ]
+}
+
+group("icu") {
+  public_deps = [
+    ":icui18n",
+    ":icuuc",
+  ]
+}
+
+group("icui18n_hidden_visibility") {
+  public_deps = [ ":icui18n" ]
+}
+
+group("icuuc_hidden_visibility") {
+  public_deps = [ ":icuuc" ]
+}
