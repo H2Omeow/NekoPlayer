@@ -16,7 +16,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 
 # Windows 10 APIs, the case-forwarding headers, the C++/WinRT projection, and Microsoft extensions that
 # Visual Studio accepts by default.
-set(flags "-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A000006 -isystem \"${CMAKE_CURRENT_LIST_DIR}/include\" -fms-extensions")
+set(flags "-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A000006 -D_NATIVE_NULLPTR_SUPPORTED -isystem \"${CMAKE_CURRENT_LIST_DIR}/include\" -fms-extensions")
 if(NEKO_CASE_DIR)
   string(APPEND flags " -isystem \"${NEKO_CASE_DIR}\"")
 endif()
@@ -24,7 +24,8 @@ if(NEKO_WINRT_DIR)
   string(APPEND flags " -isystem \"${NEKO_WINRT_DIR}\"")
 endif()
 set(CMAKE_C_FLAGS_INIT "${flags}")
-set(CMAKE_CXX_FLAGS_INIT "${flags}")
+# Microsoft's standard library pulls these in indirectly, and plugins rely on it.
+set(CMAKE_CXX_FLAGS_INIT "${flags} -include algorithm -include iterator -include string -Wno-c++11-narrowing")
 # One self-contained file each: no libc++.dll or libunwind.dll next to the program.
 foreach(kind EXE SHARED MODULE)
   set(CMAKE_${kind}_LINKER_FLAGS_INIT "-static -Wl,--gc-sections")

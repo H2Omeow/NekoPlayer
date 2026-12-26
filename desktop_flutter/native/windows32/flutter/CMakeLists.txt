@@ -9,7 +9,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/generated_config.cmake")
 set(FLUTTER_LIBRARY "${NEKO_ENGINE_DIR}/flutter_windows.dll")
 set(WRAPPER_ROOT "${NEKO_ENGINE_DIR}/cpp_client_wrapper")
 
-foreach(name FLUTTER_VERSION FLUTTER_VERSION_MAJOR FLUTTER_VERSION_MINOR FLUTTER_VERSION_PATCH
+foreach(name NEKO_ENGINE_DIR FLUTTER_VERSION FLUTTER_VERSION_MAJOR FLUTTER_VERSION_MINOR FLUTTER_VERSION_PATCH
              FLUTTER_VERSION_BUILD FLUTTER_LIBRARY FLUTTER_ICU_DATA_FILE PROJECT_BUILD_DIR AOT_LIBRARY)
   set(${name} "${${name}}" PARENT_SCOPE)
 endforeach()
@@ -17,7 +17,8 @@ endforeach()
 add_custom_target(flutter_assemble)
 
 add_library(flutter INTERFACE)
-target_include_directories(flutter INTERFACE "${NEKO_ENGINE_DIR}")
+# The parent directory is for "flutter/generated_plugin_registrant.h".
+target_include_directories(flutter INTERFACE "${NEKO_ENGINE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(flutter INTERFACE "${FLUTTER_LIBRARY}.lib")
 
 set(CORE "${WRAPPER_ROOT}/core_implementations.cc" "${WRAPPER_ROOT}/standard_codec.cc")

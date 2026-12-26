@@ -49,6 +49,21 @@ def native_plugins(dependencies):
     return plugins
 
 
+def patched(plugins, destination):
+    """Copy the plugins that need changes for Clang and libc++, and apply the patches from native/windows32/patches."""
+    result = []
+    for name, directory, cls in plugins:
+        patch = SUPPORT / "patches" / (name + ".patch")
+        if patch.is_file():
+            copy = destination / name
+            shutil.rmtree(copy, ignore_errors=True)
+            shutil.copytree(directory, copy, ignore=shutil.ignore_patterns("example", "test", ".dart_tool"))
+            run(["patch", "-p1", "--batch", "--forward", "-i", patch], cwd=copy)
+            directory = copy
+        result.append((name, directory, cls))
+    return result
+
+
 def registrant(plugins):
     headers = "".join(f"#include <{name}/{re.sub(r'(?<!^)(?=[A-Z])', '_', cls).lower()}.h>\n" for name, _, cls in plugins)
     calls = "".join(f'  {cls}RegisterWithRegistrar(\n      registry->GetRegistrarForPlugin("{cls}"));\n' for _, _, cls in plugins)
@@ -142,7 +157,7 @@ def build(arguments):
     snapshot = engine / "gen_snapshot" / ("windows-x64/gen_snapshot.exe" if os.name == "nt" else "linux-x64/gen_snapshot")
     run([snapshot, "--deterministic", "--snapshot_kind=app-aot-elf", f"--elf={application}", "--strip", arguments.kernel.resolve()])
 
-    plugins = native_plugins(arguments.plugins.resolve())
+    plugins = patched(native_plugins(arguments.plugins.resolve()), build_directory / "plugins")
     managed = build_directory / "flutter"
     shutil.rmtree(managed, ignore_errors=True)
     shutil.copytree(SUPPORT / "flutter", managed)
@@ -163,20 +178,20 @@ def build(arguments):
 
     bundle = arguments.output.resolve()
     shutil.rmtree(bundle, ignore_errors=True)
-    environment = dict(os.environ)
+    # Passed as options, not through the environment: CMake would keep the first value in its cache.
+    prebuilt = []
     if (engine / "angle").is_dir():
-        environment["NEKO_WINDOWS_ANGLE_DIR"] = str(engine / "angle")
+        prebuilt.append(f"-DNEKO_WINDOWS_ANGLE_DIR={engine / 'angle'}")
     if (engine / "decoder").is_dir():
-        environment["NEKO_DECODER_DIR"] = str(engine / "decoder")
-        environment["NEKO_REQUIRE_DECODERS"] = "ON"
+        prebuilt += [f"-DNEKO_DECODER_DIR={engine / 'decoder'}", "-DNEKO_REQUIRE_DECODERS=ON"]
     cmake = build_directory / "cmake"
     options = [f"-DCMAKE_TOOLCHAIN_FILE={SUPPORT / 'toolchain.cmake'}", "-DCMAKE_BUILD_TYPE=Release",
                f"-DNEKO_TRIPLET={triplet}", f"-DNEKO_CASE_DIR={case_directory}",
                f"-DNEKO_WINRT_DIR={engine / 'winrt/include'}", f"-DFLUTTER_TARGET_PLATFORM={arguments.target}",
                f"-DFLUTTER_MANAGED_DIR={managed}", f"-DCMAKE_INSTALL_PREFIX={bundle}"]
-    run(["cmake", "-S", ROOT / "windows", "-B", cmake, "-G", "Ninja", *options, *arguments.cmake], env=environment)
-    run(["cmake", "--build", cmake], env=environment)
-    run(["cmake", "--install", cmake, "--component", "Runtime", "--strip"], env=environment)
+    run(["cmake", "-S", ROOT / "windows", "-B", cmake, "-G", "Ninja", *options, *prebuilt, *arguments.cmake])
+    run(["cmake", "--build", cmake, "--", "-k", "0"])
+    run(["cmake", "--install", cmake, "--component", "Runtime", "--strip"])
     print(f"Verified {len(verify_bundle(arguments.target, bundle, require_decoders=(engine / 'decoder').is_dir()))} binaries in {bundle}")
 
 

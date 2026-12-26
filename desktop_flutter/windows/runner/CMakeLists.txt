@@ -19,6 +19,10 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
+if(MINGW)
+  target_link_options(${BINARY_NAME} PRIVATE -municode)
+  set_source_files_properties("Runner.rc" PROPERTIES COMPILE_DEFINITIONS NEKO_EMBED_MANIFEST)
+endif()
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")

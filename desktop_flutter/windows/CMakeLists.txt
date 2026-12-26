@@ -43,6 +43,9 @@ function(APPLY_STANDARD_SETTINGS TARGET)
     target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")
     target_compile_options(${TARGET} PRIVATE /EHsc)
     target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
+  elseif(MINGW)
+    # Same file names as the Visual Studio build, without "lib".
+    set_target_properties(${TARGET} PROPERTIES PREFIX "")
   endif()
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
 endfunction()
@@ -109,7 +112,7 @@ endif()
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-   COMPONENT Runtime)
+   COMPONENT Runtime OPTIONAL)
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.
