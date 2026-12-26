@@ -15,6 +15,21 @@ from download import fetch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+FFMPEG_ARCHITECTURES = {"x64": "x86_64", "arm64": "aarch64", "x86": "i686", "arm": "armv7-a"}
+HOST_ARCHITECTURES = {
+    "x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64",
+    "i386": "x86", "i686": "x86", "armv7l": "arm",
+}
+WINDOWS_TRIPLETS = {
+    "x64": "x86_64-w64-mingw32", "arm64": "aarch64-w64-mingw32",
+    "x86": "i686-w64-mingw32", "arm": "armv7-w64-mingw32",
+}
+# The compiler prefix and the Debian multiarch directory differ only on 32-bit x86.
+LINUX_COMPILERS = {
+    "x64": "x86_64-linux-gnu", "arm64": "aarch64-linux-gnu",
+    "x86": "i686-linux-gnu", "arm": "arm-linux-gnueabihf",
+}
+LINUX_TRIPLETS = {**LINUX_COMPILERS, "x86": "i386-linux-gnu"}
 
 
 def sha256(path):
@@ -38,11 +53,11 @@ def source_archive(cache):
 
 def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
     if target not in TARGETS:
-        raise ValueError("Only Windows/Linux x64 and ARM64 are supported")
+        raise ValueError("Unsupported decoder target")
     windows = target.startswith("windows-")
     arch = target.split("-")[1]
     host_arch = (host_arch or platform.machine()).lower()
-    native_arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(host_arch)
+    native_arch = HOST_ARCHITECTURES.get(host_arch)
     if windows and not prefix:
         raise ValueError("Windows decoder builds require a native target LLVM-MinGW --toolchain-prefix")
     if windows and linux_sysroot:
@@ -52,7 +67,7 @@ def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
     if not windows and arch != native_arch and not linux_sysroot:
         raise ValueError("Linux cross builds require an explicit target toolchain and isolated TLS sysroot")
     options = [
-        "--arch=" + ("x86_64" if arch == "x64" else "aarch64"),
+        "--arch=" + FFMPEG_ARCHITECTURES[arch],
         "--disable-autodetect", "--disable-everything", "--disable-doc",
         "--disable-debug", "--disable-asm", "--disable-shared", "--enable-static",
         "--disable-ffplay", "--enable-ffmpeg", "--enable-ffprobe", "--enable-network",
@@ -73,7 +88,7 @@ def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
     else:
         options += ["--enable-gnutls", "--enable-pthreads"]
         if linux_sysroot:
-            triplet = "aarch64-linux-gnu" if arch == "arm64" else "x86_64-linux-gnu"
+            triplet = LINUX_TRIPLETS[arch]
             options += [
                 "--enable-cross-compile", "--target-os=linux",
                 "--cross-prefix=" + prefix,
@@ -85,10 +100,10 @@ def configure_options(target, prefix="", host_arch=None, linux_sysroot=None):
 
 
 def linux_cross_environment(target, sysroot):
-    if target not in ("linux-x64", "linux-arm64"):
+    if target not in TARGETS or not target.startswith("linux-"):
         raise ValueError("An isolated Linux sysroot requires a Linux target")
     root = Path(sysroot).resolve(strict=True)
-    triplet = "aarch64-linux-gnu" if target.endswith("arm64") else "x86_64-linux-gnu"
+    triplet = LINUX_TRIPLETS[target.split("-")[1]]
     for relative in ("usr/include/gnutls/gnutls.h", f"usr/lib/{triplet}/libgnutls.so"):
         dependency = (root / relative).resolve(strict=True)
         if not dependency.is_relative_to(root):
@@ -107,7 +122,8 @@ def linux_cross_environment(target, sysroot):
 
 
 def validate_linux_toolchain(target, prefix, sysroot, environment):
-    expected = "aarch64-linux-gnu" if target.endswith("arm64") else "x86_64-linux-gnu"
+    arch = target.split("-")[1]
+    expected = LINUX_COMPILERS[arch]
     machine = subprocess.run([prefix + "gcc", "-dumpmachine"], capture_output=True, text=True, check=True).stdout.strip()
     if machine != expected:
         raise ValueError(f"Compiler target {machine} does not match {expected}")
@@ -124,7 +140,7 @@ def validate_linux_toolchain(target, prefix, sysroot, environment):
         source.write_text("#include <gnutls/gnutls.h>\nint main(void) { return gnutls_global_init(); }\n")
         binary = Path(temporary) / "probe"
         run([prefix + "gcc", "--sysroot=" + str(root), source, "-o", binary,
-             "-Wl,-rpath-link=" + str(root / "usr/lib" / expected), *flags], temporary, environment)
+             "-Wl,-rpath-link=" + str(root / "usr/lib" / LINUX_TRIPLETS[arch]), *flags], temporary, environment)
         verify(target, [binary])
 
 
@@ -138,7 +154,7 @@ def windows_runtime_licenses(target, prefix):
     if compiler is None:
         raise ValueError("LLVM-MinGW compiler is unavailable")
     root = Path(compiler).resolve().parent.parent
-    triplet = "aarch64-w64-mingw32" if target.endswith("arm64") else "x86_64-w64-mingw32"
+    triplet = WINDOWS_TRIPLETS[target.split("-")[1]]
     paths = {
         name: root / ("LICENSE.TXT" if name == "LLVM-LICENSE.TXT" else f"{triplet}/share/mingw32/{name}")
         for name in WINDOWS_RUNTIME_LICENSES

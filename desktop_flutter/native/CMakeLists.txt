@@ -4,10 +4,6 @@ project(nekoplayer_dsp LANGUAGES C CXX)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../native_plugins"
   "${CMAKE_CURRENT_BINARY_DIR}/native_plugins")
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "NekoPlayer native audio requires a 64-bit target.")
-endif()
-
 set(NEKO_MINIAUDIO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/miniaudio.h" CACHE FILEPATH "Pinned miniaudio header")
 if(NOT EXISTS "${NEKO_MINIAUDIO_HEADER}")
   # The server sometimes answers with an error; the checksum is verified below.

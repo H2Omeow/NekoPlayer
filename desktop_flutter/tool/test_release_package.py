@@ -2,9 +2,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
-from package_release import release_version, stage_windows_runtime, windows_installer_script
+from check_artifact import TARGETS
+from package_release import (LINUX_PACKAGE_ARCHITECTURES, release_version, stage_windows_runtime,
+                             windows_installer_script, windows_zip)
 from test_artifact import elf, pe
 
 
@@ -37,13 +40,39 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertEqual(release_version(), "1.2.4-fix.2")
 
     def test_windows_installers_have_separate_native_architectures(self):
-        for target, arch in (("windows-x64", "x64compatible"), ("windows-arm64", "arm64")):
+        for target, arch in (("windows-x64", "x64compatible"), ("windows-arm64", "arm64"),
+                             ("windows-x86", "x86compatible")):
             with self.subTest(target=target), patch("package_release.release_version", return_value="1.1.0"):
                 script = windows_installer_script(target, Path("payload"), Path("output"))
                 self.assertIn(f"ArchitecturesAllowed={arch}\n", script)
+                self.assertEqual("ArchitecturesInstallIn64BitMode" in script, target != "windows-x86")
                 self.assertIn(f"OutputBaseFilename=NekoPlayer-v1.1.0-{target}-setup", script)
                 self.assertIn("UninstallDisplayIcon={app}\\NekoPlayer.exe", script)
                 self.assertNotIn("java", script.lower())
+
+    def test_32_bit_arm_windows_has_no_x86_installer(self):
+        with patch("package_release.release_version", return_value="1.1.0"), self.assertRaises(KeyError):
+            windows_installer_script("windows-arm", Path("payload"), Path("output"))
+
+    def test_every_linux_target_has_package_architectures(self):
+        self.assertEqual(set(LINUX_PACKAGE_ARCHITECTURES), {target for target in TARGETS if target.startswith("linux-")})
+        self.assertEqual(LINUX_PACKAGE_ARCHITECTURES["linux-arm"], ("armhf", "armv7hl"))
+        self.assertEqual(LINUX_PACKAGE_ARCHITECTURES["linux-x86"], ("i386", "i686"))
+
+    def test_portable_windows_package_keeps_the_bundle_layout(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = Path(temporary) / "bundle"
+            (bundle / "data").mkdir(parents=True)
+            (bundle / "NekoPlayer.exe").write_bytes(pe(0x1C4))
+            (bundle / "data/app.so").write_bytes(elf(40))
+            with patch("package_release.verify_bundle") as verify, \
+                    patch("package_release.release_version", return_value="1.1.0"):
+                archive = windows_zip("windows-arm", bundle, Path(temporary))
+            self.assertEqual(archive.name, "NekoPlayer-v1.1.0-windows-arm.zip")
+            with zipfile.ZipFile(archive) as packed:
+                self.assertIn("NekoPlayer/NekoPlayer.exe", packed.namelist())
+                self.assertEqual(packed.read("NekoPlayer/data/app.so"), elf(40))
+            self.assertTrue(verify.call_args.kwargs["require_decoders"])
 
     def test_windows_installer_relaunches_only_after_in_app_updates(self):
         with patch("package_release.release_version", return_value="1.1.0"):
@@ -98,7 +127,7 @@ class ReleasePackageTests(unittest.TestCase):
         return runtime, payload
 
     def test_windows_runtime_only_stages_native_architecture_and_checks_imports(self):
-        for arch, machine in (("x64", 0x8664), ("arm64", 0xAA64)):
+        for arch, machine in (("x64", 0x8664), ("arm64", 0xAA64), ("x86", 0x14C)):
             with self.subTest(arch=arch), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 runtime, payload = self.runtime_fixture(root, arch, machine)

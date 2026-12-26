@@ -8,9 +8,18 @@ import struct
 TARGETS = {
     "windows-x64": ("pe", 0x8664),
     "windows-arm64": ("pe", 0xAA64),
+    "windows-x86": ("pe", 0x14C),
+    "windows-arm": ("pe", 0x1C4),
     "linux-x64": ("elf", 62),
     "linux-arm64": ("elf", 183),
+    "linux-x86": ("elf", 3),
+    "linux-arm": ("elf", 40),
 }
+WORD_SIZES = {0x8664: 64, 0xAA64: 64, 0x14C: 32, 0x1C4: 32, 62: 64, 183: 64, 3: 32, 40: 32}
+# Dart has no ahead-of-time compiler for 32-bit x86: these bundles carry kernel code
+# and VM snapshots for the JIT release engine instead of an AOT library.
+JIT_TARGETS = ("windows-x86", "linux-x86")
+JIT_ASSETS = tuple("data/flutter_assets/" + name for name in ("kernel_blob.bin", "vm_snapshot_data", "isolate_snapshot_data"))
 DECODER_SOURCE = json.loads((Path(__file__).resolve().parents[1] / "native/decoder.json").read_text())
 WINDOWS_RUNTIME_LICENSES = (
     "LLVM-LICENSE.TXT", "COPYING", "COPYING.MinGW-w64.txt",
@@ -21,7 +30,7 @@ WINDOWS_RUNTIME_LICENSES = (
 
 LINUX_SYSTEM_LIBRARIES = frozenset((
     "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1",
-    "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "libstdc++.so.6", "libgcc_s.so.1",
+    "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "ld-linux.so.2", "ld-linux-armhf.so.3", "libstdc++.so.6", "libgcc_s.so.1",
     "libz.so.1", "libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0",
     "libgtk-3.so.0", "libgdk-3.so.0", "libgdk_pixbuf-2.0.so.0", "libatk-1.0.so.0",
     "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libcairo.so.2", "libcairo-gobject.so.2",
@@ -41,9 +50,12 @@ def architecture(path):
         if len(header) < 64:
             raise ValueError("Truncated executable header")
         if header[:4] == b"\x7fELF":
-            if header[4:6] != b"\x02\x01":
-                raise ValueError("Only 64-bit little-endian ELF is supported")
-            return "elf", struct.unpack_from("<H", header, 18)[0]
+            if header[4] not in (1, 2) or header[5] != 1:
+                raise ValueError("Only little-endian ELF is supported")
+            machine, = struct.unpack_from("<H", header, 18)
+            if WORD_SIZES.get(machine) != header[4] * 32:
+                raise ValueError("ELF class does not match a supported machine type")
+            return "elf", machine
         if header[:2] == b"MZ":
             offset = struct.unpack_from("<I", header, 60)[0]
             if not 64 <= offset <= 16 * 1024 * 1024:
@@ -52,33 +64,40 @@ def architecture(path):
             signature = binary.read(26)
             if len(signature) != 26 or signature[:4] != b"PE\x00\x00":
                 raise ValueError("Invalid PE signature")
-            if struct.unpack_from("<H", signature, 24)[0] != 0x20B:
-                raise ValueError("Only PE32+ (64-bit) is supported")
-            return "pe", struct.unpack_from("<H", signature, 4)[0]
+            machine, = struct.unpack_from("<H", signature, 4)
+            if WORD_SIZES.get(machine) != {0x10B: 32, 0x20B: 64}.get(struct.unpack_from("<H", signature, 24)[0], 0):
+                raise ValueError("PE format does not match a supported machine type")
+            return "pe", machine
         raise ValueError("Expected a native ELF or PE executable, not an archive")
 
 
 def elf_needed(path):
-    """Return the DT_NEEDED sonames of a 64-bit little-endian ELF (empty without a dynamic section)."""
+    """Return the DT_NEEDED sonames of a little-endian ELF (empty without a dynamic section)."""
     data = Path(path).read_bytes()
-    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4:6] != b"\x02\x01":
-        raise ValueError(f"{path}: not a 64-bit little-endian ELF")
-    phoff, = struct.unpack_from("<Q", data, 32)
-    phentsize, phnum = struct.unpack_from("<HH", data, 54)
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] not in (1, 2) or data[5] != 1:
+        raise ValueError(f"{path}: not a little-endian ELF")
+    wide = data[4] == 2
+    phoff, = struct.unpack_from("<Q" if wide else "<I", data, 32 if wide else 28)
+    phentsize, phnum = struct.unpack_from("<HH", data, 54 if wide else 42)
+    header_size = 56 if wide else 32
     headers = []
     for index in range(phnum):
         offset = phoff + index * phentsize
-        if phentsize < 56 or offset + 56 > len(data):
+        if phentsize < header_size or offset + header_size > len(data):
             raise ValueError(f"{path}: truncated ELF program headers")
-        kind, _, file_offset, vaddr, _, filesz, _, _ = struct.unpack_from("<IIQQQQQQ", data, offset)
+        if wide:
+            kind, _, file_offset, vaddr, _, filesz, _, _ = struct.unpack_from("<IIQQQQQQ", data, offset)
+        else:
+            kind, file_offset, vaddr, _, filesz, _, _, _ = struct.unpack_from("<IIIIIIII", data, offset)
         headers.append((kind, file_offset, vaddr, filesz))
     dynamic = [header for header in headers if header[0] == 2]
     if not dynamic:
         return []
     _, dynamic_offset, _, dynamic_size = dynamic[0]
     needed, string_table = [], None
-    for offset in range(dynamic_offset, min(dynamic_offset + dynamic_size, len(data)) - 15, 16):
-        tag, value = struct.unpack_from("<qQ", data, offset)
+    entry, entry_size = ("<qQ", 16) if wide else ("<iI", 8)
+    for offset in range(dynamic_offset, min(dynamic_offset + dynamic_size, len(data)) - entry_size + 1, entry_size):
+        tag, value = struct.unpack_from(entry, data, offset)
         if tag == 0:
             break
         if tag == 1:
@@ -206,13 +225,13 @@ def verify_font_bundle(directory):
 def verify_bundle(target, directory, require_decoders=False, packaged=False):
     directory = Path(directory)
     windows = target.startswith("windows-")
-    aot_library = directory / ("data/app.so" if windows else "lib/libapp.so")
+    aot_library = None if target in JIT_TARGETS else directory / ("data/app.so" if windows else "lib/libapp.so")
     required = [
         "NekoPlayer.exe" if windows else "nekoplayer",
         "flutter_windows.dll" if windows else "lib/libflutter_linux_gtk.so",
         "nekoplayer_dsp.dll" if windows else "lib/libnekoplayer_dsp.so",
         "nekoplayer_plugins.dll" if windows else "lib/libnekoplayer_plugins.so",
-        "data/app.so" if windows else "lib/libapp.so",
+        *(JIT_ASSETS if aot_library is None else (aot_library.relative_to(directory),)),
         "data/icudtl.dat",
         "data/flutter_assets/AssetManifest.bin",
     ]
@@ -235,10 +254,12 @@ def verify_bundle(target, directory, require_decoders=False, packaged=False):
         if decoder.is_file() and decoder not in binaries:
             binaries.append(decoder)
     verify(target, binaries)
-    verify(target.replace("windows-", "linux-"), [aot_library])
+    if aot_library is not None:
+        verify(target.replace("windows-", "linux-"), [aot_library])
     if not windows:
         verify_linux_dependencies(directory, binaries)
-    binaries.append(aot_library)
+    if aot_library is not None:
+        binaries.append(aot_library)
     verify_font_bundle(directory)
     if require_decoders:
         verify_decoder_directory(target, directory)

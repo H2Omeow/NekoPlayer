@@ -88,10 +88,9 @@ void check_mastering() {
 
 int main() {
   try {
-    require(sizeof(void*) == 8, "Native smoke requires a 64-bit target");
     check_pcm();
     check_mastering();
-    std::cout << "PASS: native 64-bit PCM ring, volume, pause, underrun, position, validation and all 20 mastering presets.\n";
+    std::cout << "PASS: native " << sizeof(void*) * 8 << "-bit PCM ring, volume, pause, underrun, position, validation and all 20 mastering presets.\n";
     return 0;
   } catch (const std::exception& failure) {
     std::cerr << "FAIL: " << failure.what() << '\n';

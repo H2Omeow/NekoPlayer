@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 
 from check_artifact import DESKTOP_EXCLUDED_LIBRARIES, TARGETS, architecture, verify_bundle
 
@@ -113,10 +114,18 @@ exec ./nekoplayer "$@"
 '''
 
 
+# deb and rpm use different names for the same CPU.
+LINUX_PACKAGE_ARCHITECTURES = {
+    "linux-x64": ("amd64", "x86_64"),
+    "linux-arm64": ("arm64", "aarch64"),
+    "linux-x86": ("i386", "i686"),
+    "linux-arm": ("armhf", "armv7hl"),
+}
+
+
 def linux_packages(target, bundle, output):
     version = release_version()
-    arm64 = target.endswith("arm64")
-    deb_arch, rpm_arch = ("arm64", "aarch64") if arm64 else ("amd64", "x86_64")
+    deb_arch, rpm_arch = LINUX_PACKAGE_ARCHITECTURES[target]
     basename = f"NekoPlayer-v{version}-{target}"
     with tempfile.TemporaryDirectory(prefix="nekoplayer-package-") as temporary:
         work = Path(temporary)
@@ -189,9 +198,15 @@ def linux_packages(target, bundle, output):
         shutil.copy2(packages[0], output / (basename + ".rpm"))
 
 
+# Inno Setup architecture identifiers. Setup itself is an x86 program, so there is no
+# installer for windows-arm: 32-bit ARM Windows cannot run x86 programs.
+INSTALLER_ARCHITECTURES = {"windows-x64": "x64compatible", "windows-arm64": "arm64", "windows-x86": "x86compatible"}
+
+
 def windows_installer_script(target, payload, output):
     version = release_version()
-    arch = "arm64" if target.endswith("arm64") else "x64compatible"
+    arch = INSTALLER_ARCHITECTURES[target]
+    install_mode = "" if target == "windows-x86" else f"\nArchitecturesInstallIn64BitMode={arch}"
     return rf'''[Setup]
 AppId=NekoPlayer
 AppName=NekoPlayer
@@ -201,8 +216,7 @@ AppPublisherURL={HOMEPAGE}
 DefaultDirName={{localappdata}}\Programs\NekoPlayer
 DefaultGroupName=NekoPlayer
 PrivilegesRequired=lowest
-ArchitecturesAllowed={arch}
-ArchitecturesInstallIn64BitMode={arch}
+ArchitecturesAllowed={arch}{install_mode}
 OutputDir={output}
 OutputBaseFilename=NekoPlayer-v{version}-{target}-setup
 SetupIconFile={ROOT / "windows/runner/resources/app_icon.ico"}
@@ -235,7 +249,7 @@ end;
 
 
 def stage_windows_runtime(target, redist, payload):
-    arch = "arm64" if target.endswith("arm64") else "x64"
+    arch = target.split("-")[1]
     libraries = {
         library.name.lower(): library
         for library in sorted((redist / arch).glob("Microsoft.VC*.CRT/*.dll"))
@@ -258,6 +272,19 @@ def stage_windows_runtime(target, redist, payload):
             raise ValueError(f"{binary.name} requires missing native Visual C++ runtime libraries: {sorted(missing)}")
 
 
+def windows_zip(target, bundle, output):
+    """Portable package for the llvm-mingw builds: the C++ runtime is linked in statically."""
+    with tempfile.TemporaryDirectory(prefix="nekoplayer-package-") as temporary:
+        payload = stage_bundle(target, bundle, Path(temporary) / "NekoPlayer")
+        verify_bundle(target, payload, require_decoders=True)
+        destination = output / f"NekoPlayer-v{release_version()}-{target}.zip"
+        with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            for path in sorted(payload.rglob("*")):
+                if path.is_file():
+                    archive.write(path, Path("NekoPlayer") / path.relative_to(payload))
+        return destination
+
+
 def windows_package(target, bundle, output):
     with tempfile.TemporaryDirectory(prefix="nekoplayer-package-") as temporary:
         work = Path(temporary)
@@ -275,11 +302,15 @@ def main():
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "build/dist")
+    parser.add_argument("--portable", action="store_true",
+                        help="Windows only: make a ZIP instead of an installer (always done for windows-arm)")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if args.target.startswith("linux-"):
         linux_packages(args.target, args.bundle.resolve(), output)
+    elif args.target == "windows-arm" or args.portable:
+        windows_zip(args.target, args.bundle.resolve(), output)
     else:
         windows_package(args.target, args.bundle.resolve(), output)
 

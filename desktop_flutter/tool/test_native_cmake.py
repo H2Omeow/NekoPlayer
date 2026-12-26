@@ -76,16 +76,19 @@ class WindowsAngleTests(unittest.TestCase):
     def test_x64_does_not_require_an_arm64_dependency_override(self):
         self.assertEqual(self.configure("windows-x64").returncode, 0)
 
-    def test_x64_override_checks_every_dll(self):
-        self.prepare(0x8664)
+    def test_override_checks_every_dll(self):
         environment = os.environ.copy()
         environment["NEKO_WINDOWS_ANGLE_DIR"] = str(self.source)
-        command = ["cmake", "-DFLUTTER_TARGET_PLATFORM=windows-x64", "-P", str(self.script)]
-        result = subprocess.run(command, cwd=self.build, env=environment, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        (self.source / "libEGL.dll").write_bytes(pe(0xAA64))
-        result = subprocess.run(command, cwd=self.build, env=environment, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
+        for platform, machine, wrong in (("windows-x64", 0x8664, 0xAA64), ("windows-x86", 0x14C, 0x8664),
+                                         ("windows-arm", 0x1C4, 0xAA64)):
+            with self.subTest(platform=platform):
+                self.prepare(machine)
+                command = ["cmake", f"-DFLUTTER_TARGET_PLATFORM={platform}", "-P", str(self.script)]
+                result = subprocess.run(command, cwd=self.build, env=environment, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                (self.source / "libEGL.dll").write_bytes(pe(wrong))
+                result = subprocess.run(command, cwd=self.build, env=environment, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
 
     def test_license_follows_the_generated_bundle_install_prefix(self):
         self.prepare()

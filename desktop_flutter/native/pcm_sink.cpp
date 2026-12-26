@@ -41,14 +41,19 @@ void release(Sink* sink) {
   delete sink;
 }
 
+#ifdef _WIN32
+// WINAPI matters on 32-bit x86, where it differs from the default convention.
+DWORD WINAPI release_thread(LPVOID data) {
+  release(static_cast<Sink*>(data));
+  return 0;
+}
+#endif
+
 // Runs release() on a detached thread (plain OS APIs: no std::thread so older
 // MinGW thread models still link). Returns false when no thread could start.
 bool release_async(Sink* sink) {
 #ifdef _WIN32
-  HANDLE thread = CreateThread(nullptr, 0, [](LPVOID data) -> DWORD {
-    release(static_cast<Sink*>(data));
-    return 0;
-  }, sink, 0, nullptr);
+  HANDLE thread = CreateThread(nullptr, 0, release_thread, sink, 0, nullptr);
   if (thread == nullptr) return false;
   CloseHandle(thread);
   return true;

@@ -13,7 +13,10 @@ from unittest.mock import patch
 
 from build_decoder import build, configure_options, linux_cross_environment, source_archive, validate_linux_toolchain, windows_runtime_licenses
 from check_artifact import WINDOWS_RUNTIME_LICENSES, verify_bundle, verify_decoder_directory
-from test_artifact import elf, pe, prepare_fonts
+from test_artifact import PAYLOADS, elf, prepare_fonts
+
+
+HOSTS = {"x64": "x86_64", "arm64": "aarch64", "x86": "i686", "arm": "armv7l"}
 
 
 class DecoderTests(unittest.TestCase):
@@ -38,10 +41,7 @@ class DecoderTests(unittest.TestCase):
         native.mkdir(parents=True, exist_ok=True)
         licenses.mkdir(parents=True, exist_ok=True)
         windows = target.startswith("windows-")
-        payload = {
-            "linux-x64": elf(62), "linux-arm64": elf(183),
-            "windows-x64": pe(0x8664), "windows-arm64": pe(0xAA64),
-        }[target]
+        payload = PAYLOADS[target]
         names = [name + (".exe" if windows else "") for name in ("ffmpeg", "ffprobe")]
         for name in names:
             (native / name).write_bytes(payload)
@@ -51,7 +51,7 @@ class DecoderTests(unittest.TestCase):
         (licenses / "tls.patch").write_bytes(b"TLS patch fixture")
         manifest = {
             "version": 1, "target": target, "source": self.source,
-            "configure": configure_options(target, "/compiler/target-" if windows else "", "aarch64" if target.endswith("arm64") else "x86_64"),
+            "configure": configure_options(target, "/compiler/target-" if windows else "", HOSTS[target.split("-")[1]]),
             "binaries": {name: hashlib.sha256(payload).hexdigest() for name in names},
         }
         if windows:
@@ -63,10 +63,10 @@ class DecoderTests(unittest.TestCase):
         (licenses / "build-info.json").write_text(json.dumps(manifest))
         return directory
 
-    def test_all_four_targets_include_network_probe_tempo_and_native_tls(self):
-        for target in ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"):
+    def test_every_target_includes_network_probe_tempo_and_native_tls(self):
+        for target in PAYLOADS:
             with self.subTest(target=target):
-                options = configure_options(target, "/compiler/target-" if target.startswith("windows-") else "", "aarch64" if target.endswith("arm64") else "x86_64")
+                options = configure_options(target, "/compiler/target-" if target.startswith("windows-") else "", HOSTS[target.split("-")[1]])
                 for option in ("--enable-ffprobe", "--enable-ffmpeg", "--enable-network", "--enable-filter=aresample,aformat,anull,atrim,atempo", "--enable-protocol=file,pipe,http,https,tcp,tls,udp"):
                     self.assertIn(option, options)
                 self.assertNotIn("--enable-nonfree", options)
@@ -75,7 +75,10 @@ class DecoderTests(unittest.TestCase):
 
     def test_unusable_toolchain_and_cross_linked_linux_tls_are_rejected(self):
         for target, prefix, host in [
+            ("linux-riscv64", "", "x86_64"),
             ("linux-x86", "", "x86_64"),
+            ("linux-arm", "", "aarch64"),
+            ("windows-arm", "", "x86_64"),
             ("linux-arm64", "", "x86_64"),
             ("linux-x64", "", "aarch64"),
             ("windows-x64", "", "x86_64"),
@@ -99,6 +102,11 @@ class DecoderTests(unittest.TestCase):
         options = configure_options("linux-arm64", "/tools/aarch64-linux-gnu-", "x86_64", "/target")
         for option in ("--enable-gnutls", "--enable-cross-compile", "--target-os=linux", "--sysroot=/target", "--cross-prefix=/tools/aarch64-linux-gnu-", "--pkg-config=pkg-config"):
             self.assertIn(option, options)
+        for target, arch, library in (("linux-arm", "armv7-a", "arm-linux-gnueabihf"), ("linux-x86", "i686", "i386-linux-gnu")):
+            with self.subTest(target=target):
+                options = configure_options(target, "/tools/target-", "x86_64", "/target")
+                self.assertIn("--arch=" + arch, options)
+                self.assertIn("--extra-ldflags=-Wl,-rpath-link=" + str(Path("/target/usr/lib") / library), options)
         for target, prefix, root in (
             ("linux-arm64", "", "/target"),
             ("linux-arm64", "/tools/target-", None),
@@ -213,13 +221,14 @@ class DecoderTests(unittest.TestCase):
         compiler.parent.mkdir(parents=True)
         compiler.touch()
         (root / "LICENSE.TXT").write_text("LLVM license")
-        for triplet in ("x86_64-w64-mingw32", "aarch64-w64-mingw32"):
+        for triplet in ("x86_64-w64-mingw32", "aarch64-w64-mingw32", "i686-w64-mingw32", "armv7-w64-mingw32"):
             runtime = root / triplet / "share/mingw32"
             runtime.mkdir(parents=True)
             for name in WINDOWS_RUNTIME_LICENSES[1:]:
                 (runtime / name).write_text(triplet)
         with patch("build_decoder.shutil.which", return_value=str(compiler)):
-            for target, triplet in (("windows-x64", "x86_64-w64-mingw32"), ("windows-arm64", "aarch64-w64-mingw32")):
+            for target, triplet in (("windows-x64", "x86_64-w64-mingw32"), ("windows-arm64", "aarch64-w64-mingw32"),
+                                    ("windows-x86", "i686-w64-mingw32"), ("windows-arm", "armv7-w64-mingw32")):
                 paths = windows_runtime_licenses(target, "/llvm/bin/target-")
                 self.assertEqual(set(paths), set(WINDOWS_RUNTIME_LICENSES))
                 self.assertIn(triplet, str(paths["COPYING"]))
