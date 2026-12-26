@@ -93,6 +93,29 @@ class Windows32Test(unittest.TestCase):
         self.assertEqual(sorted(created), ["WinRT/Base.h", "Windows.h"])
         self.assertEqual((self.root / "case/WinRT/Base.h").read_text(), "#include <winrt/base.h>\n")
 
+    def test_x86_kernel_is_compiled_for_the_jit(self):
+        front_end = self.root / "bin/cache/artifacts/engine/windows-x64/frontend_server_aot.dart.snapshot"
+        destination = self.root / "data/flutter_assets/kernel_blob.bin"
+        with self.assertRaisesRegex(ValueError, "has no front end"):
+            tool.compile_kernel(self.root, destination)
+        front_end.parent.mkdir(parents=True)
+        front_end.write_text("")
+        with mock.patch.object(tool, "run") as run:
+            tool.compile_kernel(self.root, destination)
+        command = [str(argument) for argument in run.call_args.args[0]]
+        self.assertIn(str(front_end), command)
+        self.assertEqual(command[command.index("--output-dill") + 1], str(destination))
+        # Both belong to ahead-of-time builds; the front end even refuses --target-os without --aot.
+        self.assertFalse({"--aot", "--tfa", "--target-os"} & set(command))
+
+    def test_finds_the_flutter_sdk_from_the_program_on_path(self):
+        (self.root / "bin").mkdir()
+        (self.root / "bin/flutter").write_text("")
+        with mock.patch.object(tool.shutil, "which", return_value=str(self.root / "bin/flutter")):
+            self.assertEqual(tool.flutter_sdk(None), self.root.resolve())
+        with mock.patch.object(tool.shutil, "which", return_value=None), self.assertRaisesRegex(ValueError, "--flutter"):
+            tool.flutter_sdk(None)
+
     def test_version_comes_from_the_pubspec(self):
         full, major, minor, patch, build = tool.flutter_version()
         self.assertEqual(full, f"{major}.{minor}.{patch}+{build}")

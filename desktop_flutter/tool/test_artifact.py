@@ -188,7 +188,7 @@ class ArtifactTests(unittest.TestCase):
             ("linux-arm", "lib/libapp.so"),
             ("windows-arm", "data/app.so"),
             ("linux-x86", "data/flutter_assets/kernel_blob.bin"),
-            ("windows-x86", "data/flutter_assets/vm_snapshot_data"),
+            ("windows-x86", "data/flutter_assets/kernel_blob.bin"),
         ]:
             with self.subTest(target=target):
                 root = self.prepare_bundle(target)

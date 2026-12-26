@@ -4,6 +4,10 @@ The Flutter tool has no 32-bit Windows targets, but Dart kernel files and assets
 So this starts from a normal `flutter build windows --release`: it turns that build's app.dill into 32-bit
 code with the gen_snapshot from the 32-bit engine package, then builds the runner, the plugins and the
 native libraries with CMake.
+
+Dart cannot compile ahead of time for x86. That bundle carries a kernel file instead, which the engine
+compiles while it runs. It is compiled from the sources again, because app.dill went through the
+optimizations for ahead-of-time compilers.
 """
 import argparse
 import json
@@ -14,7 +18,7 @@ import shutil
 import subprocess
 import sys
 
-from check_artifact import verify_bundle
+from check_artifact import JIT_ASSETS, JIT_TARGETS, verify_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,6 +142,35 @@ def generated_config(engine, icu, application, assets_parent):
     return "".join(f'set({name} "{value}")\n' for name, value in values.items())
 
 
+def flutter_sdk(path):
+    """The Flutter checkout that `flutter` on PATH belongs to, unless one was given."""
+    if path:
+        return path.resolve()
+    program = shutil.which("flutter")
+    if not program:
+        raise ValueError("Flutter is not on PATH; pass --flutter with the path of the SDK")
+    return Path(program).resolve().parents[1]
+
+
+def compile_kernel(sdk, destination):
+    """Compile the application to the kernel file that a release engine with a JIT loads."""
+    cache = sdk / "bin/cache"
+    suffix = ".exe" if os.name == "nt" else ""
+    frontend = sorted(cache.glob("artifacts/engine/*/frontend_server_aot.dart.snapshot"))
+    if not frontend:
+        raise ValueError(f"{sdk} has no front end; run a 64-bit release build with it first")
+    configuration = ROOT / ".dart_tool/package_config.json"
+    # Written by the 64-bit build. It registers the Dart side of the plugins before main() runs.
+    registrant = (ROOT / ".dart_tool/flutter_build/dart_plugin_registrant.dart").as_uri()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    run([cache / ("dart-sdk/bin/dartaotruntime" + suffix), frontend[0],
+         "--sdk-root", f"{(cache / 'artifacts/engine/common/flutter_patched_sdk_product').as_posix()}/",
+         "--target=flutter", "--no-print-incremental-dependencies", "--no-embed-source-text",
+         "-Ddart.vm.profile=false", "-Ddart.vm.product=true", "--packages", configuration, "--output-dill", destination,
+         "--source", registrant, "--source", "package:flutter/src/dart_plugin_registrant.dart",
+         f"-Dflutter.dart_plugin_registrant={registrant}", "package:nekoplayer_desktop/main.dart"])
+
+
 def run(arguments, **options):
     print("+", " ".join(map(str, arguments)), flush=True)
     subprocess.run([str(argument) for argument in arguments], check=True, **options)
@@ -153,9 +186,24 @@ def build(arguments):
         raise ValueError(f"{data} is not the data directory of a Flutter Windows build")
     build_directory.mkdir(parents=True, exist_ok=True)
 
-    application = build_directory / "app.so"
-    snapshot = engine / "gen_snapshot" / ("windows-x64/gen_snapshot.exe" if os.name == "nt" else "linux-x64/gen_snapshot")
-    run([snapshot, "--deterministic", "--snapshot_kind=app-aot-elf", f"--elf={application}", "--strip", arguments.kernel.resolve()])
+    if arguments.target in JIT_TARGETS:
+        application = ""
+        staged = build_directory / "data"
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.copytree(data / "flutter_assets", staged / "flutter_assets")
+        shutil.copy2(data / "icudtl.dat", staged)
+        data = staged
+        blob = staged.parent / JIT_ASSETS[0]
+        if arguments.kernel:
+            shutil.copy2(arguments.kernel, blob)
+        else:
+            compile_kernel(flutter_sdk(arguments.flutter), blob)
+    else:
+        if not arguments.kernel:
+            raise ValueError("--kernel is required: the app.dill of the 64-bit build")
+        application = build_directory / "app.so"
+        snapshot = engine / "gen_snapshot" / ("windows-x64/gen_snapshot.exe" if os.name == "nt" else "linux-x64/gen_snapshot")
+        run([snapshot, "--deterministic", "--snapshot_kind=app-aot-elf", f"--elf={application}", "--strip", arguments.kernel.resolve()])
 
     plugins = patched(native_plugins(arguments.plugins.resolve()), build_directory / "plugins")
     managed = build_directory / "flutter"
@@ -199,7 +247,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("target", choices=TRIPLETS)
     parser.add_argument("--engine", type=Path, required=True, help="unpacked 32-bit engine package")
-    parser.add_argument("--kernel", type=Path, required=True, help="app.dill from .dart_tool/flutter_build/*/ of the 64-bit build")
+    parser.add_argument("--kernel", type=Path, help="windows-arm: app.dill from .dart_tool/flutter_build/*/ of the 64-bit build; "
+                                                    "windows-x86: a ready kernel_blob.bin, compiled from the sources if missing")
+    parser.add_argument("--flutter", type=Path, help="windows-x86: Flutter SDK, by default the one on PATH")
     parser.add_argument("--data", type=Path, required=True, help="data directory of the 64-bit release bundle (flutter_assets, icudtl.dat)")
     parser.add_argument("--plugins", type=Path, default=ROOT / ".flutter-plugins-dependencies")
     parser.add_argument("--build-directory", type=Path)

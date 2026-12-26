@@ -19,7 +19,7 @@ WORD_SIZES = {0x8664: 64, 0xAA64: 64, 0x14C: 32, 0x1C4: 32, 62: 64, 183: 64, 3: 
 # Dart has no ahead-of-time compiler for 32-bit x86: these bundles carry kernel code
 # and VM snapshots for the JIT release engine instead of an AOT library.
 JIT_TARGETS = ("windows-x86", "linux-x86")
-JIT_ASSETS = tuple("data/flutter_assets/" + name for name in ("kernel_blob.bin", "vm_snapshot_data", "isolate_snapshot_data"))
+JIT_ASSETS = ("data/flutter_assets/kernel_blob.bin",)
 DECODER_SOURCE = json.loads((Path(__file__).resolve().parents[1] / "native/decoder.json").read_text())
 WINDOWS_RUNTIME_LICENSES = (
     "LLVM-LICENSE.TXT", "COPYING", "COPYING.MinGW-w64.txt",
