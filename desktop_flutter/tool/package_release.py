@@ -177,7 +177,7 @@ def linux_packages(target, bundle, output):
         spec = rpmbuild / "SPECS/nekoplayer.spec"
         spec.write_text(
             f"Name: nekoplayer\nVersion: {package_version(version)}\nRelease: 1\nSummary: NekoPlayer Flutter music player\n"
-            f"License: LicenseRef-NekoPlayer\nURL: {HOMEPAGE}\nBuildArch: {rpm_arch}\nAutoReqProv: no\n"
+            f"License: LicenseRef-NekoPlayer\nURL: {HOMEPAGE}\nAutoReqProv: no\n"
             "Requires: gtk3, (mpv-libs or libmpv2), libsecret, libepoxy, libglvnd-egl, libglvnd-gles, gnutls, gtk-layer-shell\n"
             "Recommends: webkit2gtk4.1, libayatana-appindicator-gtk3\n"
             "%description\nNekoPlayer Flutter music player.\n"
