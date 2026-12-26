@@ -1,9 +1,9 @@
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../domain/cpu_architecture.dart';
 import 'update_checker.dart';
 
 /// 启动外部程序的出口，测试里换成假的。只收参数数组，不经过 shell 拼接。
@@ -59,7 +59,7 @@ class UpdateInstallException implements Exception {
 
 /// 把下载好并校验过的安装包装上。
 abstract class UpdateInstaller {
-  bool get arm64;
+  CpuArchitecture get architecture;
 
   /// 这份软件是怎么装上的，决定下载哪种包；认不出来返回 null（只能打开发布页）。
   Future<UpdatePackageKind?> detect();
@@ -77,14 +77,13 @@ UpdateInstaller createUpdateInstaller() =>
 class WindowsUpdateInstaller implements UpdateInstaller {
   WindowsUpdateInstaller({
     this.processes = const UpdateProcesses(),
-    bool? arm64,
-  }) : arm64 = arm64 ?? Abi.current() == Abi.windowsArm64;
+    CpuArchitecture? architecture,
+  }) : architecture = architecture ?? CpuArchitecture.current;
 
   final UpdateProcesses processes;
 
-  /// 按当前程序的架构选，不跟着系统变：ARM 版 Windows 上模拟运行的 x64 安装继续用 x64。
   @override
-  final bool arm64;
+  final CpuArchitecture architecture;
 
   /// Inno Setup 的静默参数。`/relaunch=1` 是安装脚本自定义的：装完启动新版。
   static const arguments = [
@@ -97,7 +96,10 @@ class WindowsUpdateInstaller implements UpdateInstaller {
   ];
 
   @override
-  Future<UpdatePackageKind?> detect() async => UpdatePackageKind.windowsSetup;
+  Future<UpdatePackageKind?> detect() async =>
+      UpdatePackageKind.windowsSetup.supports(architecture)
+      ? UpdatePackageKind.windowsSetup
+      : null;
 
   @override
   Future<InstallOutcome> install(
@@ -114,18 +116,18 @@ class LinuxUpdateInstaller implements UpdateInstaller {
   LinuxUpdateInstaller({
     this.processes = const UpdateProcesses(),
     String? executable,
-    bool? arm64,
+    CpuArchitecture? architecture,
     this.systemDirectory = '/usr/lib/nekoplayer',
     this.dpkgRecord = '/var/lib/dpkg/info/nekoplayer.list',
   }) : executable = executable ?? Platform.resolvedExecutable,
-       arm64 = arm64 ?? Abi.current() == Abi.linuxArm64;
+       architecture = architecture ?? CpuArchitecture.current;
 
   final UpdateProcesses processes;
   final String executable;
   final String systemDirectory;
   final String dpkgRecord;
   @override
-  final bool arm64;
+  final CpuArchitecture architecture;
 
   String get _directory => p.dirname(executable);
 

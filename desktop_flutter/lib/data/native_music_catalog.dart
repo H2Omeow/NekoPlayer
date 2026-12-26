@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart';
 
+import '../domain/cpu_architecture.dart';
 import '../domain/online_music.dart';
 import '../domain/music_plugin.dart';
 import '../domain/library.dart' show LyricLine, encodeLyrics;
@@ -234,7 +235,7 @@ class NativeMusicCatalog
         'batteryStatus': 3,
         'brand': 'NekoPlayer',
         'buildSerial': 'unknown',
-        'device': Platform.version.contains('arm64') ? 'aarch64' : 'amd64',
+        'device': CpuArchitecture.current.machine,
         'imei': session['KUGOU_API_GUID'],
         'imsi': '',
         'manufacturer': 'Desktop',

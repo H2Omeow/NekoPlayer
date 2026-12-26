@@ -192,7 +192,7 @@ class UpdateTask extends ChangeNotifier {
     try {
       final kind = _kind = await installer.detect();
       if (kind == null) return null;
-      return packageAsset(release, kind, arm64: installer.arm64);
+      return packageAsset(release, kind, installer.architecture);
     } catch (failure) {
       CrashLog.info(
         'update',
@@ -458,7 +458,7 @@ class UpdateTask extends ChangeNotifier {
   }
 
   static final _packageName = RegExp(
-    r'^NekoPlayer-(v?\d[0-9A-Za-z.\-]*?)-(?:windows|linux)-(?:x64|arm64)'
+    r'^NekoPlayer-(v?\d[0-9A-Za-z.\-]*?)-(?:windows|linux)-(?:x64|arm64|x86|arm)'
     r'(?:-setup\.exe|\.deb|\.rpm|\.tar\.gz)(\.part|\.sha256)?$',
   );
 

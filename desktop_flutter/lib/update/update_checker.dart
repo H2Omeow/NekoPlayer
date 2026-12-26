@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../diagnostics/app_info.dart';
+import '../domain/cpu_architecture.dart';
 
 /// 检查更新：读 GitHub 上最新的正式版（不含预发布和草稿），与当前版本比较。
 ///
@@ -270,8 +271,9 @@ class ReleaseInfo {
     source: source,
     assets: [
       for (final kind in UpdatePackageKind.values)
-        for (final arm64 in const [false, true])
-          ReleaseAsset(name: kind.fileName(tag, arm64: arm64)),
+        for (final architecture in CpuArchitecture.values)
+          if (kind.supports(architecture))
+            ReleaseAsset(name: kind.fileName(tag, architecture)),
     ],
   );
 }
@@ -353,18 +355,22 @@ enum UpdatePackageKind {
   final String suffix;
 
   /// 发布流程的命名规则，如 `NekoPlayer-v1.6.0-linux-x64.deb`。
-  String fileName(String tag, {required bool arm64}) =>
-      'NekoPlayer-$tag-$platform-${arm64 ? 'arm64' : 'x64'}$suffix';
+  String fileName(String tag, CpuArchitecture architecture) =>
+      'NekoPlayer-$tag-$platform-${architecture.name}$suffix';
+
+  /// 安装程序本身是 x86 的，在 32 位 ARM 的 Windows 上跑不起来，那边只发压缩包。
+  bool supports(CpuArchitecture architecture) =>
+      this != windowsSetup || architecture != CpuArchitecture.arm;
 }
 
 /// 这个版本里适合本机的安装包；没有时返回 null，改为打开发布页。
 ReleaseAsset? packageAsset(
   ReleaseInfo release,
-  UpdatePackageKind kind, {
-  required bool arm64,
-}) {
+  UpdatePackageKind kind,
+  CpuArchitecture architecture,
+) {
   if (!isSafeTag(release.tagName)) return null;
-  final name = kind.fileName(release.tagName, arm64: arm64);
+  final name = kind.fileName(release.tagName, architecture);
   return release.assets.where((asset) => asset.name == name).firstOrNull;
 }
 

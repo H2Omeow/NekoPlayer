@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/domain/cpu_architecture.dart';
 import 'package:nekoplayer_desktop/update/update_checker.dart';
 import 'package:nekoplayer_desktop/update/update_controller.dart';
 import 'package:nekoplayer_desktop/ui/settings/update_dialog.dart';
@@ -113,21 +114,24 @@ void main() {
     });
 
     test('按安装方式和架构选安装包，没有对应的包时返回 null', () {
-      String? name(UpdatePackageKind kind, bool arm64) =>
-          packageAsset(release, kind, arm64: arm64)?.name;
+      String? name(UpdatePackageKind kind, CpuArchitecture architecture) =>
+          packageAsset(release, kind, architecture)?.name;
       expect(
-        name(UpdatePackageKind.windowsSetup, false),
+        name(UpdatePackageKind.windowsSetup, CpuArchitecture.x64),
         'NekoPlayer-v1.6.0-windows-x64-setup.exe',
       );
       expect(
-        name(UpdatePackageKind.windowsSetup, true),
+        name(UpdatePackageKind.windowsSetup, CpuArchitecture.arm64),
         'NekoPlayer-v1.6.0-windows-arm64-setup.exe',
       );
       expect(
-        name(UpdatePackageKind.deb, false),
+        name(UpdatePackageKind.deb, CpuArchitecture.x64),
         'NekoPlayer-v1.6.0-linux-x64.deb',
       );
-      expect(name(UpdatePackageKind.rpm, false), isNull);
+      expect(name(UpdatePackageKind.rpm, CpuArchitecture.x64), isNull);
+      // 32 位版不能拿 64 位的包顶替
+      expect(name(UpdatePackageKind.windowsSetup, CpuArchitecture.x86), isNull);
+      expect(name(UpdatePackageKind.deb, CpuArchitecture.arm), isNull);
       expect(
         releasePageUri(release, via: UpdateSource.ghfastTop).toString(),
         'https://ghfast.top/https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.6.0',
@@ -143,7 +147,7 @@ void main() {
         packageAsset(
           ReleaseInfo.fromTag('v1/../../x'),
           UpdatePackageKind.deb,
-          arm64: false,
+          CpuArchitecture.x64,
         ),
         isNull,
       );
@@ -171,8 +175,29 @@ void main() {
       );
       expect(built.publishedAt, isNull);
       expect(
-        packageAsset(built, UpdatePackageKind.tarball, arm64: true)!.name,
+        packageAsset(
+          built,
+          UpdatePackageKind.tarball,
+          CpuArchitecture.arm64,
+        )!.name,
         'NekoPlayer-v1.6.1-linux-arm64.tar.gz',
+      );
+      expect(
+        packageAsset(
+          built,
+          UpdatePackageKind.windowsSetup,
+          CpuArchitecture.x86,
+        )!.name,
+        'NekoPlayer-v1.6.1-windows-x86-setup.exe',
+      );
+      expect(
+        packageAsset(built, UpdatePackageKind.deb, CpuArchitecture.arm)!.name,
+        'NekoPlayer-v1.6.1-linux-arm.deb',
+      );
+      // 32 位 ARM 的 Windows 没有安装程序
+      expect(
+        built.assets.map((asset) => asset.name),
+        isNot(contains('NekoPlayer-v1.6.1-windows-arm-setup.exe')),
       );
     });
   });
@@ -363,7 +388,7 @@ void main() {
         packageAsset(
           release,
           UpdatePackageKind.windowsSetup,
-          arm64: false,
+          CpuArchitecture.x64,
         )!.name,
         'NekoPlayer-v1.6.2-windows-x64-setup.exe',
       );

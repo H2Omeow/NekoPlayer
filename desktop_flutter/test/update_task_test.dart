@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/domain/cpu_architecture.dart';
 import 'package:nekoplayer_desktop/ui/settings/update_dialog.dart';
 import 'package:nekoplayer_desktop/update/update_checker.dart';
 import 'package:nekoplayer_desktop/update/update_controller.dart';
@@ -31,7 +32,7 @@ class FakeInstaller implements UpdateInstaller {
   Completer<void>? gate;
   final installed = <String>[];
   @override
-  bool get arm64 => false;
+  CpuArchitecture get architecture => CpuArchitecture.x64;
   @override
   Future<UpdatePackageKind?> detect() async => kind;
   @override
@@ -388,16 +389,24 @@ void main() {
         processes: processes,
         executable: '/usr/lib/nekoplayer/nekoplayer',
         dpkgRecord: record.path,
-        arm64: false,
+        architecture: CpuArchitecture.x64,
       );
     }
 
     final package = File('/tmp/it has spaces; \$(x).pkg');
 
+    test('32 位 ARM 的 Windows 没有安装程序，改为打开发布页', () async {
+      final installer = WindowsUpdateInstaller(
+        processes: processes,
+        architecture: CpuArchitecture.arm,
+      );
+      expect(await installer.detect(), isNull);
+    });
+
     test('Windows：静默参数，装完由安装程序重启', () async {
       final installer = WindowsUpdateInstaller(
         processes: processes,
-        arm64: true,
+        architecture: CpuArchitecture.arm64,
       );
       expect(await installer.detect(), UpdatePackageKind.windowsSetup);
       expect(
@@ -504,7 +513,7 @@ void main() {
     LinuxUpdateInstaller installer() => LinuxUpdateInstaller(
       processes: processes,
       executable: p.join(current.path, 'nekoplayer'),
-      arm64: false,
+      architecture: CpuArchitecture.x64,
     );
     Future<InstallOutcome> install(File package) => installer().install(
       package,
