@@ -14,9 +14,9 @@
 | 目标 | 代码 | 引擎 | 实际跑过没有 |
 |---|---|---|---|
 | Windows x86 | 完成 | 编好 | 在 Wine 里跑通：界面、导入、放歌、全屏播放页、退出；显卡渲染和 CPU 渲染都正常 |
-| Windows ARM32 | 完成 | 编好 | 在 ARM32 版 Wine 里跑通，只验证了 CPU 渲染；**真机没试过，有一个关键风险，见第 5 节** |
+| Windows ARM32 | 完成 | 编好 | 在 ARM32 版 Wine 里跑通，只验证了 CPU 渲染；指令测试已在 15035 虚拟机里通过，**程序本身还没上过真系统**，见第 5 节 |
 | Linux ARM32 | 完成 | 编好 | 在模拟的 ARM32 Ubuntu 24.04 里跑通：界面、导入、放歌；两种渲染都正常 |
-| Linux x86 | 完成 | 正在编 | 还没有 |
+| Linux x86 | 完成 | 编好 | 在 32 位 Ubuntu 18.04 里跑通：界面、导入、放歌、退出；两种渲染都正常（mpv 太旧，测试时补了两个函数，见第 6 节） |
 | 安卓 5–6 | 完成 | 不需要 | **没编译过，也没运行过** |
 | 安卓 4.4 | 完成 | 不需要 | **没编译过，也没运行过**；字节码改写部分有测试 |
 
@@ -35,6 +35,8 @@
 | e77246a | 32 位 x86 Windows |
 | 9d7d248 | 32 位 Linux |
 | ec7ac25 | `tools/engine32`：重编引擎用的补丁和脚本 |
+| 28498fe | 在 x64 机器上也能打出其他架构的 rpm |
+| 本文件所在的最后一次提交 | 根据 15035 的实测结果，修正显卡判断和内存复制，见第 5 节 |
 
 166ee05 的细节：media_kit 给 `MPV_FORMAT_FLAG` 分配了 1 字节，而 mpv 会读 4 字节。后面 3 字节是堆里的随机内容，
 于是 `pause=false` 可能被当成 `true`：界面显示在播放，但没有声音。
@@ -52,7 +54,8 @@ Flutter 工具不支持 32 位桌面，但 Dart 的中间代码和资源文件�
 
 ### 引擎包
 
-现有三个压缩包：`engine-windows-arm.tar.xz`、`engine-windows-x86.tar.xz`、`engine-linux-arm.tar.xz`。
+现有四个压缩包：`engine-windows-arm.tar.xz`、`engine-windows-x86.tar.xz`、`engine-linux-arm.tar.xz`、`engine-linux-x86.tar.xz`。
+以第 10 节的校验值为准，更早发出的同名文件是旧版。
 解开后各是一个目录，里面有引擎、头文件、解码器和许可证；Windows 的还有 libmpv、ANGLE 和 C++/WinRT 头文件；ARM 的还有 `gen_snapshot`。
 它们没有放进 Git，存放位置还没定。
 
@@ -89,15 +92,16 @@ python3 tool/package_release.py linux-arm --bundle build/linux/arm/release/bundl
 
 - 这里的 `app.dill` 必须来自 **Linux** 的 64 位正式版，和 Windows 的不能混用。
 - `linux_sysroot.py` 只下载解包 Ubuntu 18.04 的开发库，不需要 root 和模拟器，几十 MB。
-- 成品要求 glibc 2.27 以上，也就是 Debian 10、Ubuntu 18.04 或更新。ARM 版要求 ARMv7 加 NEON（树莓派 2 及以后）。
+- x86 把 `linux-arm` 换成 `linux-x86`，不用给 `--kernel`。
+- 成品要求 glibc 2.27 和 mpv 0.29 以上，也就是 Debian 10、Ubuntu 20.04 或更新。Ubuntu 18.04 的 mpv 是 0.27，窗口出不来。ARM 版要求 ARMv7 加 NEON（树莓派 2 及以后）。
 - 解码器：`tool/build_decoder.py linux-arm --linux-sysroot ~/sysroots/linux-arm`。引擎包里已经带了编好的。
-- deb、rpm 和 tar.gz 都能打出来，但没有实际安装过。`.deb` 依赖里的 `libgtk-layer-shell0` 在 Debian 10 和 Ubuntu 18.04 上没有，这两个系统只能用 tar.gz。
+- deb、rpm 和 tar.gz 都能打出来，但没有实际安装过。`.deb` 依赖里的 `libgtk-layer-shell0` 在 Debian 10 上没有，那里只能用 tar.gz。
 
 ### 运行时开关
 
 | 环境变量 | 作用 |
 |---|---|
-| `NEKOPLAYER_SOFTWARE_RENDERING`（Windows） | `0` 强制用显卡，其他值强制用 CPU。不设时自动判断：第一块显卡是微软的软件适配器就用 CPU |
+| `NEKOPLAYER_SOFTWARE_RENDERING`（Windows） | `0` 强制用显卡，其他值强制用 CPU。不设时自动判断：系统默认给的 Direct3D 11 设备是 `Microsoft Basic Render Driver`，或者建不出设备，就用 CPU |
 | `FLUTTER_LINUX_RENDERER=software`（Linux） | 用 CPU 渲染。官方引擎这样会崩溃，我们的引擎修好了 |
 
 ### 和 64 位版的差别
@@ -116,16 +120,32 @@ python3 tool/package_release.py linux-arm --bundle build/linux/arm/release/bundl
 已经验证的：改写器的 9 个测试；用它处理真实的 Compose graphics 模块后，剩下引用新接口的类都有版本判断；`-Pkitkat` 的 Gradle 接线在一个精简工程里能用。
 没有验证的：整个 App 的编译和运行。之前的环境连不上 Google 的 Maven 仓库。
 
-## 5. 最大的风险：Windows ARM32 上的 A32 指令
+## 5. Windows ARM32：在 15035 上查到的情况
 
-Dart 生成的是 A32（普通 ARM）指令，而 Windows ARM32 官方只要求支持 Thumb-2。
-真系统如果在线程切换或异常返回时处理不好 A32 状态，程序会随机崩溃。Wine 用的是 Linux 内核，测不出这个问题。
+Dart 生成的是 A32（普通 ARM）指令，而 Windows ARM32 官方只要求支持 Thumb-2，这原本是最大的风险。
+给同一台平板做驱动的会话已经帮忙在 15035 上测过，结果如下。
 
-用 `arm32-tests.zip` 判断：解压后在平板或 15035 虚拟机里双击 `run.cmd`，取回 `a32test.log` 和 `dart.log`。
+**指令测试通过了。** `a32test.exe` 在没改过的 15035 虚拟机（QEMU）里，单核和四核都是 `RESULT: PASS`：
+长时间运算没有错，1000 次访问异常都能恢复，挂起线程时的状态也对。他们看了内核代码，线程切换和异常返回都会保留 A32 状态。
+**真机还没跑**，要等机主配合。
 
-- `a32test.log` 末尾是 `RESULT: PASS`，且 `dart.log` 里 27 项全过：继续试 `NekoPlayer-v2.0.0-windows-arm-test.zip`。
-- `RESULT: PARTIAL`：A32 代码能稳定运行，但异常恢复或挂起线程时的状态不对，把日志拿回来再判断。
-- 失败：需要让 Dart 改为生成 Thumb-2，或者改用解释执行。前者要改 Dart 虚拟机的 ARM 汇编器、代码修补和栈回溯，工程量很大。
+**没对齐的地址会报错。** A32 的 `vldr`、`ldrd`、`ldm` 地址不是 4 的倍数时，系统报 `0x80000002`；同样的 Thumb 指令系统会自动修正，`ldr` 不受影响。
+
+- C++ 部分编成 Thumb-2，不受影响，只需要看 Dart 生成的代码。
+- Dart 只在复制 8 或 16 字节元素的数组时用 `ldm`，这类数组本来就对齐。写了 `tools/engine32/tests/align.dart` 专门测未对齐的情况，旧编译器也没有触发报错。
+- 为保险起见，已经把这里改成 `ldr`/`str`，现在除了栈操作不再有 `ldm`。
+- 测试用的 QEMU 默认不检查对齐，已经改成和真系统一样严格，在这个环境里重测了 NekoPlayer，没有问题。
+
+**显卡目前只有软件渲染。** 平板的显卡会出现在列表里，但用户态驱动还没有，在它上面建设备会得到 `0x887A0004`；默认设备是 `Microsoft Basic Render Driver`。
+引擎原来按“列表里的第一块显卡”判断，在这台平板上可能判断错，现在改为看默认设备。显卡驱动完成以后会自动改用显卡。
+
+**系统文件**：`ucrtbase.dll`、`d3d11.dll`、`dxgi.dll`、`D3DCompiler_47.dll`、`DWrite.dll`、`msyh.ttc`、`segoeui.ttf` 都有。
+没有 `vcruntime140.dll`、`msvcp140.dll`、`opengl32.dll`，我们的程序不依赖这三个。
+
+**声音**：系统提示音能响，但驱动有杂音和卡顿，只有左声道，开始晚约 0.7 秒。在平板上听到这些现象时先别当成播放器的问题。
+
+接下来：在 15035 虚拟机和平板上跑 `arm32-tests.zip`（双击 `run.cmd`，取回 `a32test.log` 和 `dart.log`），再跑 `NekoPlayer-v2.0.0-windows-arm-test.zip`。
+打不开时，看 `%APPDATA%\top.nekoh2o\NekoPlayer\logs` 里的日志。
 
 ## 6. 已知问题和坑
 
@@ -136,15 +156,16 @@ Dart 生成的是 A32（普通 ARM）指令，而 Windows ARM32 官方只要求�
 4. **不要改用别处的 ucrtbase.dll**。测试时在程序目录放过微软的 UCRT，那是给 Wine 用的，不能随包分发，真实的 Windows 10 自带。
 5. **libmpv 必须保持 LGPL**。32 位 Windows 的 libmpv 是自己编的，没有 Lua，所以日志里会有 `property not found ytdl` 和 `osc` 两行，不影响使用。
 6. **x86 Windows 的 `d3dcompiler_47.dll`** 用系统自带的。缺了它显卡渲染会失败，可用上面的环境变量改用 CPU。
-7. `media_kit_video` 里把 `NULL` 当整数用，32 位上编译不过，已改。升级这个库时注意别丢。
+7. **Linux 上 mpv 低于 0.29 会没有窗口**。程序要用 `mpv_hook_add`，缺了它播放器初始化失败，首帧出不来。在 Ubuntu 18.04 测试时用一个小的替代库补上了这个函数和 `mpv_hook_continue`，没有放进包里。
+8. `media_kit_video` 里把 `NULL` 当整数用，32 位上编译不过，已改。升级这个库时注意别丢。
 
 ## 7. 做过的测试
 
 | 内容 | 结果 |
 |---|---|
-| 三个平台录下程序输出，测试曲为左 440 Hz、右 660 Hz | 频率正确，杂音占比不超过百万分之二，没有断音 |
+| 四个平台录下程序输出，测试曲为左 440 Hz、右 660 Hz | 频率正确，杂音占比不超过百万分之二，没有断音 |
 | ARM32 Windows 的专业音效引擎，换三种预设 | 声音有变化，没有断音 |
-| ARM32 Windows 的 Dart 运行时：27 项功能测试；64 位整数运算和 x64 对比 | 全过；输出一致 |
+| ARM32 Windows 的 Dart 运行时：27 项功能测试；64 位整数运算和 x64 对比；1001 项未对齐读写和数组复制 | 全过；输出一致 |
 | ANGLE 单独测试（ARM32、x86） | 清屏、三角形、插值、`atan`、窗口画面都正确；ARM32 上借助了测试用的着色器编译器代理 |
 | 插件虚拟机测试，两个 32 位 Windows 目标 | 全过 |
 | `desktop_flutter/tool` 的 Python 测试 | 全过 |
@@ -160,8 +181,8 @@ Dart 生成的是 A32（普通 ARM）指令，而 Windows ARM32 官方只要求�
 1. **跑现成的测试**：`cd desktop_flutter && flutter analyze && flutter test`；`python3 -m unittest discover -s tool -p "test_*.py"`；`./gradlew testDebugUnitTest`；`cd kitkat && ../gradlew test`。
 2. **编译安卓包**：`./gradlew assembleRelease` 和 `./gradlew assembleRelease -Pkitkat`。4.4 需要 NDK 25.2.9519653。先解决编译问题，再用 `KitKatCheck` 查有没有漏掉的接口。
 3. **在模拟器里跑**：API 19、21、23，32 位镜像即可。看能否启动、导入并播放本地歌曲、封面能否加载、登录页、设置页、横竖屏、后台播放和通知栏控制。4.4 重点看 Compose 界面有没有缺图或崩溃，以及 HTTPS 请求。
-4. **用官方 Flutter 重新打三个桌面包**，按第 3 节的命令，再在真的 32 位 Windows 10 和树莓派上试。
-5. **等 ARM32 真机结果**，见第 5 节。
+4. **用官方 Flutter 重新打四个桌面包**，按第 3 节的命令，再在真的 32 位 Windows 10 和树莓派上试。
+5. **在 15035 虚拟机和平板上跑 NekoPlayer**，见第 5 节。
 6. **决定 166ee05 是否单独合进 `main`**。
 7. **发布流程**：引擎包放在哪里、`release.yml` 要不要加 32 位任务、发布哪些文件。文件名用 `NekoPlayer-v版本-windows-x86-setup.exe`、`…-windows-arm.zip`、`…-linux-arm.deb` 等，更新器按这个格式找。ARM32 Windows 的更新器会打开发布页，不会自动装。
 8. **确认能用以后再改 README** 的支持列表，现在仍写安卓 7.0+。
@@ -182,10 +203,12 @@ Dart 生成的是 A32（普通 ARM）指令，而 Windows ARM32 官方只要求�
 
 | 文件 | SHA-256 |
 |---|---|
-| `engine-windows-arm.tar.xz` | `3ee58143551b53c02a809ed86999a53dfa8a24f2d861e210835afd1a01da7274` |
-| `engine-windows-x86.tar.xz` | `bcb1541d999b31eb6ca0086f3270f1fae0f2bae4469486a6461b65cd54a78918` |
-| `engine-linux-arm.tar.xz` | `a79aeeddc74ac2f96a4065cc309c28708fce8489bd923ded07fd5939987fd0e5` |
-| `NekoPlayer-v2.0.0-windows-arm-test.zip` | `fa8401b122878cb3dfeccb7dfb3f8d8371a2fccd7f6f0db7000f8a532508c303` |
-| `NekoPlayer-v2.0.0-windows-x86-test.zip` | `ce7448716f4f66d1daf31c49304595aa093b728100a02df76ec1f23632e27761` |
-| `NekoPlayer-v2.0.0-linux-arm-test.tar.gz` | `e3791edca4a6d718813842856c8d58f8b89dc16ed706dba204bb49cd49d98a5b` |
-| `arm32-tests.zip` | `2f31b8829c386795ac3887736c19e34ddb94546c135ada57d3005e029f137fc4` |
+| `engine-windows-arm.tar.xz` | `7ff9c3d305b18af45fdf58805eb2cf6866a7c25dc41cc77b6f883b5fe5c3775f` |
+| `engine-windows-x86.tar.xz` | `4546b4ce06b217a6c03760ed400e83d538c12fda510c63951a8d2e93010f82a7` |
+| `engine-linux-arm.tar.xz` | `8fc10384860f3b8375555a6eb0674c5e4a6728f6f70f8c780cc8bcfe21343b4c` |
+| `engine-linux-x86.tar.xz` | `a0354b3813cc96bcbc0e8038e6642a388948aeba18cca22cab7b84c3e5d0584c` |
+| `NekoPlayer-v2.0.0-windows-arm-test.zip` | `ee61dfb15e50f99fbb10f842ce14d8ce41ffc9c00fb54dcfb2fc3a03f42bb1ea` |
+| `NekoPlayer-v2.0.0-windows-x86-test.zip` | `8abe5fbc679b97a2db5bed450fa667ac6ffb9cf82474526c9ac2a60cbc7443bc` |
+| `NekoPlayer-v2.0.0-linux-arm-test.tar.gz` | `2bd6bbeb78f9569d7c32d404e4952d3d975731c969c630967086e777d9db7566` |
+| `NekoPlayer-v2.0.0-linux-x86-test.tar.gz` | `aeafd5c4cd3c2a4fe45c7c63ea9246e43b884994cf1c78b0bf1147d205409388` |
+| `arm32-tests.zip` | `3c83cfa62df842caefc54022d9124455290ec3b83cba3f22cd389ff5e142a38d` |

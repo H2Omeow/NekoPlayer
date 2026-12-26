@@ -3,6 +3,7 @@
 // 找不到 DLL 时每个函数都返回失败值，Flutter 会改用软件渲染。
 #include <windows.h>
 
+#include <d3d11.h>
 #include <dxgi.h>
 
 #include <EGL/egl.h>
@@ -16,26 +17,31 @@ HMODULE LoadBesideExecutable(const wchar_t* name) {
                                              LOAD_LIBRARY_SEARCH_SYSTEM32);
 }
 
-// 第一块显卡是不是微软的软件模拟（没装显卡驱动时就是它）。查不出来按有显卡处理。
-bool OnlySoftwareAdapter() {
-  HMODULE module = ::LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-  using Create = HRESULT(WINAPI*)(REFIID, void**);
-  auto create = module ? reinterpret_cast<Create>(::GetProcAddress(module, "CreateDXGIFactory1")) : nullptr;
-  IDXGIFactory1* factory = nullptr;
-  if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
-    return false;
+// 系统默认给的 Direct3D 11 设备是不是靠 CPU 模拟的（没有能用的显卡驱动时就是）。
+// 要真的建一次设备才知道：列表里可能有显卡，但它的驱动还不支持 Direct3D。
+bool DefaultDeviceIsSoftware() {
+  HMODULE module = ::LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  auto create = module ? reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(
+                             reinterpret_cast<void*>(::GetProcAddress(module, "D3D11CreateDevice")))
+                       : nullptr;
+  ID3D11Device* device = nullptr;
+  if (!create || FAILED(create(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
+                               D3D11_SDK_VERSION, &device, nullptr, nullptr))) {
+    return true;
   }
   bool software = false;
-  IDXGIAdapter1* adapter = nullptr;
-  if (SUCCEEDED(factory->EnumAdapters1(0, &adapter))) {
-    DXGI_ADAPTER_DESC1 desc = {};
-    if (SUCCEEDED(adapter->GetDesc1(&desc))) {
-      software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
-                 (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
+  IDXGIDevice* dxgi_device = nullptr;
+  if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi_device)))) {
+    IDXGIAdapter* adapter = nullptr;
+    if (SUCCEEDED(dxgi_device->GetAdapter(&adapter))) {
+      DXGI_ADAPTER_DESC desc = {};
+      // Microsoft Basic Render Driver
+      software = SUCCEEDED(adapter->GetDesc(&desc)) && desc.VendorId == 0x1414 && desc.DeviceId == 0x8c;
+      adapter->Release();
     }
-    adapter->Release();
+    dxgi_device->Release();
   }
-  factory->Release();
+  device->Release();
   return software;
 }
 
@@ -46,7 +52,7 @@ bool UseSoftwareRendering() {
   if (::GetEnvironmentVariableW(L"NEKOPLAYER_SOFTWARE_RENDERING", value, 8) != 0) {
     return value[0] != L'0';
   }
-  return OnlySoftwareAdapter();
+  return DefaultDeviceIsSoftware();
 }
 
 HMODULE EglModule() {

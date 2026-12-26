@@ -76,6 +76,129 @@ index 5c882acd..8e31c29a 100644
  #include "bin/builtin.h"
  #include "bin/eventhandler.h"
  #include "bin/file.h"
+diff --git a/runtime/vm/compiler/backend/il_arm.cc b/runtime/vm/compiler/backend/il_arm.cc
+index 5d6b6f71..629bbcf3 100644
+--- a/runtime/vm/compiler/backend/il_arm.cc
++++ b/runtime/vm/compiler/backend/il_arm.cc
+@@ -158,8 +158,8 @@ DEFINE_BACKEND(TailCall,
+   __ set_constant_pool_allowed(true);
+ }
+ 
+-// TODO(http://dartbug.com/51229): We can use TMP for LDM/STM, which means we
+-// only need one additional temporary for 8-byte moves. For 16-byte moves,
++// We can use TMP, which means we only need one additional temporary for 8-byte
++// moves. For 16-byte moves,
+ // attempting to allocate three temporaries causes too much register pressure,
+ // so just use two 8-byte sized moves there per iteration.
+ static constexpr intptr_t kMaxMemoryCopyElementSize =
+@@ -193,6 +193,26 @@ LocationSummary* MemoryCopyInstr::MakeLocationSummary(Zone* zone,
+   return locs;
+ }
+ 
++// Copies 8 bytes and moves both addresses past them, or before them when
++// reversed.
++//
++// This does not use LDM and STM, which need word-aligned addresses: copying
++// bytes from an unaligned view can end up here after Canonicalize has merged
++// them into larger elements. Windows raises STATUS_DATATYPE_MISALIGNMENT for
++// that in A32 code, and 64-bit Linux kernels may send SIGBUS.
++static void CopyTwoWords(FlowGraphCompiler* compiler,
++                         Register dest_reg,
++                         Register src_reg,
++                         Register temp,
++                         bool reversed) {
++  const auto mode =
++      reversed ? compiler::Address::NegPreIndex : compiler::Address::PostIndex;
++  __ ldr(TMP, compiler::Address(src_reg, compiler::target::kWordSize, mode));
++  __ ldr(temp, compiler::Address(src_reg, compiler::target::kWordSize, mode));
++  __ str(TMP, compiler::Address(dest_reg, compiler::target::kWordSize, mode));
++  __ str(temp, compiler::Address(dest_reg, compiler::target::kWordSize, mode));
++}
++
+ void MemoryCopyInstr::EmitUnrolledCopy(FlowGraphCompiler* compiler,
+                                        Register dest_reg,
+                                        Register src_reg,
+@@ -205,25 +225,18 @@ void MemoryCopyInstr::EmitUnrolledCopy(FlowGraphCompiler* compiler,
+   const intptr_t mov_repeat = num_bytes / mov_size;
+   ASSERT(num_bytes % mov_size == 0);
+   // We can use TMP for all instructions below because element_size_ is
+-  // guaranteed to fit in the offset portion of the instruction in the
+-  // non-LDM/STM cases.
++  // guaranteed to fit in the offset portion of the instruction.
+ 
+   if (mov_size == kMaxMemoryCopyElementSize) {
+-    RegList temp_regs = (1 << TMP);
+-    for (intptr_t i = kMemoryCopyPayloadTemps; i < locs()->temp_count(); i++) {
+-      temp_regs |= 1 << locs()->temp(i).reg();
+-    }
+-    auto block_mode = BlockAddressMode::IA_W;
++    const Register temp = locs()->temp(kMemoryCopyPayloadTemps).reg();
+     if (reversed) {
+       // When reversed, start the src and dest registers with the end addresses
+       // and apply the negated offset prior to indexing.
+-      block_mode = BlockAddressMode::DB_W;
+       __ AddImmediate(src_reg, num_bytes);
+       __ AddImmediate(dest_reg, num_bytes);
+     }
+     for (intptr_t i = 0; i < mov_repeat; i++) {
+-      __ ldm(block_mode, src_reg, temp_regs);
+-      __ stm(block_mode, dest_reg, temp_regs);
++      CopyTwoWords(compiler, dest_reg, src_reg, temp, reversed);
+     }
+     return;
+   }
+@@ -344,26 +357,18 @@ void MemoryCopyInstr::EmitLoopCopy(FlowGraphCompiler* compiler,
+     }
+   }
+   // We can use TMP for all instructions below because element_size_ is
+-  // guaranteed to fit in the offset portion of the instruction in the
+-  // non-LDM/STM cases.
++  // guaranteed to fit in the offset portion of the instruction.
+   CopyUpToWordMultiple(compiler, dest_reg, src_reg, length_reg, element_size_,
+                        unboxed_inputs_, reversed, done);
+   // When reversed, the src and dest registers have been adjusted to start at
+   // the end addresses, so apply the negated offset prior to indexing.
+   const auto load_mode =
+       reversed ? compiler::Address::NegPreIndex : compiler::Address::PostIndex;
+-  const auto load_multiple_mode =
+-      reversed ? BlockAddressMode::DB_W : BlockAddressMode::IA_W;
+   // The size of the uncopied region is a multiple of the word size, so now we
+   // copy the rest by word (unless the element size is larger).
+   const intptr_t loop_subtract =
+       Utils::Maximum<intptr_t>(1, compiler::target::kWordSize / element_size_)
+       << (unboxed_inputs_ ? 0 : kSmiTagShift);
+-  // Used only for LDM/STM below.
+-  RegList temp_regs = (1 << TMP);
+-  for (intptr_t i = kMemoryCopyPayloadTemps; i < locs()->temp_count(); i++) {
+-    temp_regs |= 1 << locs()->temp(i).reg();
+-  }
+   __ Comment("Copying by multiples of word size");
+   compiler::Label loop;
+   __ Bind(&loop);
+@@ -377,17 +382,15 @@ void MemoryCopyInstr::EmitLoopCopy(FlowGraphCompiler* compiler,
+       break;
+     case 8:
+       COMPILE_ASSERT(8 == kMaxMemoryCopyElementSize);
+-      ASSERT_EQUAL(Utils::CountOneBitsWord(temp_regs), 2);
+-      __ ldm(load_multiple_mode, src_reg, temp_regs);
+-      __ stm(load_multiple_mode, dest_reg, temp_regs);
++      CopyTwoWords(compiler, dest_reg, src_reg,
++                   locs()->temp(kMemoryCopyPayloadTemps).reg(), reversed);
+       break;
+     case 16:
+       COMPILE_ASSERT(16 > kMaxMemoryCopyElementSize);
+-      ASSERT_EQUAL(Utils::CountOneBitsWord(temp_regs), 2);
+-      __ ldm(load_multiple_mode, src_reg, temp_regs);
+-      __ stm(load_multiple_mode, dest_reg, temp_regs);
+-      __ ldm(load_multiple_mode, src_reg, temp_regs);
+-      __ stm(load_multiple_mode, dest_reg, temp_regs);
++      CopyTwoWords(compiler, dest_reg, src_reg,
++                   locs()->temp(kMemoryCopyPayloadTemps).reg(), reversed);
++      CopyTwoWords(compiler, dest_reg, src_reg,
++                   locs()->temp(kMemoryCopyPayloadTemps).reg(), reversed);
+       break;
+     default:
+       UNREACHABLE();
 diff --git a/runtime/vm/compiler/ffi/abi.h b/runtime/vm/compiler/ffi/abi.h
 index 1c2bd405..4d926db2 100644
 --- a/runtime/vm/compiler/ffi/abi.h

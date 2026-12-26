@@ -22,7 +22,7 @@ Dart 没有 x86 的提前编译器，所以 x86 版带的是 `kernel_blob.bin`�
 | `toolchain/` | 让 llvm-mingw 编过引擎的参数转换器和头文件垫片 |
 | `libmpv/` | 32 位 Windows 的 libmpv（LGPL）编译脚本 |
 | `scripts/` | 下面用到的脚本 |
-| `tests/` | 小测试程序：A32 指令、ANGLE、Flutter 引擎 |
+| `tests/` | 小测试程序：A32 指令、Dart 运行时、未对齐读写、ANGLE、Flutter 引擎 |
 | `sources.tsv` | 所有源码的仓库和提交号 |
 
 ## 重编步骤
@@ -65,9 +65,11 @@ Dart 没有 x86 的提前编译器，所以 x86 版带的是 `kernel_blob.bin`�
 
 - **Windows ARM32 的 ABI 编号**：`kWindowsArm = kLinuxArm`。两者的类型大小和对齐相同，这样官方的 Dart 前端和平台库不用改。唯一的差别是 `WChar` 是 2 字节。
 - **`VFPv3_D16`**：Dart 没有把 D16–D31 记为“调用 C 函数后会失效”，留在里面的小数会被改掉，所以 Windows ARM32 也只用前 16 个浮点寄存器。
-- **ANGLE 改为运行时加载**：从程序目录加载 `libEGL.dll` 和 `libGLESv2.dll`。第一块显卡是微软的软件适配器或加载失败时，自动用 CPU 渲染。
+- **内存复制不用 `ldm`/`stm`**：Windows 上 A32 的这两条指令地址没对齐就报错，64 位 Linux 内核也可能这样。
+- **ANGLE 改为运行时加载**：从程序目录加载 `libEGL.dll` 和 `libGLESv2.dll`。系统默认的 Direct3D 11 设备是微软的软件设备、建不出设备或加载失败时，自动用 CPU 渲染。
   环境变量 `NEKOPLAYER_SOFTWARE_RENDERING`：`0` 强制用显卡，其他值强制用 CPU。
 - **Skia 段落高度**：系统没有后备字体时，空文本的高度会变成无穷大，整页空白。
+- **x86 要开 SSE2**：Linux 上 Clang 默认不开，`toolchain/linux/clang` 里补上了。
 - **x86 的 JIT release**：关闭断言；内核快照直接嵌进引擎库。
 - **Linux 软件渲染**：`FLUTTER_LINUX_RENDERER=software` 时关掉 Impeller，否则一画文字就崩溃。
 - **snapshot 哈希**：引擎和 gen_snapshot 都必须是 `0451907c2eaa8467e848c0067bfe8ed4`，换 Dart 版本时两边一起改。
