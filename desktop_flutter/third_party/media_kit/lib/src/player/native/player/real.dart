@@ -2572,7 +2572,10 @@ class NativePlayer extends PlatformPlayer {
   }
 
   Future<void> _setPropertyFlag(String name, bool value) async {
-    final ptr = calloc<Bool>(1)..value = value;
+    // MPV_FORMAT_FLAG is a C int. With a one-byte Bool, mpv also reads the three
+    // bytes behind it, and on Windows calloc only clears the bytes asked for, so
+    // `pause = false` could arrive as true.
+    final ptr = calloc<Int>(1)..value = value ? 1 : 0;
     await _setProperty(
       name,
       generated.mpv_format.MPV_FORMAT_FLAG,
