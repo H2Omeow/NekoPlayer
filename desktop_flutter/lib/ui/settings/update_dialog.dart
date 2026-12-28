@@ -7,6 +7,7 @@ import '../../i18n/tr.dart';
 import '../../update/update_checker.dart';
 import '../../update/update_controller.dart';
 import '../../update/update_task.dart';
+import 'hotfix_prompts.dart';
 
 /// 打开外部链接（与项目其他地方一样交给系统浏览器）。
 typedef LinkLauncher = Future<bool> Function(Uri uri);
@@ -48,6 +49,11 @@ Future<void> checkForUpdatesManually(
   if (!context.mounted) return;
   switch (result.status) {
     case UpdateStatus.available:
+      if (await controller.prepareHotfix(result.release!)) {
+        if (context.mounted) showHotfixReady(context, controller, result.release!);
+        return;
+      }
+      if (!context.mounted) return;
       await showUpdateDialog(
         context,
         controller: controller,
@@ -250,7 +256,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
       case UpdateStage.ready:
         return Text(tr('安装包已下载好，安装时软件会自动重启。'), style: small);
       case UpdateStage.handedOff:
-        return Text(tr('已打开安装包，请在系统里完成安装，然后重新打开软件。'), style: small);
+        return Text(
+          task.kind == UpdatePackageKind.windowsPortable
+              ? tr('新版压缩包已下载好。请退出软件，把它解压到现在的文件夹覆盖旧文件，UserData 里的设置和缓存不会动。')
+              : tr('已打开安装包，请在系统里完成安装，然后重新打开软件。'),
+          style: small,
+        );
       case UpdateStage.failed:
         return Row(
           children: [

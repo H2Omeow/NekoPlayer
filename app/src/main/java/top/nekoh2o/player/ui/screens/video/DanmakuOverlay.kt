@@ -14,6 +14,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
@@ -69,6 +70,8 @@ fun DanmakuOverlay(
         prepareDanmaku(items, settings, laneCount)
     }
 
+    val advanced = remember(items, settings) { prepareAdvanced(items, settings) }
+
     val now by rememberUpdatedState(positionProvider)
     LaunchedEffect(playing) {
         while (playing) withFrameNanos { position.longValue = now() }
@@ -77,7 +80,8 @@ fun DanmakuOverlay(
     }
 
     Canvas(modifier.fillMaxSize().onSizeChanged { size = it }) {
-        if (prepared.isEmpty()) return@Canvas
+        if (prepared.isEmpty() && advanced.isEmpty()) return@Canvas
+        drawAdvanced(measurer, advanced, position.longValue)
         drawDanmaku(this, measurer, prepared, settings, position.longValue, size.width.toFloat(), size.height.toFloat(), laneHeightPx, laneCount)
     }
 }
@@ -90,6 +94,7 @@ internal class PreparedDanmaku(
     val mode: Int,
     val progressMs: Long,
     val weight: Int,
+    val gradient: Boolean = false,
     var lane: Int = 0,
     var durationMs: Long = 0L
 )
@@ -106,7 +111,7 @@ internal fun prepareDanmaku(
     val out = ArrayList<PreparedDanmaku>(items.size)
 
     for (d in items) {
-        if (d.mode in 7..9) continue // 高级弹幕本期不渲染
+        if (d.mode in 7..9) continue // 高级弹幕自己画，见 [prepareAdvanced]；代码弹幕不支持
         val scroll = d.mode in 1..3 || d.mode == 6
         if (scroll && !settings.showScroll) continue
         if (d.mode == 5 && !settings.showTop) continue
@@ -125,7 +130,8 @@ internal fun prepareDanmaku(
             fontSizeSp = sp,
             mode = d.mode,
             progressMs = d.progressMs,
-            weight = d.weight
+            weight = d.weight,
+            gradient = d.colorful && settings.keepColor
         )
     }
     out.sortBy { it.progressMs }
@@ -193,7 +199,7 @@ private fun drawDanmaku(
             } else {
                 height - (p.lane + 1) * laneHeightPx - 6f
             }
-            drawStyled(scope, layout, p.color, outline, shadow, Offset(x, y))
+            drawStyled(scope, layout, p.color, p.gradient, outline, shadow, Offset(x, y))
             continue
         }
         if (p.durationMs <= 0L || t > p.durationMs) continue
@@ -203,7 +209,7 @@ private fun drawDanmaku(
         val x = width - progress * (width + textW)
         if (x + textW < 0f || x > width) continue
         val lane = p.lane % laneCount
-        drawStyled(scope, layout, p.color, outline, shadow, Offset(x, lane * laneHeightPx + 4f))
+        drawStyled(scope, layout, p.color, p.gradient, outline, shadow, Offset(x, lane * laneHeightPx + 4f))
     }
 }
 
@@ -222,10 +228,11 @@ private fun baseStyle(
  * 先描边再填充。两遍用的是同一份排版，也就是同一支画笔，所以每一遍都要写明线条样式和阴影：
  * 不写就会沿用上一遍的，填充画成描边，字就成了空心的。
  */
-private fun drawStyled(
+internal fun drawStyled(
     scope: androidx.compose.ui.graphics.drawscope.DrawScope,
     layout: TextLayoutResult,
     color: Color,
+    gradient: Boolean,
     outline: Stroke?,
     shadow: Shadow,
     offset: Offset
@@ -239,8 +246,14 @@ private fun drawStyled(
             drawStyle = outline
         )
     }
-    scope.drawText(layout, color = color, topLeft = offset, shadow = shadow, drawStyle = Fill)
+    if (gradient) scope.drawText(
+        layout, Brush.linearGradient(VipGradient, Offset(offset.x, 0f), Offset(offset.x + layout.size.width, 0f)),
+        topLeft = offset, alpha = color.alpha, shadow = shadow, drawStyle = Fill
+    ) else scope.drawText(layout, color = color, topLeft = offset, shadow = shadow, drawStyle = Fill)
 }
+
+/** 大会员渐变彩色。 */
+internal val VipGradient = listOf(Color(0xFFFF8FB4), Color(0xFFFFC46B), Color(0xFF7ADBFF))
 
 /** 进度条上的弹幕热力条：按 1% 分桶统计，返回 0..1 的归一化数组。 */
 fun danmakuHeat(items: List<DanmakuItem>, durationMs: Long, buckets: Int = 100): FloatArray {

@@ -18,7 +18,13 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -36,14 +42,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.nekoh2o.player.data.bilibili.BiliMusic
+import top.nekoh2o.player.data.local.isLocal
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.AnimemusicRepository
+import top.nekoh2o.player.data.repo.CitSource
 import top.nekoh2o.player.ui.a11y.clickableRow
 import top.nekoh2o.player.ui.a11y.toggleSemantics
+import top.nekoh2o.player.ui.local.LocalSongAction
 import top.nekoh2o.player.ui.theme.NekoSpace
 
 /**
@@ -57,7 +67,7 @@ fun SongRow(
     modifier: Modifier = Modifier,
     isFav: Boolean = false,
     playing: Boolean = false,
-    subtitle: String = "${song.ar} · ${songSourceLabel(song)}",
+    subtitle: String = songSubtitle(song),
     /** 读屏时说点了会做什么。 */
     action: String = tr("播放"),
     onFav: (() -> Unit)? = null,
@@ -65,7 +75,10 @@ fun SongRow(
     onAddToPlaylist: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val share = LocalSongShareHandler.current
+    // 本地文件只在自己的设备上，分享给别人也放不了
+    val share = LocalSongShareHandler.current.takeUnless { song.isLocal }
+    val local = if (song.isLocal) LocalSongExtras.current else null
+    val label = "${song.nm}，${songArtist(song)}" + if (local?.isMissing(song) == true) "，" + tr("不在这台手机上") else ""
     Row(
         modifier
             .fillMaxWidth()
@@ -75,11 +88,14 @@ fun SongRow(
         Row(
             Modifier
                 .weight(1f)
-                .clickableRow(rowLabel = "${song.nm}，${song.ar}", actionLabel = action, onClick = onPlay)
+                .clickableRow(rowLabel = label, actionLabel = action, onClick = onPlay)
                 .padding(vertical = NekoSpace.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Artwork(song.pc, size = 48.dp)
+            Artwork(
+                song.pc, size = 48.dp,
+                placeholder = if (song.local?.isVideo == true) Icons.Filled.OndemandVideo else Icons.Filled.MusicNote
+            )
             Spacer(Modifier.width(NekoSpace.md))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -100,8 +116,8 @@ fun SongRow(
         }
         if (onFav != null) FavoriteButton(isFav, onFav)
         trailing?.invoke()
-        if (onAdd != null || onAddToPlaylist != null || share != null) {
-            SongMenu(onAdd, onAddToPlaylist, share?.let { handler -> { handler(song) } })
+        if (onAdd != null || onAddToPlaylist != null || share != null || local != null) {
+            SongMenu(onAdd, onAddToPlaylist, share?.let { handler -> { handler(song) } }, local?.let { { it.actions(song) } })
         }
     }
 }
@@ -144,7 +160,13 @@ fun FavoriteButton(
 }
 
 @Composable
-private fun SongMenu(onAdd: (() -> Unit)?, onAddToPlaylist: (() -> Unit)?, onShare: (() -> Unit)?) {
+private fun SongMenu(
+    onAdd: (() -> Unit)?,
+    onAddToPlaylist: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    /** 本地文件才有的操作，打开菜单时再去问。 */
+    extras: (() -> List<LocalSongAction>)?
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -176,13 +198,42 @@ private fun SongMenu(onAdd: (() -> Unit)?, onAddToPlaylist: (() -> Unit)?, onSha
                     onClick = { open = false; onShare() }
                 )
             }
+            if (open) extras?.invoke()?.forEach { extra ->
+                DropdownMenuItem(
+                    text = { Text(extra.label) },
+                    leadingIcon = { Icon(extra.kind.icon, null) },
+                    enabled = extra.enabled,
+                    onClick = { open = false; extra.run() }
+                )
+            }
         }
     }
 }
 
 fun songKey(song: Song): String = song.source + ":" + song.hash.ifBlank { song.id.toString() }
 
+/** 歌手；本地文件可能没写。 */
+fun songArtist(song: Song): String = song.ar.ifBlank { tr("未知歌手") }
+
+/** 歌手和来源；找不到文件的本地歌曲写明不在这台手机上。 */
+@Composable
+private fun songSubtitle(song: Song): String {
+    val missing = LocalSongExtras.current?.isMissing(song) == true
+    return "${songArtist(song)} · ${if (missing) tr("不在这台手机上") else songSourceLabel(song)}"
+}
+
+private val LocalSongAction.Kind.icon: ImageVector
+    get() = when (this) {
+        LocalSongAction.Kind.WATCH -> Icons.Outlined.OndemandVideo
+        LocalSongAction.Kind.INFO -> Icons.Outlined.Info
+        LocalSongAction.Kind.SEND -> Icons.Outlined.CloudUpload
+        LocalSongAction.Kind.FETCH -> Icons.Outlined.CloudDownload
+    }
+
 fun songSourceLabel(song: Song): String = when {
+    CitSource.ownSong(song) -> "Cit · " + AnimemusicRepository.label(song.providerSource)
+    CitSource.handles(song) -> "Cit · " + songSourceLabel(song.copy(via = null))
+    song.isLocal -> tr("本地文件")
     song.source == "netease" -> tr("网易云")
     song.source == "kugou" -> tr("酷狗")
     song.source == BiliMusic.SOURCE -> tr("B站")

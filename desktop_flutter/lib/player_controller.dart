@@ -5,13 +5,16 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as paths;
 
+import 'data/generated_lyrics.dart';
 import 'data/library_store.dart';
 import 'data/lyric_fix_store.dart';
 import 'domain/library.dart';
+import 'domain/local_media.dart';
 import 'domain/lyric_aligner.dart';
 import 'domain/lyric_source.dart';
 import 'domain/online_music.dart';
 import 'playback/playback_engine.dart';
+import 'playback/queued_engine.dart' show LocalFileMissing;
 import 'playback/sound_handoff.dart';
 import 'download_controller.dart';
 import 'data/cloud_library.dart';
@@ -74,11 +77,13 @@ class PlayerController extends ChangeNotifier {
     required this.store,
     this.onlineSource,
     this.downloads,
+    this.generatedLyrics,
     LyricFixStore? lyricFixes,
     Random? random,
   }) : lyricFixes = lyricFixes ?? LyricFixStore(),
        _random = random ?? Random() {
     engine.addListener(_playbackChanged);
+    engine.findFile = findFile;
   }
 
   final PlaybackEngine engine;
@@ -86,6 +91,9 @@ class PlayerController extends ChangeNotifier {
   final OnlineAudioSource? onlineSource;
   final DownloadController? downloads;
   final LyricFixStore lyricFixes;
+
+  /// 本机听声音生成的歌词。
+  final GeneratedLyrics? generatedLyrics;
   final Random _random;
   List<Track> tracks = [];
   Set<String> favorites = {};
@@ -156,18 +164,7 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
-  static const extensions = [
-    'mp3',
-    'flac',
-    'wav',
-    'm4a',
-    'aac',
-    'ogg',
-    'opus',
-    'ape',
-    'wma',
-    'alac',
-  ];
+  static const extensions = musicExtensions;
 
   bool get sessionPending => _pendingSession != null && _incoming == null;
   bool get playing => _incoming?.video.playing ?? engine.playing;
@@ -181,7 +178,8 @@ class PlayerController extends ChangeNotifier {
     if (session != null && session.index >= 0 && session.index < queue.length) {
       return queue[session.index];
     }
-    if (engine.currentTrack case final track?) return track;
+    // 播放内核手里的是打开时的那份，文件信息可能是后来才读出来的
+    if (engine.currentTrack case final track?) return track.online == null ? _library[track.path] ?? track : track;
     if (engine.currentPath == null) return null;
     if (engine.index >= 0 &&
         engine.index < queue.length &&
@@ -193,13 +191,128 @@ class PlayerController extends ChangeNotifier {
 
   /// 按路径找歌用的表，[tracks] 换了才重建。界面每次刷新都要查几百次，不能每次从头找。
   Map<String, Track> _byPath = const {};
+  Map<String, Track> _byFingerprint = const {};
   List<Track>? _indexed;
   Map<String, Track> get _library {
     if (!identical(_indexed, tracks)) {
       _byPath = {for (final track in tracks) track.path: track};
+      _byFingerprint = {
+        for (final track in tracks)
+          if (track.local case final media? when media.fingerprint.isNotEmpty) media.fingerprint: track,
+      };
       _indexed = tracks;
     }
     return _byPath;
+  }
+
+  /// 按标识找扫描到的文件，由本地媒体库给。
+  String? Function(String fingerprint)? locate;
+
+  /// 导入了这些文件，本地媒体库要去读它们的内容。
+  void Function(List<String> paths)? onFilesImported;
+
+  /// 刚用上了云端的收藏、历史或歌单。
+  VoidCallback? onCloudApplied;
+
+  Map<String, Track> get _fingerprints {
+    _library;
+    return _byFingerprint;
+  }
+
+  /// 同一个文件以前导入过就还用那一首，不会变成两首。
+  Track trackFor(LocalMedia media) => _fingerprints[media.fingerprint] ?? Track.fromLocal(media);
+
+  /// 本地歌曲现在在哪个文件；在线歌曲和这台设备上没有的是 null。
+  Future<String?> findFile(Track track) async {
+    if (track.online != null) return null;
+    if (!LocalMedia.isKey(track.path) && await File(track.path).exists()) return track.path;
+    final fingerprint = track.local?.fingerprint ?? '';
+    final path = fingerprint.isEmpty ? null : locate?.call(fingerprint);
+    return path != null && await File(path).exists() ? path : null;
+  }
+
+  /// 同步来的本地歌曲，这台设备上还没找到文件。
+  bool isMissing(Track track) =>
+      LocalMedia.isKey(track.path) && locate?.call(track.local?.fingerprint ?? '') == null;
+
+  /// 收藏和歌单里还没找到文件的本地歌曲。
+  List<Track> get missing {
+    final library = _library;
+    return [
+      for (final path in {...favorites, for (final playlist in playlists) ...playlist.paths})
+        if (library[path] case final track? when isMissing(track)) track,
+    ];
+  }
+
+  /// 读出了这些文件的内容：补进已有的歌曲里，用到它们的收藏、历史和歌单跟着同步。
+  void learnLocal(Map<String, LocalMedia> found) {
+    final byFingerprint = {for (final media in found.values) media.fingerprint: media};
+    final changed = <String>{};
+    Track learn(Track track) {
+      if (track.online != null) return track;
+      final old = track.local;
+      final media = found[track.path] ?? byFingerprint[old?.fingerprint];
+      if (media == null || !_news(old, media)) return track;
+      changed.add(track.path);
+      if (old?.fingerprint != media.fingerprint) {
+        // 以前导入时，不知道歌手就写成「本地音乐」；同步到别的语言的设备上会很奇怪
+        final named = track.artist == tr('本地音乐') ? track.unnamed : track;
+        return named.withLocal(media, synced: false);
+      }
+      return track.withLocal(media.cloudId.isEmpty ? media.copyWith(cloudId: old!.cloudId) : media);
+    }
+
+    final next = tracks.map(learn).toList();
+    if (changed.isEmpty) return;
+    tracks = next;
+    queue = [for (final track in queue) changed.contains(track.path) ? _library[track.path]! : track];
+    _joinCopies();
+    if (favorites.any(changed.contains)) _touch('favorites');
+    if (history.any(changed.contains)) _touch('history');
+    if (playlists.any((playlist) => playlist.paths.any(changed.contains))) _touch('playlists');
+    _persist();
+    _notify();
+  }
+
+  /// 导入的文件认出来以后，和别的设备同步来的是同一首：合成一首，用导入的那个。
+  void _joinCopies() {
+    final own = {
+      for (final track in tracks)
+        if (!LocalMedia.isKey(track.path) && track.syncable && track.online == null) track.local!.key: track.path,
+    };
+    final copies = {
+      for (final track in tracks)
+        if (own.containsKey(track.path)) track.path,
+    };
+    if (copies.isEmpty) return;
+    String path(String key) => own[key] ?? key;
+    tracks = [
+      for (final track in tracks)
+        if (!copies.contains(track.path))
+          copies.contains(track.local?.key) ? track.withLocal(track.local!, synced: true) : track,
+    ];
+    favorites = favorites.map(path).toSet();
+    history = history.map(path).toSet().toList();
+    playlists = [
+      for (final playlist in playlists) playlist.withPaths(playlist.paths.map(path).toSet().toList()),
+    ];
+    queue = [for (final track in queue) copies.contains(track.path) ? _library[path(track.path)]! : track];
+  }
+
+  static bool _news(LocalMedia? old, LocalMedia media) =>
+      old == null ||
+      old.fingerprint != media.fingerprint ||
+      media.cloudId.isNotEmpty && media.cloudId != old.cloudId ||
+      old.format.isEmpty && media.format.isNotEmpty;
+
+  /// 这些本地歌曲传上去了，以后以云端为准。
+  void markSynced(Set<String> fingerprints) {
+    bool fresh(Track track) => !track.synced && fingerprints.contains(track.local?.fingerprint);
+    if (!tracks.any(fresh)) return;
+    tracks = [
+      for (final track in tracks) fresh(track) ? track.withLocal(track.local!, synced: true) : track,
+    ];
+    _persist();
   }
 
   List<Track> get recent => history
@@ -217,7 +330,8 @@ class PlayerController extends ChangeNotifier {
     }
     final track = current;
     if (track != null && track.online == null) {
-      final extension = paths.extension(track.path).replaceFirst('.', '');
+      if (track.local case final media? when media.format.isNotEmpty) return media.format;
+      final extension = LocalMedia.isKey(track.path) ? '' : paths.extension(track.path).replaceFirst('.', '');
       if (extension.isNotEmpty) return extension.toUpperCase();
     }
     return null;
@@ -268,6 +382,7 @@ class PlayerController extends ChangeNotifier {
     final write = _persist();
     _notify();
     await write;
+    onCloudApplied?.call();
   }
 
   Future<void> mergeCloud(Map<String, dynamic> remote) async {
@@ -285,6 +400,7 @@ class PlayerController extends ChangeNotifier {
     final write = _persist();
     _notify();
     await write;
+    onCloudApplied?.call();
   }
 
   Future<void> importPlaybackQueue(
@@ -487,6 +603,7 @@ class PlayerController extends ChangeNotifier {
       final imported = <String, Track>{
         for (final track in tracks) track.path: track,
       };
+      final added = <String>[];
       for (final file in files) {
         final path = paths.normalize(paths.absolute(file));
         if (!extensions.contains(
@@ -498,14 +615,16 @@ class PlayerController extends ChangeNotifier {
         if (!await File(path).exists()) continue;
         final name = paths.basenameWithoutExtension(path);
         final separator = name.indexOf(' - ');
+        added.add(path);
         imported[path] = Track(
           path: path,
           title: separator < 0 ? name : name.substring(separator + 3),
-          artist: separator < 0 ? tr('本地音乐') : name.substring(0, separator),
+          artist: separator < 0 ? '' : name.substring(0, separator),
         );
       }
       tracks = imported.values.toList();
       _persist();
+      if (added.isNotEmpty) onFilesImported?.call(added);
     } catch (_) {
       _error = tr('部分文件无法读取，请检查访问权限。');
     } finally {
@@ -540,6 +659,7 @@ class PlayerController extends ChangeNotifier {
         _error = null;
         await _persist();
         _notify();
+        onFilesImported?.call([path]);
         if (play) await _play([track], 0);
       });
 
@@ -598,8 +718,8 @@ class PlayerController extends ChangeNotifier {
       await engine.setVolume(_engineVolume = 0);
       await engine.open(incoming.queue, incoming.index, play: false, start: start);
       final known = {for (final track in tracks) track.path: track};
-      for (final track in incoming.queue.where((track) => track.online != null)) {
-        known[track.path] = track;
+      for (final track in incoming.queue) {
+        track.online != null ? known[track.path] = track : known.putIfAbsent(track.path, () => track);
       }
       tracks = known.values.toList();
       queue = incoming.queue;
@@ -658,15 +778,17 @@ class PlayerController extends ChangeNotifier {
       throw       MusicSearchException(tr('播放队列最多 100000 项。'));
     }
     if (list.isEmpty || index < 0 || index >= list.length) return;
-    if (!skip && list[index].online == null && !await File(list[index].path).exists()) {
-      _error = tr('文件已移动或删除，请重新导入。');
+    if (!skip && list[index].online == null && await findFile(list[index]) == null) {
+      _error = LocalMedia.isKey(list[index].path)
+          ? tr('「{title}」放不了：{reason}', {'title': list[index].title, 'reason': LocalFileMissing().message})
+          : tr('文件已移动或删除，请重新导入。');
       _notify();
       return;
     }
     final previousQueue = queue;
     final imported = {for (final track in tracks) track.path: track};
-    for (final track in list.where((track) => track.online != null)) {
-      imported[track.path] = track;
+    for (final track in list) {
+      track.online != null ? imported[track.path] = track : imported.putIfAbsent(track.path, () => track);
     }
     tracks = imported.values.toList();
     _error = null;
@@ -830,8 +952,7 @@ class PlayerController extends ChangeNotifier {
     final pending = [...queue, track];
     await engine.replaceQueue(pending, selected);
     queue = pending;
-    if (track.online != null &&
-        !_library.containsKey(track.path)) {
+    if (!_library.containsKey(track.path)) {
       tracks = [...tracks, track];
     }
     _persist();
@@ -968,7 +1089,12 @@ class PlayerController extends ChangeNotifier {
 
   String? createPlaylist(String name, {List<Track> songs = const []}) {
     if (name.trim().isEmpty) return null;
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    // 有的系统时钟走得粗，连着建两个歌单会撞上同一个编号
+    var stamp = DateTime.now().microsecondsSinceEpoch;
+    while (playlists.any((playlist) => playlist.id == '$stamp')) {
+      stamp++;
+    }
+    final id = '$stamp';
     final added = {for (final track in songs) track.path: track};
     tracks = [...tracks, ...added.values.where((track) => !_library.containsKey(track.path))];
     playlists = [
@@ -1191,16 +1317,23 @@ class PlayerController extends ChangeNotifier {
     lyricLoading = true;
     var source = const SongLyric();
     try {
+      final bili = track.online != null && isBiliSong(track.online!);
+      final fixed = bili ? null : lyricFixes.correction(_lyricKey(track));
       String content;
-      if (track.online != null) {
+      if (fixed != null) {
+        content = fixed.encode();
+      } else if (track.online != null) {
         content = await onlineSource?.lyrics(track.online!) ?? '';
       } else {
-        final file = File(paths.setExtension(path, '.lrc'));
-        content = await file.exists() && await file.length() <= 2 * 1024 * 1024
+        final audio = await findFile(track);
+        final file = File(paths.setExtension(audio ?? path, '.lrc'));
+        content = audio != null && await file.exists() && await file.length() <= 2 * 1024 * 1024
             ? await decodeText(await file.readAsBytes())
             : '';
       }
       source = SongLyric.decode(content);
+      // B 站视频的几个来源由 [NativeMusicCatalog] 排先后，别的歌官方没有才用生成的
+      if (!bili && source.isEmpty) source = await generatedLyrics?.read(_lyricKey(track)) ?? source;
     } catch (_) {
       // 取不到就当没有歌词
     }
@@ -1228,8 +1361,26 @@ class PlayerController extends ChangeNotifier {
 
   static String _lyricKey(Track track) => track.online?.key ?? track.path;
 
-  /// B 站视频的歌词可以改字并共享；别的歌只能在本机调时间。
-  bool get canEditLyrics {
+  /// 这首歌的歌词有了变化（刚生成好、刚删掉）：重新挑一遍。
+  Future<void> refreshLyrics(String key) async {
+    final track = current;
+    if (track != null && _lyricKey(track) == key && _lyricPath == track.path && !lyricSaving) await _readLyrics(track);
+  }
+
+  /// 不要本机生成的这份了。
+  Future<void> removeGeneratedLyrics(Track track) async {
+    final key = _lyricKey(track);
+    await generatedLyrics?.remove(key);
+    if (lyricFixes.choice(key) == LyricChoice.generated) lyricFixes.clearChoice(key);
+    await refreshLyrics(key);
+  }
+
+  /// B 站视频的歌词可以改字并共享；别的歌只能改本机生成的，也只存本机。
+  bool get canEditLyrics =>
+      canShareLyrics || lyricSource.origin == LyricOrigin.generated || lyricSource.origin == LyricOrigin.mine;
+
+  /// 本站只收 B 站视频的歌词。
+  bool get canShareLyrics {
     final song = current?.online;
     return song != null && isBiliSong(song) && onlineSource is LyricCorrections;
   }
@@ -1254,6 +1405,11 @@ class PlayerController extends ChangeNotifier {
 
   /// 保存修正过的歌词。没能同步或共享时抛出原因，修正仍留在本机。
   Future<void> saveLyrics(Track track, List<LyricLine> lines, LyricSaveTo to) => _changeLyrics(track, (source) async {
+    if (source == null) {
+      final fixed = SongLyric.fromLines(lines, origin: LyricOrigin.mine, owned: true);
+      lyricFixes.setCorrection(_lyricKey(track), fixed);
+      return fixed;
+    }
     try {
       return await source.saveLyrics(track.online!, lines, to);
     } catch (_) {
@@ -1283,17 +1439,27 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// 撤回自己的修正，换回视频字幕、别人修正的或自动找的歌词。
-  Future<void> withdrawLyrics(Track track) =>
-      _changeLyrics(track, (source) => source.withdrawLyrics(track.online!, lyricSource.origin));
+  Future<void> withdrawLyrics(Track track) => _changeLyrics(track, (source) async {
+    if (source != null) return source.withdrawLyrics(track.online!, lyricSource.origin);
+    lyricFixes.setCorrection(_lyricKey(track), null);
+    return null;
+  });
 
-  Future<void> _changeLyrics(Track track, Future<SongLyric> Function(LyricCorrections) change) async {
+  /// B 站视频由 [LyricCorrections] 来改，别的歌没有它，只动本机的。[change] 返回 null 就重新挑一遍。
+  Future<void> _changeLyrics(Track track, Future<SongLyric?> Function(LyricCorrections? source) change) async {
+    final song = track.online;
     final source = onlineSource;
-    if (lyricSaving || track.online == null || source is! LyricCorrections) return;
+    final corrections = song != null && isBiliSong(song) && source is LyricCorrections ? source as LyricCorrections : null;
+    if (lyricSaving || corrections == null && song != null && isBiliSong(song)) return;
     lyricSaving = true;
     _notify();
     try {
-      final lyric = await change(source as LyricCorrections);
-      if (_lyricPath == track.path && !_disposed) _showLyrics(track, lyric);
+      final lyric = await change(corrections);
+      if (lyric == null) {
+        if (_lyricPath == track.path && !_disposed) await _readLyrics(track);
+      } else if (_lyricPath == track.path && !_disposed) {
+        _showLyrics(track, lyric);
+      }
     } finally {
       lyricSaving = false;
       _notify();

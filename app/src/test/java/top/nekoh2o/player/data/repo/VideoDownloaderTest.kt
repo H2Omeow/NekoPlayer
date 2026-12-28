@@ -19,10 +19,13 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import top.nekoh2o.player.data.bilibili.BiliSubtitle
 import top.nekoh2o.player.data.bilibili.DanmakuAss
 import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.bilibili.Mp4Merge
 import top.nekoh2o.player.data.bilibili.PlaySource
+import top.nekoh2o.player.data.bilibili.SubtitleSrt
+import top.nekoh2o.player.lyric.SubtitleCue
 
 class VideoDownloaderTest {
     @get:Rule val temp = TemporaryFolder()
@@ -30,6 +33,8 @@ class VideoDownloaderTest {
     private lateinit var saved: File
     private lateinit var cache: File
     private val referers = CopyOnWriteArraySet<String?>()
+    /** 有哪几种字幕；null 是取不到。 */
+    @Volatile private var tracks: List<BiliSubtitle>? = emptyList()
 
     private fun line(ms: Long, text: String, mode: Int = 1, color: Int = 0xffffff) = DanmakuItem(ms, ms, mode, 25, color, text)
 
@@ -56,7 +61,8 @@ class VideoDownloaderTest {
                     try { file.outputStream().use(write) } catch (e: IOException) { file.delete(); throw e }
                     file.name
                 }
-            }
+            },
+            subtitles = { _, _, _ -> SubtitleSrt.pick(tracks ?: throw IOException("网络不好")).map { SubtitleSrt.suffix(it) to listOf(SubtitleCue(1.5, 3.0, it.language)) } }
         )
     }
 
@@ -80,6 +86,39 @@ class VideoDownloaderTest {
         run(VideoDownloadChoice(video = false))
         assertEquals(listOf("示例 [BV1] (2).m4a"), run(VideoDownloadChoice(video = false)).files)
         assertEquals(2, saved.list()!!.size)
+    }
+
+    private fun track(language: String, translated: Boolean = false) = BiliSubtitle(language, language, "x", translated)
+
+    @Test fun `字幕每种语言存一份，和弹幕分得开，机器翻译的不要`() {
+        tracks = listOf(track("zh-Hans"), track("zh-Hant"), track("en-US"), track("ai-zh"), track("ai-ja", translated = true))
+        val task = run(VideoDownloadChoice(video = false, danmaku = true))
+        assertEquals(null, task.error)
+        assertEquals(listOf("m4a", "ass", "zh-CN.srt", "zh-TW.srt", "en.srt").map { "示例 [BV1].$it" }.toSet(), saved.list()!!.toSet())
+        assertEquals("1\n00:00:01,500 --> 00:00:03,000\nzh-Hans\n\n", File(saved, "示例 [BV1].zh-CN.srt").readText())
+    }
+
+    @Test fun `没有字幕照常下载，没取到也不连累视频，关掉就不问`() {
+        assertEquals(null, run(VideoDownloadChoice(video = false)).error)
+        tracks = null
+        val failed = run(VideoDownloadChoice(video = false))
+        assertEquals(VideoDownloadPhase.DONE to 1, failed.phase to failed.files.size)
+        assertTrue(failed.error!!.contains("字幕"))
+        assertEquals(null, run(VideoDownloadChoice(video = false, subtitles = false)).error)
+    }
+
+    @Test fun `只要字幕而视频没有，就说没有`() {
+        val task = run(VideoDownloadChoice(video = false, audio = false))
+        assertEquals(VideoDownloadPhase.FAILED to "这个视频没有字幕", task.phase to task.error)
+    }
+
+    @Test fun `SRT 的时间和空行`() {
+        assertEquals(
+            "1\n01:01:01,000 --> 01:01:02,500\n第一行\n第二行\n\n2\n01:01:05,000 --> 01:01:05,000\n后面\n\n",
+            SubtitleSrt.write(listOf(SubtitleCue(3661.0004, 3662.5, " 第一行\n\n第二行 "), SubtitleCue(3663.0, 3664.0, " "), SubtitleCue(3665.0, 3664.0, "后面")))
+        )
+        assertEquals("srt", SubtitleSrt.suffix(BiliSubtitle("generated", "", "", cues = emptyList())))
+        assertEquals("只有机器翻译的也要", 1, SubtitleSrt.pick(listOf(track("ai-en", translated = true))).size)
     }
 
     @Test fun `合不了就说明原因，不留坏文件，移除时清掉临时文件`() {

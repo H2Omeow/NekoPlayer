@@ -20,11 +20,15 @@ class CommentsPage extends StatefulWidget {
     this.parent,
     this.parentPage = const CommentPage(),
     this.onOpenProfile,
+    this.onReport,
   });
   final CommentsRepository repository;
 
   /// 打开本站评论者的社区主页。
   final void Function(String userId)? onOpenProfile;
+
+  /// 举报本站的一条评论。
+  final void Function(String commentId)? onReport;
   final OnlineSong song;
   final CommentSource source;
   final SongComment? parent;
@@ -372,6 +376,7 @@ class _CommentsPageState extends State<CommentsPage> {
                               parent: comment,
                               parentPage: page,
                               onOpenProfile: widget.onOpenProfile,
+                              onReport: widget.onReport,
                             ),
                           ),
                         ),
@@ -391,6 +396,16 @@ class _CommentsPageState extends State<CommentsPage> {
                             ? null
                             : () => delete(comment),
                         child:       Text(tr('删除')),
+                      ),
+                    if (widget.onReport case final report?
+                        when source == CommentSource.site && !comment.owned && !comment.deleted)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.onSurfaceVariant,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => report(comment.id),
+                        child: Text(tr('举报')),
                       ),
                   ],
                 ),

@@ -10,7 +10,7 @@ package top.nekoh2o.player.data.bilibili
  *   int64  id       = 1;  int32 progress = 2;  int32 mode = 3;
  *   int32  fontsize = 4;  uint32 color   = 5;  string midHash = 6;
  *   string content  = 7;  int64  ctime   = 8;  int32 weight = 9;
- *   int32  pool     = 12; ...
+ *   int32  pool     = 12; int32 colorful = 24; ...
  * }
  * ```
  * 只解析渲染需要的字段，未知字段按 wire type 跳过；格式错误时返回已解析部分，
@@ -43,6 +43,7 @@ object BiliDanmakuProto {
         var color = 0xFFFFFF
         var content = ""
         var weight = 0
+        var colorful = false
         val reader = Reader(bytes)
         while (reader.hasMore()) {
             val tag = reader.readVarint()
@@ -56,6 +57,7 @@ object BiliDanmakuProto {
                 wire == 0 && field == 5 -> color = reader.readVarint().toInt()
                 wire == 2 && field == 7 -> content = reader.readBytes()?.toString(Charsets.UTF_8).orEmpty()
                 wire == 0 && field == 9 -> weight = reader.readVarint().toInt()
+                wire == 0 && field == 24 -> colorful = reader.readVarint() != 0L
                 else -> if (!reader.skip(wire)) return null
             }
         }
@@ -67,7 +69,8 @@ object BiliDanmakuProto {
             fontSize = if (fontSize > 0) fontSize else 25,
             color = color and 0xFFFFFF,
             content = content,
-            weight = weight
+            weight = weight,
+            colorful = colorful
         )
     }
 

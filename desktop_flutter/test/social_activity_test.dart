@@ -79,7 +79,7 @@ void main() {
 
   testWidgets('动态里有正在听、收藏、评论、公开的歌单和分享', (tester) async {
     await openPage(tester);
-    await tester.tap(find.text('关注动态'));
+    await tester.tap(find.text('动态'));
     await tester.pumpAndSettle();
     expect(find.text('正在听'), findsOneWidget);
     expect(find.text('一起听'), findsOneWidget);
@@ -101,7 +101,7 @@ void main() {
       ..feed = const []
       ..listening = const [];
     rig.site.failing = '/social/';
-    await tester.tap(find.text('关注动态'));
+    await tester.tap(find.text('动态'));
     await tester.pumpAndSettle();
     expect(find.text('服务器出了点问题'), findsOneWidget);
     rig.site.failing = null;

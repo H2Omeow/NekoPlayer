@@ -7,7 +7,7 @@ import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../../video/bili_player_api.dart';
 import '../widgets/paced.dart';
-import 'video_session.dart';
+import 'video_surface.dart';
 
 /// 播放器进度条：一条细线加一个小圆点，已缓冲的部分颜色浅一些。
 ///
@@ -431,7 +431,7 @@ class PlayerMenuItem {
 class PlayerVolumePanel extends StatelessWidget {
   const PlayerVolumePanel({super.key, required this.session});
 
-  final VideoSession session;
+  final VolumeOwner session;
 
   @override
   Widget build(BuildContext context) => SizedBox(

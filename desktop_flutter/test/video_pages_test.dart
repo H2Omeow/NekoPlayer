@@ -565,6 +565,43 @@ void main() {
     });
   }
 
+  testWidgets('切到别的页面再回来还是原来的视频和位置；收起很久再打开才换新的', (tester) async {
+    var now = DateTime(2026, 12, 27, 20);
+    final many = FakeBiliClient()..listPages = 20;
+    await open(tester, (hub) => _TabHost(hub: hub), using: many);
+    hub.home.now = () => now;
+    ScrollPosition position() => tester.state<ScrollableState>(
+      find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first,
+    ).position;
+    position().jumpTo(700);
+    await settle(tester);
+    final pages = many.popularCalls.toList();
+
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    expect(find.byType(VideoPage), findsNothing);
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    expect(position().pixels, 700);
+    expect(many.popularCalls, pages, reason: '没有重新加载');
+
+    void window(AppLifecycleState state) => tester.binding.handleAppLifecycleStateChanged(state);
+    Future<void> away(Duration time) async {
+      window(AppLifecycleState.inactive);
+      window(AppLifecycleState.hidden);
+      now = now.add(time);
+      window(AppLifecycleState.inactive);
+      window(AppLifecycleState.resumed);
+      await settle(tester);
+    }
+
+    await away(const Duration(minutes: 5));
+    expect(many.popularCalls, pages);
+    await away(const Duration(minutes: 31));
+    expect(many.popularCalls.skip(pages.length), contains(1));
+    expect(position().pixels, 0);
+  });
+
   testWidgets('打不开视频时画面上有重试', (tester) async {
     await open(tester, (hub) => Scaffold(body: VideoPage(hub: hub)));
     client.playFailure = const BiliException('连不上');
@@ -605,4 +642,24 @@ void main() {
     expect(find.byType(VideoPlayerPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+/// 用开关代替左边栏：关上就换成别的页面。
+class _TabHost extends StatefulWidget {
+  const _TabHost({required this.hub});
+
+  final VideoHub hub;
+
+  @override
+  State<_TabHost> createState() => _TabHostState();
+}
+
+class _TabHostState extends State<_TabHost> {
+  bool shown = true;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: [Switch(value: shown, onChanged: (value) => setState(() => shown = value))]),
+    body: shown ? VideoPage(hub: widget.hub) : const SizedBox.expand(),
+  );
 }

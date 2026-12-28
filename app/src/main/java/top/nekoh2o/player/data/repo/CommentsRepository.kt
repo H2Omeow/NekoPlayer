@@ -11,6 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.*
+import top.nekoh2o.player.data.social.SocialMute
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -119,7 +120,10 @@ class CommentsRepository {
         val response=ApiFactory.client().newCall(request).awaitResponse()
         return response.use {
             val root=runCatching { Json.parseToJsonElement(it.body?.string().orEmpty()).jsonObject }.getOrNull()?:throw IOException(tr("本站评论服务响应异常"))
-            if(!it.isSuccessful || root.text("code")!="200") throw IOException(root.text("message").ifBlank { tr("本站评论请求失败") })
+            if(!it.isSuccessful || root.text("code")!="200") {
+                val mute = (root["mute"] as? JsonObject)?.let { entry -> SocialMute(entry.text("until").toLongOrNull() ?: 0, entry.text("reason")) }
+                throw IOException(root.text("message").ifBlank { tr("本站评论请求失败") } + mute?.detail().orEmpty())
+            }
             root
         }
     }

@@ -1,0 +1,287 @@
+{
+  "id": "asr-1",
+  "release": "https://github.com/H2Omeow/NekoPlayer/releases/download/ext-asr-1/",
+  "model": [
+    {
+      "name": "model.int8.onnx",
+      "size": 239233841,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "asset": "model.int8.onnx.gz",
+      "gzSize": 160105624,
+      "gzSha256": "029067dcea830532e5169642980da7f1ff8b9b25bcab03d9d270ecfeb4247e52",
+      "url": "https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master/model.int8.onnx"
+    },
+    {
+      "name": "tokens.txt",
+      "size": 315894,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+      "asset": "tokens.txt.gz",
+      "gzSize": 134499,
+      "gzSha256": "ec29f7b48aeabfd77d685683e5a1a694b7b4ca8b201d745afac32f3db5c448bc",
+      "url": "https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master/tokens.txt"
+    },
+    {
+      "name": "silero_vad.onnx",
+      "size": 1807522,
+      "sha256": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
+      "asset": "silero_vad.onnx.gz",
+      "gzSize": 1513828,
+      "gzSha256": "6bad1ce9a2fd4bfe8eb1d8497578bb14cd3c55eea3c438138c9331c2b378f581",
+      "url": "https://modelscope.cn/models/pengzhendong/silero-vad/resolve/master/v4/silero_vad.onnx"
+    }
+  ],
+  "more": {
+    "nano": [
+      {
+        "name": "encoder_adaptor.int8.onnx",
+        "size": 238277200,
+        "sha256": "d0246c823f2c34133ae0efee395d8a189c8f92643e3432f866939ee34d34492c",
+        "asset": "nano-encoder_adaptor.int8.onnx.gz",
+        "gzSize": 207226345,
+        "gzSha256": "c89f7cbb0688abf4e4c09f559868572affe9a7045ec6037fec71d0cdacac8f85",
+        "url": "https://modelscope.cn/models/zengshuishui/FunASR-nano-onnx/resolve/master/encoder_adaptor.int8.onnx"
+      },
+      {
+        "name": "llm.int8.onnx",
+        "size": 600339316,
+        "sha256": "7f0c5a508b41474b1b1ec1cdbdefafd2cf8b3642c6915a0a425265b7b7d2c960",
+        "asset": "nano-llm.int8.onnx.gz",
+        "gzSize": 532592243,
+        "gzSha256": "a74aab69b71442af8e7865ea1a791866bb7590b52c10007feb034534e00cbfe5",
+        "url": "https://modelscope.cn/models/zengshuishui/FunASR-nano-onnx/resolve/master/llm_int8_compat/llm.int8.onnx"
+      },
+      {
+        "name": "embedding.int8.onnx",
+        "size": 155583106,
+        "sha256": "a05d2816e284fcca29a5dccb2c14b9edeb638fd983a84cd4a447248889b6a408",
+        "asset": "nano-embedding.int8.onnx.gz",
+        "gzSize": 64763803,
+        "gzSha256": "516b30f3d06a71dea3b1d7e0ee1e61ceb6837b55c9e3801bfd4d6527ac29df8d",
+        "url": "https://modelscope.cn/models/zengshuishui/FunASR-nano-onnx/resolve/master/embedding.int8.onnx"
+      },
+      {
+        "name": "tokenizer/tokenizer.json",
+        "size": 11422654,
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+        "asset": "nano-tokenizer.json.gz",
+        "gzSize": 2059770,
+        "gzSha256": "91f25377c43890de0ace1712fa1e6b4fab60bc2eb7d90a06e85a67fb4cf97c59",
+        "url": "https://modelscope.cn/models/zengshuishui/FunASR-nano-onnx/resolve/master/Qwen3-0.6B/tokenizer.json"
+      },
+      {
+        "name": "tokenizer/vocab.json",
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+        "asset": "nano-vocab.json.gz",
+        "gzSize": 1070343,
+        "gzSha256": "cf347c4e101747516c6c969f794bd3698eac42ee53107596501ada1a72ac6c00",
+        "url": "https://modelscope.cn/models/zengshuishui/FunASR-nano-onnx/resolve/master/Qwen3-0.6B/vocab.json"
+      },
+      {
+        "name": "tokenizer/merges.txt",
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+        "asset": "nano-merges.txt.gz",
+        "gzSize": 704552,
+        "gzSha256": "c1ef548ad710244b0bbce0ff71c84bac91dd71ecc89dbe5192a33ca7078fdbb3",
+        "url": "https://modelscope.cn/models/zengshuishui/FunASR-nano-onnx/resolve/master/Qwen3-0.6B/merges.txt"
+      }
+    ],
+    "qwen": [
+      {
+        "name": "conv_frontend.onnx",
+        "size": 44148281,
+        "sha256": "d22dc4423e0940e49884e903d2ea2f7e5567c14fc1aed97e4e26d6b8f208ef9e",
+        "asset": "qwen-conv_frontend.onnx.gz",
+        "gzSize": 19859206,
+        "gzSha256": "13bfa61ff852dc6166efb7e3efd59b36e584b9097f51f24ca6a7181a817ecdd7",
+        "url": "https://modelscope.cn/models/zengshuishui/Qwen3-ASR-onnx/resolve/master/model_0.6B/conv_frontend.onnx"
+      },
+      {
+        "name": "encoder.int8.onnx",
+        "size": 182491662,
+        "sha256": "60748d3e6744a57c9c91e1b17424a6c2990567e8adceb0783940c03ed98fa9d9",
+        "asset": "qwen-encoder.int8.onnx.gz",
+        "gzSize": 160127763,
+        "gzSha256": "8b101db072a2e4edb175f775cd2165267ba44cb4b87f78e53c8a13d1086e830b",
+        "url": "https://modelscope.cn/models/zengshuishui/Qwen3-ASR-onnx/resolve/master/model_0.6B/encoder.int8.onnx"
+      },
+      {
+        "name": "decoder.int8.onnx",
+        "size": 755914231,
+        "sha256": "4f6885be5959ae26af3089d38ee7972c5fafbeeb1cf8d5e76eab6d8b61ca5771",
+        "asset": "qwen-decoder.int8.onnx.gz",
+        "gzSize": 661967235,
+        "gzSha256": "8f053dc94ea051fccf160a598eb7330ee0b42da8b01f698f16d5b15b2828116c",
+        "url": "https://modelscope.cn/models/zengshuishui/Qwen3-ASR-onnx/resolve/master/model_0.6B/decoder.int8.onnx"
+      },
+      {
+        "name": "tokenizer/vocab.json",
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+        "asset": "qwen-vocab.json.gz",
+        "gzSize": 1070343,
+        "gzSha256": "cf347c4e101747516c6c969f794bd3698eac42ee53107596501ada1a72ac6c00",
+        "url": "https://modelscope.cn/models/zengshuishui/Qwen3-ASR-onnx/resolve/master/tokenizer/vocab.json"
+      },
+      {
+        "name": "tokenizer/merges.txt",
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+        "asset": "qwen-merges.txt.gz",
+        "gzSize": 704552,
+        "gzSha256": "c1ef548ad710244b0bbce0ff71c84bac91dd71ecc89dbe5192a33ca7078fdbb3",
+        "url": "https://modelscope.cn/models/zengshuishui/Qwen3-ASR-onnx/resolve/master/tokenizer/merges.txt"
+      },
+      {
+        "name": "tokenizer/tokenizer_config.json",
+        "size": 12487,
+        "sha256": "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c",
+        "asset": "qwen-tokenizer_config.json.gz",
+        "gzSize": 916,
+        "gzSha256": "5078ac0cf724f6c9e4202b8ce28639a64084cce7632e2742d717665d069dc333",
+        "url": "https://modelscope.cn/models/zengshuishui/Qwen3-ASR-onnx/resolve/master/tokenizer/tokenizer_config.json"
+      }
+    ]
+  },
+  "libs": {
+    "android-arm64-v8a": [
+      {
+        "name": "libsherpa-onnx-jni.so",
+        "size": 26528000,
+        "sha256": "98d8000a40d5593fe0d1d9f513d6ef383c10a912a000a2158fd0869058d981bd",
+        "asset": "android-arm64-v8a-libsherpa-onnx-jni.so.gz",
+        "gzSize": 9793943,
+        "gzSha256": "ab70a00554c4489f62d186116d4c0c2f486916f858a0ca1505510791bb4d97af"
+      }
+    ],
+    "android-armeabi-v7a": [
+      {
+        "name": "libsherpa-onnx-jni.so",
+        "size": 18062344,
+        "sha256": "b0a7362fcb2b2f79a039ec2a772d15de560ba164012d9a550352864b3e1cea5f",
+        "asset": "android-armeabi-v7a-libsherpa-onnx-jni.so.gz",
+        "gzSize": 8821028,
+        "gzSha256": "b88612249a1888b9d51e8f90e088a68d675af4f073917e392dac52c8aea339fc"
+      }
+    ],
+    "android-x86": [
+      {
+        "name": "libonnxruntime.so",
+        "size": 26491148,
+        "sha256": "fcb6cd80415f7951e58fdd8158a238946dce3710d5fee492b67174d5131f9eee",
+        "asset": "android-x86-libonnxruntime.so.gz",
+        "gzSize": 9134790,
+        "gzSha256": "5a3ff3cb5a6baeec06aafb4cfbdeaa442c2ba5c60bca50d293c9b1e4a2f21589"
+      },
+      {
+        "name": "libsherpa-onnx-jni.so",
+        "size": 7930140,
+        "sha256": "139e494f116d65b691d628c6a618c2f531caffe74dddd70693d0bfd506f9e54d",
+        "asset": "android-x86-libsherpa-onnx-jni.so.gz",
+        "gzSize": 3061836,
+        "gzSha256": "5d9bef9edfb86924a6bf28a9876e2ea29e050723555d239339348f5fc17f598e"
+      }
+    ],
+    "android-x86_64": [
+      {
+        "name": "libsherpa-onnx-jni.so",
+        "size": 29830352,
+        "sha256": "65f8f33f2631888a35a740fed1fb7f1ef561eca5e40288d0fcc799f77be91a61",
+        "asset": "android-x86_64-libsherpa-onnx-jni.so.gz",
+        "gzSize": 10855753,
+        "gzSha256": "fc2a7c2cc505707e41faf125c001b70564eec5bd1f95b3c6711f2c46faa24766"
+      }
+    ],
+    "windows-x64": [
+      {
+        "name": "onnxruntime.dll",
+        "size": 17799168,
+        "sha256": "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25",
+        "asset": "windows-x64-onnxruntime.dll.gz",
+        "gzSize": 6366294,
+        "gzSha256": "5d71d896583ea96aa07daafe6197c8fc8e8331279871f9889103607fae7249ca"
+      },
+      {
+        "name": "sherpa-onnx-c-api.dll",
+        "size": 5258240,
+        "sha256": "7040c4df0b2ef8aceed05e63e5ed97fc23377122b84a6b86798695f879dac57e",
+        "asset": "windows-x64-sherpa-onnx-c-api.dll.gz",
+        "gzSize": 2117051,
+        "gzSha256": "f1ef7e294863337c98df9dc42b552d91b21dea1e2212edd24accf636efb3cb8a"
+      }
+    ],
+    "windows-x86": [
+      {
+        "name": "onnxruntime.dll",
+        "size": 15285760,
+        "sha256": "f97ee62a7b275bd660d5247d8921755f7bc31cccf8f6c4675d1e185fde8440f9",
+        "asset": "windows-x86-onnxruntime.dll.gz",
+        "gzSize": 5610462,
+        "gzSha256": "ad423c54a6d0a4e0b39c318b243b88d8c9586be9342cc0e2e28e9f596da590f4"
+      },
+      {
+        "name": "sherpa-onnx-c-api.dll",
+        "size": 4460544,
+        "sha256": "951b81116c9cdf11942782143167864a91d5f8ca54707617eb23e77a888837fe",
+        "asset": "windows-x86-sherpa-onnx-c-api.dll.gz",
+        "gzSize": 1809347,
+        "gzSha256": "01117842b07f6ccfdfb5212e30e9e5daf7d39dc556eb314ab6246d7976878c7a"
+      }
+    ],
+    "windows-arm64": [
+      {
+        "name": "onnxruntime.dll",
+        "size": 17635328,
+        "sha256": "968d081836cad9af537105f59e34d4997bca2ce6d78ff39d3e47660620e8a642",
+        "asset": "windows-arm64-onnxruntime.dll.gz",
+        "gzSize": 6051500,
+        "gzSha256": "4e3a35bb4b3f73e38ed5129e18bd3db875353c57f405f4659c7edbf4ab399b9a"
+      },
+      {
+        "name": "sherpa-onnx-c-api.dll",
+        "size": 5242880,
+        "sha256": "ca9e7546596a632e7a7f87f021db08a36bfcd015cf0a368117d2024e225b1c67",
+        "asset": "windows-arm64-sherpa-onnx-c-api.dll.gz",
+        "gzSize": 2001005,
+        "gzSha256": "8bd245905bbc256c8e05744e76365c3405c3724e112f7bee098f6747437379f2"
+      }
+    ],
+    "linux-x64": [
+      {
+        "name": "libonnxruntime.so",
+        "size": 27026609,
+        "sha256": "4b3607aebd1784b26b6f9b20e4bd974c7ab8287043e4d095cb7d2cb40b5e566e",
+        "asset": "linux-x64-libonnxruntime.so.gz",
+        "gzSize": 8489620,
+        "gzSha256": "36c8395776e1ff3f3d040e47fd0625351655306e7aff13867632e7eecd9531df"
+      },
+      {
+        "name": "libsherpa-onnx-c-api.so",
+        "size": 7299880,
+        "sha256": "a01f09f095921f3c920d4ab9034d91a8517970741eac6e818fbb8385ce921a3f",
+        "asset": "linux-x64-libsherpa-onnx-c-api.so.gz",
+        "gzSize": 2526507,
+        "gzSha256": "177adab0ade6a0cac3ea0dbc6ebb419c3fe65f008c72af5f48cff31555f8f214"
+      }
+    ],
+    "linux-arm64": [
+      {
+        "name": "libonnxruntime.so",
+        "size": 34606912,
+        "sha256": "cfc800d4438f15e8d9017521326776ca7117d8783cb847ccccc2fc61ac4d540f",
+        "asset": "linux-arm64-libonnxruntime.so.gz",
+        "gzSize": 11347547,
+        "gzSha256": "11f1828f04d33e1e2f8337c820087c3cd4f44e9caab9bd18641879e5b516fc3f"
+      },
+      {
+        "name": "libsherpa-onnx-c-api.so",
+        "size": 7431768,
+        "sha256": "4bf81b30ff6d09d789bda03adb2aee16a00bcf80af258ff1715cb1d5557d7be0",
+        "asset": "linux-arm64-libsherpa-onnx-c-api.so.gz",
+        "gzSize": 2675144,
+        "gzSha256": "c5a29d6be0ae0010bbbae48238dfeb659615b3ad17f3b327ed7aa904e7fef371"
+      }
+    ]
+  }
+}

@@ -98,12 +98,14 @@ class NativeVideoController extends PlatformVideoController {
         videoParamsWidth = width;
         videoParamsHeight = height;
 
+        // NekoPlayer: a size fixed in [VideoControllerConfiguration] wins.
+        final fixed = this.width != null && this.height != null;
         await _channel.invokeMethod(
           'VideoOutputManager.SetSize',
           {
             'handle': handle.toString(),
-            'width': width.toString(),
-            'height': height.toString(),
+            'width': (fixed ? this.width : width).toString(),
+            'height': (fixed ? this.height : height).toString(),
           },
         );
       }),

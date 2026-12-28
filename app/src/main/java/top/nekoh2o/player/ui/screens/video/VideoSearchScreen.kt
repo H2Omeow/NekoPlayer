@@ -37,13 +37,20 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.nekoh2o.player.data.attempt
+import top.nekoh2o.player.data.bilibili.FoundArticle
+import top.nekoh2o.player.data.bilibili.FoundSeason
+import top.nekoh2o.player.data.bilibili.FoundUser
+import top.nekoh2o.player.data.bilibili.LiveCard
+import top.nekoh2o.player.data.bilibili.SearchKind
 import top.nekoh2o.player.data.bilibili.SearchSuggestion
 import top.nekoh2o.player.data.bilibili.VideoItem
+import top.nekoh2o.player.data.bilibili.searchArticles
+import top.nekoh2o.player.data.bilibili.searchLive
+import top.nekoh2o.player.data.bilibili.searchSeasons
+import top.nekoh2o.player.data.bilibili.searchUsers
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.ui.theme.NekoSpace
 import top.nekoh2o.player.i18n.NekoI18n.tr
-
-private val ORDER_LABELS = listOf("综合" to "totalrank", "最多播放" to "click", "最新发布" to "pubdate", "最多弹幕" to "dm")
 
 /** 搜索页的输入和结果；由 VideoScreen 保管，看完视频回来结果还在。 */
 @Stable
@@ -52,7 +59,13 @@ class SearchPageState(initialQuery: String, private val repo: VideoRepository, p
         private set
     var submitted by mutableStateOf("")
         private set
-    var order by mutableStateOf("totalrank")
+    /** 正在看哪一类结果。每一类的内容、排序和滚动位置各管各的，换过去才加载。 */
+    var kind by mutableStateOf(SearchKind.VIDEO)
+        private set
+    private val orders = mutableStateMapOf<SearchKind, String>()
+    val order: String get() = orderOf(kind)
+    private fun orderOf(kind: SearchKind) = orders[kind] ?: kind.orders.firstOrNull()?.second.orEmpty()
+    var duration by mutableStateOf(0)
         private set
     var suggestions by mutableStateOf<List<SearchSuggestion>>(emptyList())
         private set
@@ -62,8 +75,15 @@ class SearchPageState(initialQuery: String, private val repo: VideoRepository, p
     var editing by mutableStateOf(true)
         private set
     val results = Paged<VideoItem>(scope, { it.bvid }) { page ->
-        repo.search(submitted, page, order).let { it.items to (it.hasMore && it.items.isNotEmpty()) }
+        repo.search(submitted, page, orderOf(SearchKind.VIDEO), duration).let { it.items to (it.hasMore && it.items.isNotEmpty()) }
     }
+    val rooms = Paged<LiveCard>(scope, { it.roomId }) { page -> repo.api.searchLive(submitted, page, orderOf(SearchKind.LIVE)) }
+    val users = Paged<FoundUser>(scope, { it.mid }) { page -> repo.api.searchUsers(submitted, page, orderOf(SearchKind.USER)) }
+    val articles = Paged<FoundArticle>(scope, { it.id }) { page -> repo.api.searchArticles(submitted, page, orderOf(SearchKind.ARTICLE)) }
+    val bangumi = Paged<FoundSeason>(scope, { it.id }) { page -> repo.api.searchSeasons(SearchKind.BANGUMI, submitted, page) }
+    val films = Paged<FoundSeason>(scope, { it.id }) { page -> repo.api.searchSeasons(SearchKind.FILM, submitted, page) }
+    private val all get() = listOf(results, rooms, users, articles, bangumi, films)
+    val current: Paged<*> get() = all[kind.ordinal]
     private var suggestJob: Job? = null
 
     init {
@@ -97,12 +117,24 @@ class SearchPageState(initialQuery: String, private val repo: VideoRepository, p
         editing = false
         query = term
         submitted = term
-        results.reload()
+        all.forEach { it.reset(); it.scroll.requestScrollToItem(0) }
+        current.loadMore()
+    }
+
+    fun show(next: SearchKind) {
+        kind = next
+        if (submitted.isNotBlank()) current.start()
     }
 
     fun sortBy(next: String) {
         if (next == order) return
-        order = next
+        orders[kind] = next
+        current.reload()
+    }
+
+    fun limitDuration(next: Int) {
+        if (next == duration) return
+        duration = next
         results.reload()
     }
 }
@@ -113,13 +145,15 @@ fun VideoSearchScreen(
     state: SearchPageState,
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
-    onOpenUp: (Long) -> Unit
+    onOpenUp: (Long) -> Unit,
+    onOpenRoom: (Long) -> Unit = {},
+    onOpenArticle: (Long) -> Unit = {}
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     val query = state.query
-    val order = state.order
-    val results = state.results
+    val results = state.current
+    val open = SearchOpen(onOpenVideo, onOpenUp, onOpenRoom, onOpenArticle)
     val submit = { text: String -> state.submit(text); keyboard?.hide(); Unit }
     LaunchedEffect(Unit) { if (state.submitted.isBlank()) runCatching { focus.requestFocus() } }
     LoadMoreNearEnd(results.scroll) { if (results.loaded && results.error == null) results.loadMore() }
@@ -137,7 +171,7 @@ fun VideoSearchScreen(
             TextField(
                 value = query,
                 onValueChange = state::type,
-                placeholder = { Text(tr("搜索视频、UP 主，或直接粘贴 BV 号"), style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text(tr("搜索视频、直播、用户和专栏"), style = MaterialTheme.typography.bodySmall) },
                 leadingIcon = { Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -168,6 +202,8 @@ fun VideoSearchScreen(
             }
             return@Column
         }
+        // 分类和排序不跟着滚走，换类时也不会跳
+        if (state.submitted.isNotBlank()) SearchFilters(state)
         LazyColumn(Modifier.fillMaxSize(), state = results.scroll) {
             if (state.submitted.isBlank()) {
                 val hotWords = state.hotWords
@@ -202,37 +238,7 @@ fun VideoSearchScreen(
                     )
                 }
             } else {
-                item {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = NekoSpace.lg, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ORDER_LABELS.forEach { (label, value) ->
-                            Text(
-                                tr(label),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (order == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (order == value) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { state.sortBy(value) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                }
-                items(results.items, key = { it.bvid }) { item ->
-                    VideoListRow(
-                        item,
-                        onClick = { onOpenVideo(item.bvid) },
-                        onOpenUp = onOpenUp,
-                        modifier = Modifier.padding(horizontal = NekoSpace.lg)
-                    )
-                }
-                item { PagedEnd(results, tr("没有找到相关视频")) }
+                searchResults(state, open)
             }
         }
     }

@@ -28,6 +28,7 @@ class AppDataExporter {
   final String _platform;
 
   static const appearanceKey = 'nekoplayer.flutter.appearance.v1';
+  static const spectrumKey = 'nekoplayer.flutter.spectrum.v1';
   static const languageKey = 'nekoplayer.language.v1';
   static const effectsKey = 'nekoplayer.flutter.effects.v1';
   static const libraryKey = 'nekoplayer.flutter.library.v1';
@@ -46,6 +47,7 @@ class AppDataExporter {
       'notes': '登录凭据、插件密钥、脚本和音频文件不会包含在此导出中。',
       'settings': {
         'appearance': _sanitize(_decode(await _read(appearanceKey))),
+        'spectrum': _sanitize(_decode(await _read(spectrumKey))),
         'language': await _read(languageKey),
         'audioEffects': _sanitize(_decode(await _read(effectsKey))),
       },

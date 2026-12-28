@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 
 import 'domain/library.dart';
+import 'shared_assets.dart';
 
 Map<String, Object?> dynamicLyricsSnapshot({
   required Track? track,
@@ -190,7 +191,7 @@ class DynamicLyricsServer {
     }
     ByteData data;
     try {
-      data = await bundle.load('assets/$path');
+      data = await bundle.load('$sharedAssets/$path');
     } catch (_) {
       response.statusCode = HttpStatus.notFound;
       return;

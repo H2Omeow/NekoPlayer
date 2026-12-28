@@ -52,6 +52,9 @@ abstract class PlaybackEngine extends ChangeNotifier {
   /// 有事要告诉用户、但不算出错，比如跳过了一首放不了的。
   void Function(String message)? onNotice;
 
+  /// 本地歌曲现在在哪个文件，这台设备上没有就是 null；没给的话就用歌曲自己的路径。
+  Future<String?> Function(Track track)? findFile;
+
   /// 放完或放不了时要不要自己换下一首；和视频换声音的途中不行。
   bool keepGoing = true;
 

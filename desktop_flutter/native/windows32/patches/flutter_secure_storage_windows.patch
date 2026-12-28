@@ -1,0 +1,86 @@
+--- a/windows/flutter_secure_storage_windows_plugin.cpp
++++ b/windows/flutter_secure_storage_windows_plugin.cpp
+@@ -85,7 +85,7 @@
+       const std::string &param,
+       const flutter::EncodableMap *args)
+   {
+-    auto p = args->find(param);
++    auto p = args->find(flutter::EncodableValue(param));
+     if (p == args->end())
+       return std::nullopt;
+     return std::get<std::string>(p->second);
+@@ -413,7 +413,7 @@
+           encryptionKey = GetEncryptionKey();
+       BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO authInfo{};
+       BCRYPT_AUTH_TAG_LENGTHS_STRUCT authTagLengths{};
+-      std::basic_ofstream<BYTE> fs;
++      std::ofstream fs;
+       std::wstring appSupportPath;
+       std::string error;
+ 
+@@ -491,14 +491,14 @@
+       if (!PathExists(appSupportPath)) {
+           MakePath(appSupportPath);
+       }
+-      fs = std::basic_ofstream<BYTE>(appSupportPath + L"\\" + std::wstring(key.begin(), key.end()) + L".secure", std::ios::binary | std::ios::trunc);
++      fs = std::ofstream((appSupportPath + L"\\" + std::wstring(key.begin(), key.end()) + L".secure").c_str(), std::ios::binary | std::ios::trunc);
+       if (!fs) {
+           error = "Failed to open output stream";
+           goto err;
+       }
+-      fs.write(iv, NONCE_SIZE);
+-      fs.write(authInfo.pbTag, authInfo.cbTag);
+-      fs.write(ciphertext, ciphertextSize);
++      fs.write(reinterpret_cast<const char*>(iv), NONCE_SIZE);
++      fs.write(reinterpret_cast<const char*>(authInfo.pbTag), authInfo.cbTag);
++      fs.write(reinterpret_cast<const char*>(ciphertext), ciphertextSize);
+       fs.close();
+       HeapFree(GetProcessHeap(), 0, iv);
+       HeapFree(GetProcessHeap(), 0, encryptionKey);
+@@ -544,7 +544,7 @@
+           bytesWritten = 0,
+           ciphertextSize = 0;
+       std::wstring appSupportPath;
+-      std::basic_ifstream<BYTE> fs;
++      std::ifstream fs;
+       std::streampos fileSize;
+       std::optional<std::string> returnVal = std::nullopt;
+ 
+@@ -557,7 +557,7 @@
+           MakePath(appSupportPath);
+       }
+       //Read full file into a buffer
+-      fs = std::basic_ifstream<BYTE>(appSupportPath + L"\\" + std::wstring(key.begin(), key.end()) + L".secure", std::ios::binary);
++      fs = std::ifstream((appSupportPath + L"\\" + std::wstring(key.begin(), key.end()) + L".secure").c_str(), std::ios::binary);
+       if (!fs.good()) {
+           //Backwards comp.
+           PCREDENTIALW pcred;
+@@ -580,7 +580,7 @@
+           std::cerr << "fileBuffer HeapAlloc failed" << std::endl;
+           goto cleanup;
+       }
+-      fs.read(fileBuffer, fileSize);
++      fs.read(reinterpret_cast<char*>(fileBuffer), fileSize);
+       fs.close();
+ 
+       status = BCryptOpenAlgorithmProvider(&algo, BCRYPT_AES_ALGORITHM, NULL, 0);
+@@ -704,7 +704,7 @@
+           std::optional<std::string> val = this->Read(out);
+           auto key = this->RemoveKeyPrefix(out);
+           if (val.has_value()) {
+-              creds[key] = val.value();
++              creds[flutter::EncodableValue(key)] = val.value();
+               continue;
+           }
+       } while (FindNextFile(hFile, &searchRes) != 0);
+@@ -725,8 +725,8 @@
+       auto val = std::string((char*)pcred->CredentialBlob);
+       auto key = this->RemoveKeyPrefix(target_name);
+       //If the key exists then data was already read from a file, which implies that the data read from the credential system is outdated
+-      if (creds.find(key) == creds.end()) {
+-          creds[key] = val;
++      if (creds.find(flutter::EncodableValue(key)) == creds.end()) {
++          creds[flutter::EncodableValue(key)] = val;
+       }
+     }
+ 

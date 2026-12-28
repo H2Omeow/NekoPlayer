@@ -28,6 +28,7 @@ import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.components.SectionHeader
 import top.nekoh2o.player.ui.components.SongActions
 import top.nekoh2o.player.ui.components.SongRow
+import top.nekoh2o.player.ui.components.songArtist
 import top.nekoh2o.player.ui.festival.Festival
 import top.nekoh2o.player.ui.festival.Lanterns
 import top.nekoh2o.player.ui.festival.NewYearHome
@@ -200,7 +201,7 @@ private fun NowPlayingCard(
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    current?.ar ?: tr("搜索一首歌，或从推荐开始"),
+                    current?.let(::songArtist) ?: tr("搜索一首歌，或从推荐开始"),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis

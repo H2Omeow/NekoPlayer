@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/data/audio_cache.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
+import 'package:path/path.dart' as paths;
 
 import 'fakes.dart';
 
@@ -115,7 +116,7 @@ void main() {
       restored.dispose();
       final unrelated = File('${directory.path}/my-lyrics.lrc');
       await unrelated.writeAsString('keep');
-      await cache.clear();
+      await cache.remove({for (final entry in cache.entries) entry.file});
       expect(await cache.lyrics(song), isNull);
       expect(await unrelated.readAsString(), 'keep');
       expect(await directory.list().length, 1);
@@ -146,7 +147,7 @@ void main() {
       cache.rememberLyrics(song, '翻' * (1024 * 1024));
       await cache.settled;
       expect(await cache.lyrics(song), isNull);
-      await cache.clear();
+      await cache.remove({for (final entry in cache.entries) entry.file});
       expect(await outside.readAsString(), 'keep');
     },
     skip: Platform.isWindows ? 'Symlink test requires Unix permissions' : false,
@@ -193,11 +194,51 @@ void main() {
       expect(cache.entries, hasLength(1));
       final unrelated = File('${directory.path}/my-music.mp3');
       await unrelated.writeAsString('keep');
-      await cache.clear();
+      await cache.remove({for (final entry in cache.entries) entry.file});
       expect(cache.entries, isEmpty);
       expect(await unrelated.readAsString(), 'keep');
     },
   );
+
+  test('单独一首就超过上限的不存；旧版本存超了也照样读得出来', () async {
+    var requests = 0;
+    server.listen((request) {
+      requests++;
+      request.response.headers.contentType = ContentType('audio', 'mpeg');
+      request.response.add([1, 2, 3, 4]);
+      unawaited(request.response.close());
+    });
+    await cache.setEnabled(true);
+    cache.capacity = 3;
+    cache.remember(song, audio());
+    await cache.settled;
+    expect(requests, 0);
+    cache.capacity = 4;
+    cache.remember(song, audio());
+    await cache.settled;
+    expect(cache.entries, hasLength(1));
+    final reopened = AudioCache(directory: directory, store: store)..capacity = 1;
+    await reopened.initialize();
+    expect(reopened.readable, isTrue);
+    expect(reopened.entries, hasLength(1));
+    reopened.dispose();
+  });
+
+  test('认得出不属于任何一首的缓存文件，不碰别人的', () async {
+    server.listen((request) {
+      request.response.headers.contentType = ContentType('audio', 'mpeg');
+      request.response.add([1, 2, 3, 4]);
+      unawaited(request.response.close());
+    });
+    await cache.setEnabled(true);
+    cache.remember(song, audio());
+    cache.rememberLyrics(song, '[00:00.00]First');
+    await cache.settled;
+    final stray = File(paths.join(directory.path, '${'a' * 64}.audio.part'));
+    await stray.writeAsString('half');
+    await File('${directory.path}/my-music.mp3').writeAsString('keep');
+    expect((await cache.leftovers()).map((file) => file.path), [stray.path]);
+  });
 
   test('corrupt index and path traversal protect all original data', () async {
     cache.dispose();
@@ -214,7 +255,7 @@ void main() {
     expect(cache.readable, isFalse);
     expect(cache.enabled, isFalse);
     await cache.setEnabled(true);
-    await cache.clear();
+    await cache.remove({for (final entry in cache.entries) entry.file});
     expect(store.value, encoded);
   });
 

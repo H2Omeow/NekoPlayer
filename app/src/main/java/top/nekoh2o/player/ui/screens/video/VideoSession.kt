@@ -17,8 +17,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import top.nekoh2o.player.asr.ExtraSubtitles
+import top.nekoh2o.player.asr.LyricGenerator
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliChapter
+import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.BiliSubtitle
 import top.nekoh2o.player.data.bilibili.DanmakuItem
@@ -29,13 +32,17 @@ import top.nekoh2o.player.data.bilibili.VideoDetail
 import top.nekoh2o.player.data.bilibili.VideoItem
 import top.nekoh2o.player.data.bilibili.pickSubtitle
 import top.nekoh2o.player.data.bilibili.subtitleAt
+import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.VideoRepository
+import top.nekoh2o.player.data.stats.StatsCenter
+import top.nekoh2o.player.data.store.LyricFixStore
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
 import top.nekoh2o.player.data.store.VideoSettingsStore
 import top.nekoh2o.player.data.store.WatchEntry
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.lyric.SubtitleCue
+import top.nekoh2o.player.ui.screens.video.live.LiveSession
 
 /** 默认清晰度逐级降档：播放失败一次降一档（直链失效、本机解不了 4K 等）。 */
 internal fun qualityFor(base: Int, step: Int): Int {
@@ -79,6 +86,8 @@ class VideoSession internal constructor(
     val core = VideoCore(context, scope, settings().player.defaultSpeed)
 
     var detail by mutableStateOf<VideoDetail?>(null)
+    /** 点进来的那张卡片上有的内容；[detail] 还没到时页面先显示这些。 */
+    val preview: VideoDetail = VideoPreviews.detail(bvid)
     var loading by mutableStateOf(true)
         private set
     /** 详情没取到的原因。 */
@@ -91,6 +100,8 @@ class VideoSession internal constructor(
         private set
     var danmaku by mutableStateOf<List<DanmakuItem>>(emptyList())
     var related by mutableStateOf<List<VideoItem>>(emptyList())
+        private set
+    var relatedLoading by mutableStateOf(false)
         private set
     var upCard by mutableStateOf<UpCard?>(null)
         private set
@@ -109,6 +120,10 @@ class VideoSession internal constructor(
     /** 正在显示的那一份；不显示时为 null。 */
     var subtitle by mutableStateOf<BiliSubtitle?>(null)
         private set
+    /** 视频自己没有字幕，可以生成。 */
+    var noSubtitles by mutableStateOf(false)
+        private set
+    private val app = context.applicationContext
     private var cues by mutableStateOf<List<SubtitleCue>>(emptyList())
     /** UP 主分的章节；没分时是空的。 */
     var chapters by mutableStateOf<List<BiliChapter>>(emptyList())
@@ -119,6 +134,7 @@ class VideoSession internal constructor(
     /** 还没转完就被关掉时调用，这时还能取到进度。 */
     internal var onClosing: () -> Unit = {}
 
+    private var upCardFor = 0L
     private var qualityStep by mutableIntStateOf(0)
     private var pickedQuality: Int? = null
     private var resumeAtMs = 0L
@@ -131,6 +147,7 @@ class VideoSession internal constructor(
 
     init {
         core.onPlaying = onPlaying
+        StatsCenter.follow(core.exo) { detail?.item?.let { StatsCenter.video(it.bvid, it.title, it.upName, it.cover) } }
         core.onPaused = { saveProgress(); report() }
         core.onEnded = ::onEnded
         core.onFatalError = {
@@ -141,6 +158,18 @@ class VideoSession internal constructor(
             }
         }
         load()
+        scope.launch {
+            LyricGenerator.results.collect { result ->
+                val song = lyricSong ?: return@collect
+                if (!result.success || !noSubtitles || LyricFixStore.key(song) != LyricFixStore.key(result.song)) return@collect
+                val part = cid
+                val found = ExtraSubtitles.load(app, song)
+                if (part != cid) return@collect
+                subtitles = found
+                // 刚生成的就是现在想看的
+                showSubtitle(found.lastOrNull())
+            }
+        }
         scope.launch {
             var ticks = 0
             while (true) {
@@ -157,21 +186,40 @@ class VideoSession internal constructor(
     fun load() {
         loading = true
         error = null
+        // 推荐、评论、UP 主的名片不用等详情，各自加载，谁也不等谁
+        loadRelated()
+        loadAround(preview)
         scope.launch {
             attempt { repo.detail(bvid) }
                 .onSuccess { d ->
                     detail = d
-                    // 详情一到就先把页面显示出来，其余内容各自加载，谁也不等谁
                     loading = false
-                    launch { attempt { repo.related(bvid) }.onSuccess { list -> related = list.distinctBy { it.bvid } } }
-                    launch { attempt { repo.upCard(d.owner.mid) }.onSuccess { upCard = it } }
-                    comments.open(d.item.aid)
+                    loadAround(d)
                     if (d.interactive) startStein(d) else startPlain(d)
                 }
                 .onFailure {
                     error = it.message?.ifBlank { null } ?: tr("加载失败")
                     loading = false
                 }
+        }
+    }
+
+    private fun loadRelated() {
+        if (relatedLoading || related.isNotEmpty()) return
+        relatedLoading = true
+        scope.launch {
+            attempt { repo.related(bvid) }.onSuccess { list -> related = list.distinctBy { it.bvid } }
+            relatedLoading = false
+        }
+    }
+
+    private fun loadAround(d: VideoDetail) {
+        if (d.item.aid != 0L) comments.open(d.item.aid)
+        if (d.owner.mid != 0L && upCardFor != d.owner.mid) {
+            upCardFor = d.owner.mid
+            scope.launch {
+                attempt { repo.upCard(d.owner.mid) }.onSuccess { upCard = it }.onFailure { upCardFor = 0 }
+            }
         }
     }
 
@@ -280,6 +328,7 @@ class VideoSession internal constructor(
         danmaku = emptyList()
         subtitles = emptyList()
         subtitlesFailed = false
+        noSubtitles = false
         showSubtitle(null)
         chapters = emptyList()
         qualityStep = 0
@@ -301,15 +350,21 @@ class VideoSession internal constructor(
         val d = detail ?: return
         scope.launch(partJob) {
             attempt { repo.subtitles(bvid, d.item.aid, cid) }
-                .onSuccess { found ->
-                    subtitles = found
+                .onSuccess { official ->
+                    val song = lyricSong
+                    noSubtitles = official.isEmpty() && song != null
                     subtitlesFailed = false
+                    val found = if (official.isEmpty() && song != null) ExtraSubtitles.load(app, song) else official
+                    subtitles = found
                     val player = settings().player
                     if (player.subtitles) showSubtitle(pickSubtitle(found, player.subtitleLanguage))
                 }
                 .onFailure { subtitlesFailed = true }
         }
     }
+
+    /** 这一段在歌词那边是哪首「歌」，字幕和歌词共用一份数据；互动视频的一段对不上号，是 null。 */
+    val lyricSong: Song? get() = detail?.takeIf { stein == null && cid != 0L && !it.interactive }?.let { BiliMusic.of(it, pageIndex) }
 
     /** 显示这一份字幕，null 是不显示；选了什么由页面记住。 */
     fun showSubtitle(track: BiliSubtitle?, onFailure: () -> Unit = {}) {
@@ -431,11 +486,18 @@ object VideoNow {
 
     var session by mutableStateOf<VideoSession?>(null)
         private set
+    /** 正在看的直播；和 [session] 只会有一个。 */
+    var live by mutableStateOf<LiveSession?>(null)
+        private set
+    /** 正在用的播放器，视频或直播。 */
+    val core: VideoCore? get() = session?.core ?: live?.core
     /** 视频页正显示着；此时底部不用再放小播放器。 */
     var pageVisible by mutableStateOf(false)
         private set
     /** 视频页之外要求打开的视频（点底部小播放器、播放器里的「看视频」、MV 搜索结果）；视频页打开后清掉。 */
     var openRequest by mutableStateOf<VideoRequest?>(null)
+    /** 要求打开的直播间，用法同上。 */
+    var liveRequest by mutableStateOf<Long?>(null)
 
     /** 视频开始出声时调用，用来暂停音乐。 */
     var onVideoPlaying: () -> Unit = {}
@@ -447,6 +509,7 @@ object VideoNow {
 
     /** 底部要不要显示视频的小播放器。 */
     val mini: VideoSession? get() = session?.takeIf { !pageVisible && it.detail != null }
+    val miniLive: LiveSession? get() = live?.takeIf { !pageVisible && it.room != null }
 
     /** 打开视频；已经在放同一个时接着用，不重新加载。 */
     fun open(context: Context, bvid: String, start: VideoStart, repo: VideoRepository): VideoSession {
@@ -465,6 +528,8 @@ object VideoNow {
         val app = context ?: return null
         val source = repo ?: return null
         session?.close()
+        live?.close()
+        live = null
         val store = VideoSettingsStore(app)
         return VideoSession(
             context = app, bvid = bvid, start = start, repo = source,
@@ -476,27 +541,47 @@ object VideoNow {
         ).also { session = it }
     }
 
+    /** 打开直播间；已经在看同一个时接着用。 */
+    fun openLive(context: Context, roomId: Long, repo: VideoRepository): LiveSession {
+        live?.let { if (it.roomId == roomId || it.room?.roomId == roomId) return it }
+        close()
+        val app = context.applicationContext
+        return LiveSession(
+            app, roomId, repo, VideoSettingsStore(app)::load,
+            onPlaying = { musicTookOver = false; onVideoPlaying() }
+        ).also { live = it }
+    }
+
+    /** 播放和暂停；直播再播时要回到最新的画面，不能只让播放器接着放。 */
+    fun togglePlay() {
+        live?.let { it.togglePlay(); return }
+        session?.core?.togglePlay()
+    }
+
     fun enterPage() { pageVisible = true }
 
     /** 离开视频页：还能播的留给底部小播放器，没打开成功或已经播完的直接关掉。 */
     fun leavePage() {
         pageVisible = false
+        live?.let { if (musicTookOver || !it.watchable) close() }
         val current = session ?: return
         if (musicTookOver || current.detail == null || current.core.ended || current.source == null && current.playError != null) close()
     }
 
     /** 音乐开始播放：视频让位。 */
     fun onMusicPlaying() {
-        val current = session ?: return
+        val current = core ?: return
         if (pageVisible) {
             musicTookOver = true
-            current.core.pause()
+            current.pause()
         } else close()
     }
 
     fun close() {
         session?.close()
         session = null
+        live?.close()
+        live = null
         musicTookOver = false
     }
 }

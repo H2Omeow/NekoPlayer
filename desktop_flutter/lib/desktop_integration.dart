@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -10,7 +11,11 @@ import 'i18n/tr.dart';
 
 import 'playback/playback_engine.dart';
 import 'data/library_store.dart';
+import 'overlay/overlay_painter.dart';
+import 'overlay/overlay_style.dart';
+import 'overlay/overlay_window.dart';
 import 'player_controller.dart';
+import 'ui/bundled_fonts.dart';
 
 /// 正在放的 B 站视频。底部播放条显示它的时候，媒体键、系统媒体面板和托盘控制的是它，不是音乐。
 abstract interface class VideoRemote {
@@ -68,6 +73,18 @@ class DesktopIntegration extends ChangeNotifier {
   bool trayLyrics = true;
   double fontSize = 30;
   double opacity = .9;
+  static const maxFontSize = 96.0;
+
+  /// 颜色、描边、背景、字体这些外观。
+  OverlayStyle overlayStyle = const OverlayStyle();
+
+  Listenable? _fontEvents;
+  String? Function()? _appFont;
+  late final OverlayWindow _window = OverlayWindow(
+    channel: channel,
+    painter: _overlayPainter,
+    position: () => _video == null ? player.engine.livePosition : _video!.position,
+  );
   String? error;
 
   /// Receives URLs forwarded by native notifications (or the OS protocol
@@ -93,6 +110,12 @@ class DesktopIntegration extends ChangeNotifier {
     _videoEvents = events..addListener(_videoChanged);
     _currentVideo = current;
     _videoChanged();
+  }
+
+  /// 软件现在用的字体，桌面歌词选「跟随软件」时用；换了字体由 [events] 通知。
+  void connectFont(Listenable events, String? Function() current) {
+    _fontEvents = events..addListener(_changed);
+    _appFont = current;
   }
 
   void _videoChanged() {
@@ -139,8 +162,14 @@ class DesktopIntegration extends ChangeNotifier {
         overlayX = savedX.toDouble();
         overlayY = savedY.toDouble();
       }
-      fontSize = size.clamp(18, 64);
+      fontSize = size.clamp(18, maxFontSize);
       opacity = alpha.clamp(.25, 1);
+      if (value['style'] == null) {
+        // 3.0.0 以前 Linux 按「点」算字号，同一个数字比 Windows 大三分之一；换算过来，更新后大小不变
+        if (Platform.isLinux) fontSize = (fontSize * 4 / 3).roundToDouble().clamp(18, maxFontSize);
+      } else {
+        overlayStyle = OverlayStyle.fromJson(value['style']);
+      }
     } catch (_) {
       _settingsReadable = false;
       error = tr('桌面歌词设置读取失败，已保留原数据；本次修改不会覆盖它。');
@@ -167,6 +196,7 @@ class DesktopIntegration extends ChangeNotifier {
       },
       'fontSize': fontSize,
       'opacity': opacity,
+      'style': overlayStyle.toJson(),
     });
     _writes = _writes.then((_) => store.write(encoded)).catchError((Object _) {
       if (_disposed) return;
@@ -240,6 +270,10 @@ class DesktopIntegration extends ChangeNotifier {
           if (!_disposed) _saveSettings();
         });
       }
+      return;
+    }
+    if (call.method == 'overlayScale') {
+      _window.rescaled(arguments);
       return;
     }
     if (call.method == 'overlayClosed') {
@@ -359,6 +393,7 @@ class DesktopIntegration extends ChangeNotifier {
     bool? showControls,
     double? size,
     double? alpha,
+    OverlayStyle? style,
   }) {
     if (!lyricsAvailable || _disposed) return;
     overlay = enabled ?? overlay;
@@ -366,20 +401,90 @@ class DesktopIntegration extends ChangeNotifier {
     overlayTitle = showTitle ?? overlayTitle;
     overlayProgress = showProgress ?? overlayProgress;
     overlayControls = showControls ?? overlayControls;
-    if (size != null && size.isFinite) fontSize = size.clamp(18, 64);
+    if (size != null && size.isFinite) fontSize = size.clamp(18, maxFontSize);
     if (alpha != null && alpha.isFinite) opacity = alpha.clamp(.25, 1);
+    overlayStyle = style ?? overlayStyle;
     if (enabled != null ||
         lock != null ||
         showTitle != null ||
         showProgress != null ||
         showControls != null ||
         size != null ||
-        alpha != null) {
+        alpha != null ||
+        style != null) {
       _saveSettings();
     }
     _signature = null;
     _changed();
     notifyListeners();
+  }
+
+  /// 把桌面歌词放回一开始的位置。拖到找不着的地方时用。
+  Future<void> resetOverlayPosition() async {
+    if (_disposed || !positioningAvailable) return;
+    overlayX = overlayY = null;
+    _positionSave?.cancel();
+    _saveSettings();
+    try {
+      await channel.invokeMethod<void>('overlayReset');
+    } catch (_) {
+      // 窗口还没开过，下次打开就在默认位置
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  OverlayPainter _overlayPainter(double width) {
+    final content = overlayContent();
+    return OverlayPainter(
+      content: content,
+      style: overlayStyle,
+      fontSize: fontSize,
+      width: overlayStyle.width.clamp(1, width),
+      fontFamily: _appFont?.call() ?? _defaultFont,
+      fallback: overlayFallback,
+      minimumBackground: locked ? 0 : 1 / 255,
+    );
+  }
+
+  static final String? _defaultFont = Platform.isLinux ? bundledCjkFamily : null;
+
+  /// 找不到选中的字体时用哪些。
+  static const overlayFallback = ['Microsoft YaHei', 'Noto Sans CJK SC', 'PingFang SC', 'sans-serif'];
+
+  /// 桌面歌词现在该显示什么。
+  OverlayContent overlayContent() {
+    final video = _video;
+    if (video != null) {
+      return OverlayContent(
+        title: video.artist,
+        line: video.title,
+        second: video.artist,
+        position: video.position,
+        duration: video.duration,
+        playing: video.playing,
+        twoLines: player.doubleLyrics,
+        showTitle: overlayTitle,
+        showProgress: overlayProgress,
+        showControls: overlayControls,
+      );
+    }
+    final track = player.current;
+    final index = player.lyricIndex;
+    final line = index < 0 ? null : player.lyrics[index];
+    final next = index + 1 < player.lyrics.length ? player.lyrics[index + 1].text : track?.artist ?? '';
+    return OverlayContent(
+      title: [track?.title ?? '', track?.artist ?? ''].where((part) => part.isNotEmpty).join(' · '),
+      line: line?.text ?? track?.title ?? 'NekoPlayer',
+      words: line?.words ?? const [],
+      second: player.showTranslation && line != null && line.translation.isNotEmpty ? line.translation : next,
+      position: player.position,
+      duration: player.duration,
+      playing: player.playing,
+      twoLines: player.doubleLyrics,
+      showTitle: overlayTitle,
+      showProgress: overlayProgress,
+      showControls: overlayControls,
+    );
   }
 
   /// Shows a system notification. Clicking it forwards [uri] through
@@ -488,17 +593,11 @@ class DesktopIntegration extends ChangeNotifier {
         'rate': video.rate,
         'loop': 'None',
         'shuffle': false,
-        'lyric': video.title,
-        'nextLyric': video.artist,
       },
     },
     'lyricsVisible': overlay,
     'lyricsLocked': locked,
-    'lyricsSize': fontSize,
     'lyricsOpacity': opacity,
-    'showTitle': overlayTitle,
-    'showProgress': overlayProgress,
-    'showControls': overlayControls,
     if (overlayX != null && overlayY != null) ...{
       'lyricsX': overlayX,
       'lyricsY': overlayY,
@@ -507,7 +606,6 @@ class DesktopIntegration extends ChangeNotifier {
 
   Map<String, dynamic> _musicState() {
     final track = player.current;
-    final lyricIndex = player.lyricIndex;
     return {
       'trackId': track == null
           ? '/org/mpris/MediaPlayer2/TrackList/NoTrack'
@@ -527,18 +625,6 @@ class DesktopIntegration extends ChangeNotifier {
           ? 'Playlist'
           : 'None',
       'shuffle': player.repeat == RepeatMode.shuffle,
-      'lyric': lyricIndex >= 0
-          ? player.lyrics[lyricIndex].text
-          : track?.title ?? 'NekoPlayer',
-      'nextLyric': !player.doubleLyrics
-          ? ''
-          : player.showTranslation &&
-                lyricIndex >= 0 &&
-                player.lyrics[lyricIndex].translation.isNotEmpty
-          ? player.lyrics[lyricIndex].translation
-          : lyricIndex + 1 < player.lyrics.length
-          ? player.lyrics[lyricIndex + 1].text
-          : track?.artist ?? '',
     };
   }
 
@@ -557,6 +643,9 @@ class DesktopIntegration extends ChangeNotifier {
     if (_disposed || !_connected) return;
     _dirty = true;
     if (!_sending) unawaited(_send());
+    _window
+      ..show(overlay && lyricsAvailable)
+      ..refresh();
   }
 
   Future<void> _send() async {
@@ -587,10 +676,12 @@ class DesktopIntegration extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _positionSave?.cancel();
+    _window.dispose();
     player.removeListener(_changed);
     player.engine.status.removeListener(_changed);
     player.engine.removeListener(_moved);
     _videoEvents?.removeListener(_videoChanged);
+    _fontEvents?.removeListener(_changed);
     _video?.progress.removeListener(_moved);
     channel.setMethodCallHandler(null);
     unawaited(channel.invokeMethod<void>('dispose').catchError((Object _) {}));

@@ -33,7 +33,7 @@ object PluginStore {
             context = appContext.applicationContext
             file = AtomicFile(File(context.filesDir, "music-plugins.json"))
             try {
-                val bundled = context.assets.open("music_plugins/animemusic.json").bufferedReader().use {
+                val bundled = top.nekoh2o.player.hotfix.Hotfix.open(context.assets, "music_plugins/animemusic.json").bufferedReader().use {
                     Json.parseToJsonElement(it.readText()).jsonObject
                 }
                 val builtins = bundled["plugins"]!!.jsonArray.map { element ->

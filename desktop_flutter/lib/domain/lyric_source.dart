@@ -11,7 +11,8 @@ enum LyricOrigin {
   unaligned(LyricChoice.matched),
   shared(LyricChoice.corrected),
   synced(LyricChoice.corrected),
-  mine(LyricChoice.corrected);
+  mine(LyricChoice.corrected),
+  generated(LyricChoice.generated);
 
   const LyricOrigin([this.choice]);
 
@@ -19,8 +20,8 @@ enum LyricOrigin {
   final LyricChoice? choice;
 }
 
-/// B 站视频的歌词可以选的来源：视频自己的字幕、按歌名在网易云找的歌词、用户修正过的歌词。
-enum LyricChoice { subtitle, matched, corrected }
+/// B 站视频的歌词可以选的来源：视频自己的字幕、按歌名在网易云找的歌词、用户修正过的歌词、本机听声音生成的。
+enum LyricChoice { subtitle, matched, corrected, generated }
 
 /// 修正过的歌词存到哪：只在这台设备、自己的本站账号（别人看不到）、共享给所有人。
 enum LyricSaveTo { device, account, everyone }

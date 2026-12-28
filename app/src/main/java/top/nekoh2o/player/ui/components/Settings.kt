@@ -1,5 +1,8 @@
 package top.nekoh2o.player.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,12 +29,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,7 +63,7 @@ fun SettingsSection(
                 title,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = NekoSpace.xs, end = NekoSpace.xs, bottom = NekoSpace.sm)
+                modifier = Modifier.foundInSearch(title).padding(start = NekoSpace.xs, end = NekoSpace.xs, bottom = NekoSpace.sm)
             )
         }
         Surface(
@@ -107,6 +115,30 @@ private fun DividedColumn(inset: Dp, content: @Composable () -> Unit) {
             if (!array.contentEquals(lines)) lines = array
         }
     }
+}
+
+/** 从设置搜索点进子页时要找的那一项的名字。 */
+object SettingsFocus {
+    var title: String? = null
+}
+
+/** 名字对上 [SettingsFocus] 的那一项，滚到看得见的地方并亮一下。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.foundInSearch(title: String): Modifier {
+    val wanted = remember { (SettingsFocus.title == title).also { if (it) SettingsFocus.title = null } }
+    if (!wanted) return this
+    val requester = remember { BringIntoViewRequester() }
+    val glow = remember { Animatable(0f) }
+    val color = MaterialTheme.colorScheme.primary
+    LaunchedEffect(Unit) {
+        // 等排好版才知道在哪
+        repeat(2) { withFrameNanos { } }
+        requester.bringIntoView()
+        glow.animateTo(0.18f, tween(200))
+        glow.animateTo(0f, tween(800, delayMillis = 600))
+    }
+    return bringIntoViewRequester(requester).drawBehind { drawRect(color, alpha = glow.value) }
 }
 
 /** 普通设置行：可带图标、副标题、右侧当前值；可点击时显示右箭头。 */
@@ -201,6 +233,7 @@ fun SettingsControlTile(
 ) {
     Column(
         modifier
+            .foundInSearch(title)
             .fillMaxWidth()
             .padding(horizontal = NekoSpace.lg, vertical = NekoSpace.md)
     ) {
@@ -256,6 +289,7 @@ private fun TileRow(
 ) {
     Row(
         modifier
+            .foundInSearch(title)
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .padding(horizontal = NekoSpace.lg, vertical = NekoSpace.md),

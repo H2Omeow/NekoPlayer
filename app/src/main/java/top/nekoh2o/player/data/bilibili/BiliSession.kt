@@ -20,6 +20,7 @@ object BiliSession {
     private const val KEY_MID = "mid"
     private const val KEY_NAME = "name"
     private const val KEY_FACE = "face"
+    private const val KEY_VIP = "vip"
     private const val KEY_DEVICE = "device_cookie"
 
     private var prefs: SharedPreferences? = null
@@ -35,7 +36,8 @@ object BiliSession {
             mid = p.getLong(KEY_MID, 0),
             name = p.getString(KEY_NAME, "").orEmpty(),
             face = p.getString(KEY_FACE, "").orEmpty(),
-            isLogin = !p.getString(KEY_COOKIE, "").isNullOrEmpty()
+            isLogin = !p.getString(KEY_COOKIE, "").isNullOrEmpty(),
+            vip = p.getBoolean(KEY_VIP, false)
         )
     }
 
@@ -87,10 +89,10 @@ object BiliSession {
         return true
     }
 
-    fun updateProfile(mid: Long, name: String, face: String) {
-        val updated = _account.value.copy(mid = mid, name = name, face = face)
+    fun updateProfile(mid: Long, name: String, face: String, vip: Boolean = false) {
+        val updated = _account.value.copy(mid = mid, name = name, face = face, vip = vip)
         _account.value = updated
-        prefs?.edit()?.putLong(KEY_MID, mid)?.putString(KEY_NAME, name)?.putString(KEY_FACE, face)?.apply()
+        prefs?.edit()?.putLong(KEY_MID, mid)?.putString(KEY_NAME, name)?.putString(KEY_FACE, face)?.putBoolean(KEY_VIP, vip)?.apply()
     }
 
     private fun saveCookie(cookie: String) {
@@ -111,6 +113,7 @@ object BiliSession {
             when (value) {
                 is String -> edit.putString(key, value)
                 is Long -> edit.putLong(key, value)
+                is Boolean -> edit.putBoolean(key, value)
             }
         }
         edit.apply()

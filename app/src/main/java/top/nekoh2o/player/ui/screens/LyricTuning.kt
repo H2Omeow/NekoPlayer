@@ -70,7 +70,10 @@ class LyricControls(
     val onEdit: () -> Unit = {},
     val onSave: (LyricSaveTo) -> Unit = {},
     val onWithdraw: () -> Unit = {},
-    val onSource: (LyricSource) -> Unit = {}
+    val onSource: (LyricSource) -> Unit = {},
+    val onGenerate: () -> Unit = {},
+    val onCancelGenerate: () -> Unit = {},
+    val onDeleteGenerated: () -> Unit = {}
 )
 
 private val Soft = Color.White.copy(alpha = 0.7f)
@@ -84,6 +87,7 @@ internal fun lyricOriginLabel(info: LyricInfo): String = when (info.origin) {
     LyricOrigin.SHARED -> if (info.owned) tr("你修正过的歌词，已共享") else tr("{name} 修正过的歌词", "name" to info.author)
     LyricOrigin.SYNCED -> tr("你修正过的歌词，已同步到账号")
     LyricOrigin.MINE -> tr("你修正过的歌词，只在本机")
+    LyricOrigin.GENERATED -> tr("自动生成，可能有错")
 }
 
 internal fun lyricOffsetLabel(offsetMs: Long): String {
@@ -114,13 +118,15 @@ internal fun LyricFooter(info: LyricInfo, onTune: () -> Unit, modifier: Modifier
 @Composable
 internal fun LyricTuningPanel(
     info: LyricInfo,
-    /** B 站视频才能选来源、改字和共享。 */
-    canEdit: Boolean,
+    /** B 站视频才能选来源和共享。 */
+    canShare: Boolean,
     controls: LyricControls,
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var choosing by remember { mutableStateOf(false) }
+    // 别的歌只有生成的、自己改过的能改，而且只存本机
+    val canEdit = canShare || info.origin == LyricOrigin.GENERATED || info.origin == LyricOrigin.MINE
     if (choosing) LyricSaveDialog({ choosing = false }, controls.onSave)
     Column(
         modifier
@@ -146,14 +152,17 @@ internal fun LyricTuningPanel(
             Step("+0.1", tr("延后 {seconds} 秒", "seconds" to "0.1")) { controls.onNudge(100) }
             Step("+0.5", tr("延后 {seconds} 秒", "seconds" to "0.5")) { controls.onNudge(500) }
         }
-        if (canEdit) SourcePicker(info, controls.onSource)
+        if (canShare) SourcePicker(info, controls.onSource)
         if (canEdit || info.offsetMs != 0L) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             if (info.offsetMs != 0L) PanelButton(tr("恢复"), !info.saving, onClick = controls.onReset)
             if (canEdit) {
                 PanelButton(tr("修改歌词"), !info.saving, onClick = controls.onEdit)
+                if (info.origin == LyricOrigin.GENERATED) PanelButton(tr("删除生成的歌词"), !info.saving, onClick = controls.onDeleteGenerated)
                 if (info.owned) PanelButton(tr("撤回我的修正"), !info.saving, onClick = controls.onWithdraw)
-                if (info.offsetMs != 0L || info.origin == LyricOrigin.MINE || info.origin == LyricOrigin.SYNCED) {
-                    PanelButton(if (info.saving) tr("正在保存…") else tr("保存…"), !info.saving) { choosing = true }
+                if (info.offsetMs != 0L || canShare && (info.origin == LyricOrigin.MINE || info.origin == LyricOrigin.SYNCED)) {
+                    PanelButton(if (info.saving) tr("正在保存…") else tr("保存…"), !info.saving) {
+                        if (canShare) choosing = true else controls.onSave(LyricSaveTo.DEVICE)
+                    }
                 }
             }
         }
@@ -196,6 +205,7 @@ internal fun lyricSourceLabel(source: LyricSource): String = when (source) {
     LyricSource.SUBTITLE -> tr("B 站字幕")
     LyricSource.MATCHED -> tr("网易云歌词")
     LyricSource.CORRECTED -> tr("修正过的歌词")
+    LyricSource.GENERATED -> tr("自动生成")
 }
 
 /** 选歌词来源，只影响正在放的这首。 */

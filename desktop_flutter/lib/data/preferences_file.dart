@@ -59,7 +59,7 @@ class PreferencesFile {
 
   static Future<bool> _replace(String path, Map<String, Object> values) async {
     try {
-      await Isolate.run(() => _replaceFile(path, jsonEncode(values)));
+      await Isolate.run(() => replaceFile(path, jsonEncode(values)));
       return true;
     } catch (failure, stack) {
       CrashLog.error('settings', 'Settings were not saved', error: failure, stack: stack);
@@ -89,7 +89,8 @@ class PreferencesFile {
   }
 }
 
-void _replaceFile(String path, String text) {
+/// 先写好新的再换上去，写到一半断电时旧的还在。会卡住，放到后台的 isolate 里调用。
+void replaceFile(String path, String text) {
   final target = FileSystemEntity.isLinkSync(path) ? File(path).resolveSymbolicLinksSync() : path;
   File(target).parent.createSync(recursive: true);
   final draft = File('$target.new')..writeAsStringSync(text, flush: true);

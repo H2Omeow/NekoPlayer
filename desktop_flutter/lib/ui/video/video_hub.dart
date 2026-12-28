@@ -3,13 +3,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../stats/stats_center.dart';
 import '../../desktop_integration.dart';
 import '../../domain/library.dart';
 import '../../player_controller.dart';
 import '../../video/bili_client.dart';
 import '../../video/bili_download.dart';
 import '../../video/bili_playback.dart';
+import '../../video/video_local_store.dart';
 import '../../video/video_settings.dart';
+import 'live/live_room_page.dart';
+import 'live/live_session.dart';
+import 'video_home_feed.dart';
 import 'video_player_page.dart';
 import 'video_session.dart';
 import 'video_space_page.dart';
@@ -34,8 +39,14 @@ class VideoHub extends ChangeNotifier {
 
   final BiliClient client;
 
+  /// 视频首页的内容，切到别的页面也留着。
+  late final home = VideoHomeFeed(client);
+
   /// 视频下载；离开播放页也接着下。
   late final downloads = BiliDownloads(client);
+
+  /// 不想看的视频和上次的弹幕样式；第一次用到时才读。
+  late final local = VideoLocalStore();
 
   /// 音乐播放器；单独测试视频页面时可以没有，这时不显示「当音乐播放」那些入口。
   final PlayerController? music;
@@ -55,7 +66,7 @@ class VideoHub extends ChangeNotifier {
   VideoSettingsStore? get store => _session?.store;
 
   /// 底部播放条现在该显示视频（为 false 时显示音乐）。
-  bool get showVideo => _showVideo && (_session?.active ?? false);
+  bool get showVideo => _showVideo && (_live != null || (_session?.active ?? false));
   bool _showVideo = false;
   bool _videoPlaying = false;
   bool _musicPlaying = false;
@@ -67,7 +78,7 @@ class VideoHub extends ChangeNotifier {
   };
 
   /// 媒体键、系统媒体面板和托盘这时该控制的视频。
-  VideoRemote? get remote => _mv ?? (showVideo ? _remote : null);
+  VideoRemote? get remote => _mv ?? (!showVideo ? null : _live == null ? _remote : _liveRemote);
   VideoRemote? _remote;
   VideoRemote? _mv;
 
@@ -116,6 +127,7 @@ class VideoHub extends ChangeNotifier {
       return session;
     }
     session.addListener(_onSession);
+    StatsCenter.current?.followVideo(session);
     notifyListeners();
     return session;
   }
@@ -143,7 +155,14 @@ class VideoHub extends ChangeNotifier {
     final started = playing && !_musicPlaying;
     _musicPlaying = playing;
     final session = _session;
-    if (!started || _handingOver || _pausingMusic > 0 || session == null || !session.active) return;
+    if (!started || _handingOver || _pausingMusic > 0) return;
+    if (_live case final live?) {
+      _showVideo = false;
+      _livePages.isEmpty ? _closeLive() : unawaited(live.pause());
+      notifyListeners();
+      return;
+    }
+    if (session == null || !session.active) return;
     _showVideo = false;
     if (pageOpen) {
       unawaited(session.pause());
@@ -205,6 +224,7 @@ class VideoHub extends ChangeNotifier {
   Future<void> _open(NavigatorState navigator, BiliVideo video, {int? cid, int? page, Duration? start}) async {
     final session = _session ?? await load();
     if (_disposed || !navigator.mounted) return;
+    _closeLive();
     _takeOver();
     unawaited(session.open(video, cid: cid, page: page, start: start));
     showPage(navigator);
@@ -221,6 +241,99 @@ class VideoHub extends ChangeNotifier {
     final route = MaterialPageRoute<void>(builder: (_) => VideoPlayerPage(hub: this));
     _route = route;
     unawaited(navigator.push(route));
+  }
+
+  // ==================== 直播 ====================
+
+  /// 正在看的直播间；和点播的视频只会有一个在放。
+  LiveSession? get live => _live;
+  LiveSession? _live;
+  VideoRemote? _liveRemote;
+  Route<void>? _liveRoute;
+  final _livePages = <Object>{};
+  bool _livePlaying = false;
+
+  void openRoom(BuildContext context, int roomId) {
+    if (roomId > 0) unawaited(_openRoom(Navigator.of(context), roomId));
+  }
+
+  Future<void> _openRoom(NavigatorState navigator, int roomId) async {
+    if (_session == null) await load();
+    if (_disposed || !navigator.mounted) return;
+    resumeRoom(roomId);
+    _takeOver();
+    showLivePage(navigator);
+    notifyListeners();
+  }
+
+  /// 正在放的就是 [roomId] 时原样返回，否则停掉别的重新进。
+  LiveSession resumeRoom(int roomId) {
+    final now = _live;
+    if (now != null && now.roomId == roomId) return now;
+    if (_session?.active ?? false) closeVideo();
+    _closeLive();
+    final next = LiveSession(client: client, store: store!, roomId: roomId, createSurface: createSurface);
+    _live = next..addListener(_onLive);
+    _liveRemote = _LiveRemote(next);
+    return next;
+  }
+
+  void _onLive() {
+    final live = _live;
+    if (live == null || _disposed) return;
+    final started = live.playing && !_livePlaying;
+    _livePlaying = live.playing;
+    if (started) _takeOver();
+    notifyListeners();
+  }
+
+  void _closeLive() {
+    final live = _live;
+    if (live == null) return;
+    _live = null;
+    _liveRemote = null;
+    _livePlaying = false;
+    live.removeListener(_onLive);
+    unawaited(live.close());
+  }
+
+  void showLivePage(NavigatorState navigator) {
+    final live = _live;
+    if (live == null) return;
+    final current = _liveRoute;
+    if (current != null && current.isActive && current.settings.arguments == live.roomId) {
+      if (current.isCurrent) return;
+      if (current.navigator == navigator) navigator.removeRoute(current);
+    }
+    final route = MaterialPageRoute<void>(
+      settings: RouteSettings(arguments: live.roomId),
+      builder: (_) => LiveRoomPage(hub: this, roomId: live.roomId),
+    );
+    _liveRoute = route;
+    unawaited(navigator.push(route));
+  }
+
+  void attachLivePage(Object page) => _livePages.add(page);
+
+  void detachLivePage(Object page) {
+    _livePages.remove(page);
+    scheduleMicrotask(() {
+      if (_disposed || _livePages.isNotEmpty) return;
+      final live = _live;
+      if (live == null) return;
+      // 和点播一样：返回就是不看了，除非用户要接着放；没开播的房间没什么可放
+      if (!(_showVideo && live.watchable && live.settings.keepPlaying)) {
+        _showVideo = false;
+        _closeLive();
+      }
+      notifyListeners();
+    });
+  }
+
+  /// 睡眠定时到点、要放别的画面时：点播和直播都停。
+  Future<void> pause() async {
+    await _live?.pause();
+    await _session?.pause();
   }
 
   void openSpace(BuildContext context, int mid, {String name = '', String face = ''}) {
@@ -254,24 +367,37 @@ class VideoHub extends ChangeNotifier {
 
   /// 底部播放条上的关闭：停止并释放播放器，播放条变回音乐。播放页还开着时一起关掉。
   void closeVideo() {
+    if (_live != null) {
+      _showVideo = false;
+      _leaveRoute(_liveRoute);
+      _closeLive();
+      notifyListeners();
+      return;
+    }
     final session = _session;
     if (session == null) return;
     _showVideo = false;
-    final route = _route;
-    if (route != null && route.isActive) {
-      route.isCurrent ? route.navigator?.pop() : route.navigator?.removeRoute(route);
-    }
+    _leaveRoute(_route);
     unawaited(session.close());
     notifyListeners();
+  }
+
+  static void _leaveRoute(Route<void>? route) {
+    if (route == null || !route.isActive) return;
+    route.isCurrent ? route.navigator?.pop() : route.navigator?.removeRoute(route);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    home.dispose();
     downloads.dispose();
+    local.dispose();
     music?.engine.status.removeListener(_onMusic);
     _session?.removeListener(_onSession);
     _session?.dispose();
+    _live?.removeListener(_onLive);
+    unawaited(_live?.close(afterFrame: false));
     super.dispose();
   }
 }
@@ -298,7 +424,7 @@ class _SessionRemote implements VideoRemote {
   @override
   double get volume => _session.volume;
   @override
-  double get rate => _session.settings.rate;
+  double get rate => _session.rate;
 
   @override
   Future<void> play() => _session.play();
@@ -315,7 +441,50 @@ class _SessionRemote implements VideoRemote {
   @override
   void setVolume(double value) => _session.setVolume(value);
   @override
-  void setRate(double value) => _session.setRate(value.clamp(0.5, 2));
+  void setRate(double value) => _session.setRate(value.clamp(0.5, 3));
+}
+
+/// 直播没有进度，也没有上一个下一个。
+class _LiveRemote implements VideoRemote {
+  _LiveRemote(this._session);
+
+  final LiveSession _session;
+
+  @override
+  Listenable get progress => _session;
+  @override
+  String get id => 'live:${_session.roomId}';
+  @override
+  String get title => _session.room?.title ?? '';
+  @override
+  String get artist => _session.room?.uname ?? '';
+  @override
+  bool get playing => _session.playing;
+  @override
+  Duration get position => Duration.zero;
+  @override
+  Duration get duration => Duration.zero;
+  @override
+  double get volume => _session.volume;
+  @override
+  double get rate => 1;
+
+  @override
+  Future<void> play() async => _session.wanted ? null : _session.resume();
+  @override
+  Future<void> pause() => _session.pause();
+  @override
+  Future<void> toggle() => _session.toggle();
+  @override
+  Future<void> next() async {}
+  @override
+  Future<void> previous() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  void setVolume(double value) => _session.setVolume(value);
+  @override
+  void setRate(double value) {}
 }
 
 /// 换声音时的视频这一方。换了视频、关掉之后就什么也不做。

@@ -6,9 +6,15 @@ import 'package:flutter/foundation.dart';
 
 import '../diagnostics/crash_log.dart';
 import '../domain/library.dart';
+import '../domain/local_media.dart';
 import '../domain/online_music.dart';
 import '../i18n/tr.dart';
 import 'playback_engine.dart';
+
+/// 歌单里的本地歌曲，这台设备上没有它的文件。
+class LocalFileMissing extends AudioUnavailableException {
+  LocalFileMissing() : super(tr('这台电脑上没有这个文件。扫描本机找到它以后就能放。'));
+}
 
 /// 用户不等正在打开的这首了。
 class OpeningCancelled implements Exception {
@@ -172,6 +178,7 @@ abstract class QueuedEngine extends PlaybackEngine {
     _tracks = tracks;
     (int, Object, StackTrace)? first;
     final failed = <int>{};
+    var missing = 0;
     var unreachable = 0;
     var trying = index;
     StackTrace trace = StackTrace.empty;
@@ -184,7 +191,7 @@ abstract class QueuedEngine extends PlaybackEngine {
             _trail.add(left);
             if (_trail.length > _trailLimit) _trail.removeAt(0);
           }
-          if (first != null) _tellSkipped(tracks[first.$1], failed.length);
+          if (first != null) _tellSkipped(tracks[first.$1], failed.length, missing: missing == failed.length);
           return;
         } on OpeningCancelled {
           if (disposed) return;
@@ -203,6 +210,7 @@ abstract class QueuedEngine extends PlaybackEngine {
       first ??= (trying, failure, trace);
       failed.add(trying);
       if (failure is! AudioUnavailableException) unreachable++;
+      if (failure is LocalFileMissing) missing++;
       failure = null;
       final next = skip && play && unreachable < unreachableLimit
           ? _after(trying, direction, automatic: automatic, failed: failed)
@@ -251,10 +259,15 @@ abstract class QueuedEngine extends PlaybackEngine {
   Future<ResolvedAudio> _resolve(Track track) async {
     final song = track.online;
     if (song == null) {
-      if (!await File(track.path).exists()) {
-        throw AudioUnavailableException(tr('文件已移动或删除，请重新导入。'));
-      }
-      return ResolvedAudio(Uri.file(track.path), '');
+      final find = findFile;
+      final path = find != null
+          ? await find(track)
+          : await File(track.path).exists()
+          ? track.path
+          : null;
+      if (path != null) return ResolvedAudio(Uri.file(path), '');
+      if (LocalMedia.isKey(track.path)) throw LocalFileMissing();
+      throw AudioUnavailableException(tr('文件已移动或删除，请重新导入。'));
     }
     final source = this.source;
     if (source == null) throw MusicSearchException(tr('在线播放服务未初始化。'));
@@ -286,8 +299,12 @@ abstract class QueuedEngine extends PlaybackEngine {
     return automatic && _repeat == RepeatMode.sequential ? null : next % _tracks.length;
   }
 
-  void _tellSkipped(Track track, int count) => onNotice?.call(
-    count == 1
+  void _tellSkipped(Track track, int count, {bool missing = false}) => onNotice?.call(
+    missing
+        ? count == 1
+              ? tr('「{title}」不在这台电脑上，已跳过', {'title': track.title})
+              : tr('「{title}」等 {count} 首不在这台电脑上，已跳过', {'title': track.title, 'count': count})
+        : count == 1
         ? tr('「{title}」放不了，已换到下一首', {'title': track.title})
         : tr('「{title}」等 {count} 首放不了，已跳过', {'title': track.title, 'count': count}),
   );

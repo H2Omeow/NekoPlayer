@@ -79,8 +79,14 @@ fun MidnightSheet(vm: PlayerViewModel, year: Int, video: MidnightVideo?, onDismi
     }
     NekoBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val picked = song
+        // 不在这台手机上的歌到零点放不出来，不给选
+        val local by vm.localMedia.state.collectAsState()
+        val favorites = remember(local.library, state.favorites) { vm.localMedia.here(state.favorites) }
+        val playlists = remember(local.library, state.playlists) {
+            state.playlists.map { it.copy(songs = vm.localMedia.here(it.songs).toMutableList()) }
+        }
         if (picked == null) SongPicker(
-            video = video, playing = state.current, favorites = state.favorites, playlists = state.playlists,
+            video = video, playing = state.current, favorites = favorites, playlists = playlists,
             query = query, onQuery = { query = it; found = null; searching?.cancel() },
             searching = searching?.isActive == true && found == null, found = found,
             onSearch = {

@@ -3,10 +3,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../appearance_controller.dart';
 import '../player_controller.dart';
 import 'library/library_actions.dart';
 import 'playlist_picker.dart';
 import 'shell/queue_panel.dart';
+import 'spectrum_settings_page.dart';
 
 enum PlaybackView { split, record, lyrics }
 
@@ -129,6 +131,13 @@ class PlaybackOptionsButton extends StatelessWidget {
             ),
           ),
         );
+      case 'spectrum':
+        final spectrum = AppearanceScope.maybeOf(context)?.spectrum;
+        spectrum?.update(spectrum.settings.copyWith(enabled: !spectrum.settings.enabled));
+      case 'spectrum-settings':
+        unawaited(
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SpectrumSettingsPage(player: controller))),
+        );
       case 'translation':
         controller.setLyricPreferences(
           translation: !controller.showTranslation,
@@ -154,6 +163,11 @@ class PlaybackOptionsButton extends StatelessWidget {
             }),
           ),
         const PopupMenuDivider(),
+        if (AppearanceScope.maybeOf(context)?.spectrum case final spectrum?) ...[
+          CheckedPopupMenuItem(value: 'spectrum', checked: spectrum.settings.enabled, child: Text(tr('环形频谱'))),
+          PopupMenuItem(value: 'spectrum-settings', child: Text(tr('频谱设置…'))),
+          const PopupMenuDivider(),
+        ],
       ],
             PopupMenuItem(value: 'queue', child: Text(tr('播放队列'))),
       if (controller.current != null)

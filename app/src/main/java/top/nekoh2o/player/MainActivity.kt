@@ -6,6 +6,7 @@ import androidx.activity.enableEdgeToEdge
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -40,19 +41,28 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.background.TransferService
 import top.nekoh2o.player.data.repo.StorageAccess
+import top.nekoh2o.player.hotfix.Hotfix
 import top.nekoh2o.player.i18n.NekoI18n
+import top.nekoh2o.player.ui.screens.video.VideoPages
 import top.nekoh2o.player.ui.Immersive
 import top.nekoh2o.player.ui.PlayerViewModel
+import top.nekoh2o.player.ui.account.openAccountPage
 import top.nekoh2o.player.ui.festival.MidnightLayer
 import top.nekoh2o.player.ui.festival.MidnightStyle
 import top.nekoh2o.player.ui.festival.rememberFestival
 import top.nekoh2o.player.ui.festival.watchFromStart
+import top.nekoh2o.player.ui.local.LocalAsk
+import top.nekoh2o.player.ui.local.LocalMediaHost
+import top.nekoh2o.player.ui.local.LocalVideoScreen
 import top.nekoh2o.player.ui.nav.MainScaffold
 import top.nekoh2o.player.ui.social.ShareSongSheet
 import top.nekoh2o.player.ui.theme.CustomFont
 import top.nekoh2o.player.ui.theme.NekoTheme
-import top.nekoh2o.player.social.SocialPushService
+import top.nekoh2o.player.social.SocialPush
+import top.nekoh2o.player.update.UpdateChecker
+import top.nekoh2o.player.widget.Widgets
 
 class MainActivity : ComponentActivity() {
 
@@ -77,6 +87,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        if (SystemCompat.wrongPackage) return askForNormalPackage()
+        // 主题里已经声明过；有的手机系统只认窗口上的这个开关
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -88,18 +101,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // 转屏之类的重建不算重新打开
+        if (savedInstanceState == null) VideoPages.onAppOpened()
         // 冷启动时若由深链拉起（浏览器登录完成回跳），处理携带的 token
         handleAuthDeepLink(intent)
         SocialDeepLinks.handle(intent)
+        AppPages.handle(intent)
         setContent {
             val state by vm.ui.collectAsState()
 
             LaunchedEffect(state.loggedIn, state.settings.socialPushEnabled) {
-                if (state.loggedIn && state.settings.socialPushEnabled) {
-                    SocialPushService.start(applicationContext)
-                } else {
-                    SocialPushService.stop(applicationContext)
-                }
+                SocialPush.update(applicationContext, state.loggedIn && state.settings.socialPushEnabled)
             }
 
             // 屏幕方向只在这里设：开了「横屏模式」就一直横着，否则听全屏视频的
@@ -129,19 +141,20 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(fullPlayer) { vm.socialVm.setCovered(fullPlayer) }
                 // 零点那一刻盖着整个屏幕
                 var midnight by remember { mutableStateOf(false) }
+                val watching by vm.localMedia.watching.collectAsState()
 
                 // 全屏播放器打开时，把主界面整棵子树从无障碍树中移除，
                 // 否则 TalkBack 仍会朗读被遮住的主界面内容，需多次切换才能到达全屏播放器。
                 Box(
                     Modifier.then(
-                        if (fullPlayer || midnight) Modifier.clearAndSetSemantics { } else Modifier
+                        if (fullPlayer || midnight || watching != null) Modifier.clearAndSetSemantics { } else Modifier
                     )
                 ) {
                     MainScaffold(
                         vm = vm,
                         snackbar = snackbar,
                         festival = festival,
-                        covered = fullPlayer || midnight,
+                        covered = fullPlayer || midnight || watching != null,
                         onOpenFullPlayer = { fullPlayer = true },
                         onStartSsoLogin = { startSsoLogin() }
                     )
@@ -157,9 +170,17 @@ class MainActivity : ComponentActivity() {
                         onClose = { fullPlayer = false }
                     )
                 }
-                if (fullPlayer) {
-                    BackHandler { fullPlayer = false }
-                    // 主界面的提示条被播放器挡住了，在它上面再显示一份
+                watching?.takeUnless { Immersive.pip }?.let { watch ->
+                    LocalVideoScreen(
+                        watch,
+                        onListen = { vm.listenToLocal(watch.song, it); fullPlayer = true },
+                        onInfo = { vm.localMedia.ask(LocalAsk.Info(watch.song)) },
+                        onClose = vm.localMedia::closeVideo
+                    )
+                }
+                if (fullPlayer && watching == null) BackHandler { fullPlayer = false }
+                if (fullPlayer || watching != null) {
+                    // 主界面的提示条被挡住了，在最上面再显示一份
                     if (!Immersive.pip) Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.BottomCenter) {
                         SnackbarHost(snackbar)
                     }
@@ -168,12 +189,14 @@ class MainActivity : ComponentActivity() {
                 if (!Immersive.pip) {
                     // 分享弹窗放在最上层，歌曲列表、聊天和全屏播放器共用
                     ShareSongSheet(vm)
+                    LocalMediaHost(vm.localMedia, vm::toast)
                     // 用户主页和公开歌单同理：社区、评论区、「我的」都能打开
                     top.nekoh2o.player.ui.social.SocialPanelHost(vm.socialVm)
                     top.nekoh2o.player.ui.social.PublishPlaylistSheet(vm)
 
                     // 启动后按设置自动检查更新，有新版本时弹窗
-                    top.nekoh2o.player.ui.screens.UpdatePrompt()
+                    top.nekoh2o.player.ui.screens.UpdatePrompt(vm::toast)
+                    top.nekoh2o.player.ui.screens.LyricGeneratorHost(vm::toast)
 
                     festival.time?.let { time ->
                         val showing by vm.midnight.showing.collectAsState()
@@ -182,7 +205,7 @@ class MainActivity : ComponentActivity() {
                             time = time,
                             style = when {
                                 showing && plan?.song == null && (Immersive.videoPage || Immersive.active) -> MidnightStyle.OVER_VIDEO
-                                Immersive.active -> MidnightStyle.TOAST
+                                Immersive.active || watching != null -> MidnightStyle.TOAST
                                 else -> MidnightStyle.COVER
                             },
                             video = festival.video.takeIf { plan == null },
@@ -203,16 +226,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppVisibility.onStart()
+        Hotfix.onReturned(this)
         vm.onAppForeground()
-        val state = vm.ui.value
-        if (state.loggedIn && state.settings.socialPushEnabled) {
-            SocialPushService.start(applicationContext)
-        }
+        SocialPush.refresh(applicationContext)
     }
 
     override fun onStop() {
         AppVisibility.onStop()
         vm.onAppBackground()
+        // 转屏时也会走到这里，马上又回来
+        if (!isChangingConfigurations) {
+            SocialPush.refresh(applicationContext)
+            TransferService.startIfNeeded(applicationContext)
+            // 回到桌面就看得到，听了多久也是新的
+            Widgets.refresh()
+            Hotfix.onLeft(this)
+        }
         super.onStop()
     }
 
@@ -230,17 +259,30 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleAuthDeepLink(intent)
         SocialDeepLinks.handle(intent)
+        AppPages.handle(intent)
     }
 
-    // 跳转系统浏览器打开账户中心登录，登录完成后账户中心 302 回跳 nekoplayer://auth?token=<JWT>
+    // 打开账户中心登录（一般是系统浏览器），登录完成后账户中心 302 回跳 nekoplayer://auth?token=<JWT>
     private fun startSsoLogin() {
         val redirect = Uri.encode("$AUTH_SCHEME://$AUTH_HOST")
-        val loginUrl = "$ACCOUNT_CENTER/login?redirect=$redirect"
+        val loginUrl = "$ACCOUNT_CENTER/login?redirect=$redirect&lang=${NekoI18n.activeLanguageTag()}"
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loginUrl)))
+            openAccountPage(this, Uri.parse(loginUrl))
         } catch (e: Exception) {
             Toast.makeText(this, tr("无法打开浏览器"), Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 4.4 专用包装到了新系统上：说清楚该换哪个，不往下走。 */
+    private fun askForNormalPackage() {
+        AlertDialog.Builder(this)
+            .setMessage(tr("这个安装包是给安卓 4.4 用的，在你的系统上会出错。请换成普通版，直接安装就行，数据都还在。"))
+            .setPositiveButton(tr("去下载")) { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${UpdateChecker.RELEASES_URL}/latest"))) }
+            }
+            .setNegativeButton(tr("关闭"), null)
+            .setOnDismissListener { finish() }
+            .show()
     }
 
     // 解析回跳深链，取出 JWT 交给 ViewModel 完成登录

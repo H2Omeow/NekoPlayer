@@ -2,10 +2,6 @@
 cmake_minimum_required(VERSION 3.14)
 project(nekoplayer_desktop LANGUAGES CXX)
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "NekoPlayer desktop requires a 64-bit target.")
-endif()
-
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "NekoPlayer")
@@ -43,15 +39,22 @@ add_definitions(-DUNICODE -D_UNICODE)
 # of modifying this function.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
-  target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")
-  target_compile_options(${TARGET} PRIVATE /EHsc)
-  target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
+  if(MSVC)
+    target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")
+    target_compile_options(${TARGET} PRIVATE /EHsc)
+    target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
+  elseif(MINGW)
+    # Same file names as the Visual Studio build, without "lib".
+    set_target_properties(${TARGET} PROPERTIES PREFIX "")
+  endif()
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
 endfunction()
 
 # Flutter library and tool build rules.
-set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
-add_subdirectory(${FLUTTER_MANAGED_DIR})
+# tool/build_windows_32.py points this at its own copy, because the Flutter tool has no 32-bit
+# Windows targets.
+set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter" CACHE PATH "Flutter library and generated plugin rules")
+add_subdirectory(${FLUTTER_MANAGED_DIR} flutter)
 
 include("../native/windows_webview2.cmake")
 
@@ -72,7 +75,7 @@ endif()
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include("../native/windows_angle.cmake")
-include(flutter/generated_plugins.cmake)
+include("${FLUTTER_MANAGED_DIR}/generated_plugins.cmake")
 if(NEKO_ANGLE_LIBRARIES)
   list(FILTER PLUGIN_BUNDLED_LIBRARIES EXCLUDE REGEX "/ANGLE/")
   list(APPEND PLUGIN_BUNDLED_LIBRARIES ${NEKO_ANGLE_LIBRARIES})
@@ -109,7 +112,7 @@ endif()
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-   COMPONENT Runtime)
+   COMPONENT Runtime OPTIONAL)
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.
@@ -121,8 +124,10 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
 # Install the AOT library on non-Debug builds only.
-install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
-  CONFIGURATIONS Profile;Release
-  COMPONENT Runtime)
+if(AOT_LIBRARY) # empty for 32-bit x86, which runs the kernel file in flutter_assets
+  install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
+    CONFIGURATIONS Profile;Release
+    COMPONENT Runtime)
+endif()
 
 include("../native/decoder.cmake")

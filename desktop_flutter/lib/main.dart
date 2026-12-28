@@ -5,9 +5,11 @@ import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
+import 'cloud/cit_source.dart';
 import 'data/app_http.dart';
 import 'data/audio_cache.dart';
 
+import 'data/generated_lyrics.dart';
 import 'data/library_store.dart';
 import 'data/lyric_fix_store.dart';
 import 'data/shared_lyrics.dart';
@@ -19,14 +21,18 @@ import 'data/account_store.dart';
 import 'data/native_music_catalog.dart';
 import 'data/plugin_subscriptions.dart';
 import 'data/plugins/plugin_runtime.dart';
+import 'data/portable.dart';
 import 'data/preferences_file.dart';
+import 'asr/speech_licenses.dart';
 import 'deep_links.dart';
+import 'domain/cpu_architecture.dart';
 import 'download_controller.dart';
 import 'playback/desktop_renderer.dart';
 import 'playback/desktop_video_controller.dart';
 import 'playback/effects_playback_engine.dart';
 import 'player_controller.dart';
 import 'ui/neko_app.dart';
+import 'update/hotfix_state.dart';
 import 'ui/bundled_fonts.dart';
 import 'ui/diagnostics_page.dart';
 import 'ui/neko_theme.dart';
@@ -47,10 +53,18 @@ Future<DeepLinkRouter?> _onlyInstance(List<String> arguments) async {
 }
 
 Future<void> _start(List<String> arguments) async {
+  usePortableFolder();
   HttpOverrides.global = AppHttpOverrides();
+  final hotfix = HotfixRuntime.current = HotfixRuntime.fromEnvironment(
+    '${Platform.isWindows ? 'windows' : 'linux'}-${CpuArchitecture.current.name}',
+  );
   final deepLinks = await _onlyInstance(arguments);
-  // 已经开着的窗口接手了
-  if (deepLinks == null) exit(0);
+  if (deepLinks == null) {
+    // 已经开着的窗口接手了
+    hotfix?.giveBack();
+    exit(0);
+  }
+  hotfix?.tidy();
   try {
     await PreferencesFile.install();
   } catch (failure, stack) {
@@ -61,6 +75,7 @@ Future<void> _start(List<String> arguments) async {
   await loadVideoOutputCompat();
   await loadDesktopRenderer();
   registerBundledFontLicense();
+  registerSpeechLicenses();
   try {
     MediaKit.ensureInitialized();
     final accounts = AccountStore(storage: SecureCredentialStorage());
@@ -92,9 +107,14 @@ Future<void> _start(List<String> arguments) async {
       PreferencesLyricFixStore(SharedPreferencesAsync()),
     );
     await lyricFixes.initialize();
+    final generatedLyrics = GeneratedLyrics(
+      () async => Directory('${(await getApplicationSupportDirectory()).path}/generated-lyrics'),
+    );
     final onlineSource = NativeMusicCatalog(
+      generated: generatedLyrics,
       lyricFixes: lyricFixes,
       sharedLyrics: SharedLyrics(token: () => accounts.siteToken),
+      cit: CitSource(token: () => accounts.siteToken),
       accounts: accounts,
       cache: cache,
       subscriptions: subscriptions,
@@ -111,11 +131,13 @@ Future<void> _start(List<String> arguments) async {
       onlineSource: onlineSource,
       downloads: downloads,
       lyricFixes: lyricFixes,
+      generatedLyrics: generatedLyrics,
       store: PreferencesLibraryStore(SharedPreferencesAsync()),
     );
     await controller.initialize();
     FrameStats.start();
     runApp(NekoApp(controller: controller, deepLinks: deepLinks, language: language));
+    hotfix?.watch();
   } catch (failure, stack) {
     CrashLog.error(
       'startup',

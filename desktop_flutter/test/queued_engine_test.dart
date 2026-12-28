@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
+import 'package:nekoplayer_desktop/domain/local_media.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/playback/playback_engine.dart';
 
@@ -33,6 +34,24 @@ void main() {
     expect(engine.loads.last.uri, local.uri);
     await engine.open([Track(path: '${folder.path}/没了.flac', title: '没了', artist: '')], 0).catchError((_) {});
     expect(engine.error, contains('文件已移动或删除'));
+  });
+
+  test('不在这台电脑上的本地歌曲会跳过，并说明原因', () async {
+    Track missing(String name) => Track.fromLocal(LocalMedia(fingerprint: name, name: '$name.flac', title: name));
+    engine.findFile = (track) async => null;
+    await engine.open([missing('甲'), missing('乙'), tracks[2]], 0, skip: true);
+    expect(engine.heard, '2');
+    expect(notices, ['「甲」等 2 首不在这台电脑上，已跳过']);
+    await engine.open([missing('甲'), tracks[2]], 0, skip: true);
+    expect(notices.last, '「甲」不在这台电脑上，已跳过');
+    await engine.open([missing('甲')], 0).catchError((_) {});
+    expect(engine.error, contains('这台电脑上没有这个文件'));
+  });
+
+  test('本地歌曲放找到的那个文件', () async {
+    engine.findFile = (track) async => '/别处/找到的.flac';
+    await engine.open([Track.fromLocal(const LocalMedia(fingerprint: 'f', name: 'a.flac', title: 'a'))], 0);
+    expect(engine.loads.last.uri, Uri.file('/别处/找到的.flac'));
   });
 
   test('改列表不影响正在放的，下一首按新的顺序', () async {

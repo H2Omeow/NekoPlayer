@@ -55,7 +55,12 @@ class CommentActions(
     val onOpenUp: (Long) -> Unit,
     /** 点评论里的时间点。 */
     val onSeek: (Long) -> Unit,
-    val onOpenPictures: (List<BiliPicture>, Int) -> Unit
+    val onOpenPictures: (List<BiliPicture>, Int) -> Unit,
+    val onReport: (CommentItem) -> Unit = {},
+    /** 在本机不看这条。 */
+    val onHide: (CommentItem) -> Unit = {},
+    /** 本机不看的评论。 */
+    val hidden: Set<Long> = emptySet()
 )
 
 // ==================== 正文 ====================
@@ -90,7 +95,11 @@ internal fun commentTokens(text: String, emotes: Map<String, String>): List<Comm
 }
 
 @Composable
-private fun CommentText(comment: CommentItem, onSeek: (Long) -> Unit, prefix: AnnotatedString? = null, preview: Boolean = false) {
+private fun CommentText(
+    comment: CommentItem, onSeek: (Long) -> Unit, prefix: AnnotatedString? = null, preview: Boolean = false,
+    /** 点了有动图版的表情。 */
+    onOpenEmote: ((String) -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     val tokens = remember(comment.content, comment.emotes) { commentTokens(comment.content, comment.emotes) }
     val seek by rememberUpdatedState(onSeek)
@@ -106,10 +115,16 @@ private fun CommentText(comment: CommentItem, onSeek: (Long) -> Unit, prefix: An
             }
         }
     }
-    val inline = remember(tokens) {
+    val openEmote by rememberUpdatedState(onOpenEmote)
+    val inline = remember(tokens, onOpenEmote == null) {
         tokens.filterIsInstance<CommentToken.Emote>().associate { emote ->
+            // 正文里的表情不动，点开才放动图：一页评论几十个表情一起动又晃眼又费电
+            val animated = comment.animatedEmotes[emote.name].takeIf { onOpenEmote != null }
             emote.name to InlineTextContent(Placeholder(1.5.em, 1.5.em, PlaceholderVerticalAlign.TextCenter)) {
-                biliImage(emote.url, Modifier.fillMaxSize())
+                biliImage(emote.url, Modifier.fillMaxSize().then(
+                    if (animated == null) Modifier
+                    else Modifier.clickable(onClickLabel = tr("查看动图"), role = Role.Image) { openEmote?.invoke(animated) }
+                ))
             }
         }
     }
@@ -195,11 +210,12 @@ internal fun CommentRow(
     comment: CommentItem,
     actions: CommentActions,
     onReply: () -> Unit,
-    /** 打开完整回复列表；为空时不显示楼中楼预览。 */
-    onOpenThread: (() -> Unit)? = null
+    /** 打开完整回复列表，给了哪条就从哪条开始；为空时不显示楼中楼预览。 */
+    onOpenThread: ((from: CommentItem?) -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)) {
+    Row(modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)) {
         Box(
             Modifier.clip(CircleShape).clickable(
                 enabled = comment.mid != 0L, onClickLabel = tr("打开主页"), role = Role.Button
@@ -227,7 +243,7 @@ internal fun CommentRow(
                 color = colors.onSurfaceVariant
             )
             Spacer(Modifier.height(4.dp))
-            CommentText(comment, actions.onSeek)
+            CommentText(comment, actions.onSeek, onOpenEmote = { actions.onOpenPictures(listOf(BiliPicture(it)), 0) })
             if (comment.pictures.isNotEmpty()) {
                 Spacer(Modifier.height(NekoSpace.sm))
                 PictureGrid(comment.pictures) { actions.onOpenPictures(comment.pictures, it) }
@@ -263,8 +279,12 @@ internal fun CommentRow(
                 }
                 if (note != null) {
                     Spacer(Modifier.width(NekoSpace.sm))
-                    Text(note, style = MaterialTheme.typography.labelSmall, color = colors.primary, maxLines = 1)
+                    Text(note, style = MaterialTheme.typography.labelSmall, color = colors.primary, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
+                CommentMenu(comment, actions)
             }
             if (onOpenThread != null && comment.replyCount > 0) ReplyPreview(comment, actions, onOpenThread)
         }
@@ -285,19 +305,18 @@ private fun RowAction(label: String, selected: Boolean = false, onClick: () -> U
     )
 }
 
-/** 楼中楼：最多三条预览，点开看全部。 */
+/** 楼中楼：最多三条预览。点某一条从那条开始看，点别处从头看。 */
 @Composable
-private fun ReplyPreview(comment: CommentItem, actions: CommentActions, onOpen: () -> Unit) {
+private fun ReplyPreview(comment: CommentItem, actions: CommentActions, onOpen: (from: CommentItem?) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shown = comment.replies.take(3)
+    val shown = comment.replies.filter { it.rpid !in actions.hidden }.take(3)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NekoRadius.control))
             .background(colors.onSurface.copy(alpha = 0.06f))
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(horizontal = NekoSpace.md, vertical = NekoSpace.sm),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .clickable(role = Role.Button) { onOpen(null) }
+            .padding(vertical = NekoSpace.sm)
     ) {
         for (reply in shown) {
             val name = buildAnnotatedString {
@@ -307,13 +326,19 @@ private fun ReplyPreview(comment: CommentItem, actions: CommentActions, onOpen: 
                 }
                 append("：")
             }
-            CommentText(reply, actions.onSeek, prefix = name, preview = true)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = tr("从这条开始看")) { onOpen(reply) }
+                    .padding(horizontal = NekoSpace.md, vertical = 3.dp)
+            ) { CommentText(reply, actions.onSeek, prefix = name, preview = true) }
         }
         if (comment.replyCount > shown.size) {
             Text(
                 tr("共 {count} 条回复", "count" to formatCount(comment.replyCount.toLong())) + " ›",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.primary
+                color = colors.primary,
+                modifier = Modifier.padding(horizontal = NekoSpace.md, vertical = 3.dp)
             )
         }
     }
@@ -348,18 +373,30 @@ internal fun LazyListScope.commentItems(state: CommentsState, actions: CommentAc
                 modifier = Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.md)
             )
         }
-        items(replies.items, key = { "r${it.rpid}" }) { reply ->
-            CommentRow(reply, actions, onReply = { actions.onCompose(thread, reply) })
+        state.threadNote?.let { note ->
+            item(key = "thread-note") {
+                Text(
+                    note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = NekoSpace.lg).padding(bottom = NekoSpace.sm)
+                )
+            }
+        }
+        if (replies.hasEarlier) item(key = "thread-earlier") { EarlierReplies(replies) }
+        items(replies.items.filter { it.rpid !in actions.hidden }, key = { "r${it.rpid}" }) { reply ->
+            CommentRow(
+                reply, actions, onReply = { actions.onCompose(thread, reply) },
+                modifier = Modifier.briefHighlight(reply.rpid == state.focused) { state.focused = null }
+            )
         }
         item(key = "thread-end") { ListEnd(replies, empty = tr("还没有回复")) }
         return
     }
     item(key = "comment-header") { CommentHeader(state, actions) }
-    items(state.main.items, key = { it.rpid }) { comment ->
+    items(state.main.items.filter { it.rpid !in actions.hidden }, key = { it.rpid }) { comment ->
         CommentRow(
             comment, actions,
             onReply = { actions.onCompose(comment, comment) },
-            onOpenThread = { state.openThread(comment) }
+            onOpenThread = { from -> state.openThread(comment, from) }
         )
     }
     item(key = "comment-end") { ListEnd(state.main, empty = tr("还没有评论，来说两句吧")) }

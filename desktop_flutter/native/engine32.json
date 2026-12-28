@@ -1,0 +1,9 @@
+{
+  "url": "https://github.com/H2Omeow/NekoPlayer/releases/download/engine32-3.47.7/engine-{target}.tar.xz",
+  "sha256": {
+    "windows-arm": "7ff9c3d305b18af45fdf58805eb2cf6866a7c25dc41cc77b6f883b5fe5c3775f",
+    "windows-x86": "4546b4ce06b217a6c03760ed400e83d538c12fda510c63951a8d2e93010f82a7",
+    "linux-arm": "8fc10384860f3b8375555a6eb0674c5e4a6728f6f70f8c780cc8bcfe21343b4c",
+    "linux-x86": "a0354b3813cc96bcbc0e8038e6642a388948aeba18cca22cab7b84c3e5d0584c"
+  }
+}

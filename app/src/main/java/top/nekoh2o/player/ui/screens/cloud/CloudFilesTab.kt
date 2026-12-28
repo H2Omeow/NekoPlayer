@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -25,9 +24,6 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -62,7 +58,7 @@ internal enum class CloudSort(private val raw: String) {
     val label: String get() = tr(raw)
 }
 
-private val CATEGORIES = listOf("" to "全部", "audio" to "音乐", "video" to "视频", "image" to "图片", "custom" to "其他")
+internal val CATEGORIES = listOf("" to "全部", "audio" to "音乐", "video" to "视频", "image" to "图片", "custom" to "其他")
 
 internal fun filterFiles(files: List<CloudFile>, query: String, category: String, sort: CloudSort): List<CloudFile> =
     files.filter { (category.isEmpty() || it.category == category) && it.name.contains(query.trim(), ignoreCase = true) }
@@ -80,6 +76,8 @@ internal class FileActions(
     val delete: (List<CloudFile>) -> Unit,
     val share: (CloudFile) -> Unit,
     val rename: (CloudFile) -> Unit,
+    val publish: (CloudFile) -> Unit,
+    val unpublish: (CloudFile) -> Unit,
     val quota: () -> Unit,
     val meme: (String) -> Unit
 )
@@ -183,20 +181,15 @@ private fun FileRow(file: CloudFile, selected: Boolean?, actions: FileActions, o
             .padding(start = NekoSpace.lg, end = NekoSpace.xs, top = NekoSpace.sm, bottom = NekoSpace.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            when (file.category) {
-                "audio" -> Icons.Outlined.MusicNote
-                "video" -> Icons.Outlined.Movie
-                "image" -> Icons.Outlined.Image
-                else -> Icons.AutoMirrored.Outlined.InsertDriveFile
-            },
-            contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        FileThumb(file.name, file.category, file.thumb)
         Column(Modifier.weight(1f).padding(start = NekoSpace.md)) {
             Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(
-                formatBytes(file.size) + " · " + cloudDate(file.createdAt),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                listOfNotNull(
+                    formatBytes(file.size), cloudDate(file.createdAt),
+                    if (file.publicId.isNotEmpty()) tr("公开中") else if (file.savedFrom.isNotEmpty()) tr("转存的，不占空间") else null
+                ).joinToString(" · "),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (selected != null) {
@@ -205,15 +198,21 @@ private fun FileRow(file: CloudFile, selected: Boolean?, actions: FileActions, o
             IconButton(onClick = { actions.download(listOf(file)) }) { Icon(Icons.Outlined.Download, tr("下载")) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("更多")) }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    listOf<Pair<String, () -> Unit>>(
+                Menu(
+                    menu, { menu = false },
+                    listOfNotNull(
                         tr("下载") to { actions.download(listOf(file)) },
                         tr("分享") to { actions.share(file) },
+                        when {
+                            file.publicId.isNotEmpty() -> tr("取消公开") to { actions.unpublish(file) }
+                            file.savedFrom.isEmpty() -> tr("公开到文件库") to { actions.publish(file) }
+                            else -> null
+                        },
                         tr("重命名") to { actions.rename(file) },
                         tr("多选") to onToggle,
                         tr("删除") to { actions.delete(listOf(file)) }
-                    ).forEach { (label, action) -> DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() }) }
-                }
+                    )
+                )
             }
         }
     }

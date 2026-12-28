@@ -4,6 +4,8 @@ import 'dart:io';
 
 import '../i18n/app_language.dart';
 import '../i18n/tr.dart';
+import 'cloud_public.dart';
+import 'cloud_thumb_cache.dart';
 
 /// 云存储 / 赞赏 / 森空岛绑定接口（桌面端）。
 ///
@@ -35,6 +37,9 @@ class CloudFile {
     required this.size,
     required this.category,
     required this.createdAt,
+    this.publicId = '',
+    this.savedFrom = '',
+    this.thumb = '',
   });
   final String id;
   final String name;
@@ -42,12 +47,24 @@ class CloudFile {
   final String category;
   final int createdAt;
 
+  /// 公开在文件库里的编号，没公开时为空。
+  final String publicId;
+
+  /// 转存来的文件从哪来，自己上传的为空。转存的不占空间，也不能再公开。
+  final String savedFrom;
+
+  /// 缩略图的地址，只有路径；没有时为空。
+  final String thumb;
+
   factory CloudFile.fromJson(Map<String, dynamic> json) => CloudFile(
     id: '${json['id']}',
     name: '${json['name'] ?? ''}',
     size: (json['size'] as num?)?.toInt() ?? 0,
     category: '${json['category'] ?? ''}',
     createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+    publicId: '${json['public_id'] ?? ''}',
+    savedFrom: '${json['source_via'] ?? ''}',
+    thumb: CloudThumbCache.sitePath(json['thumb']),
   );
 }
 
@@ -336,11 +353,67 @@ class CloudShare {
 
 /// 别人分享给我的文件。
 class SharedCloudFile {
-  const SharedCloudFile(this.token, this.name, this.size, this.category);
+  const SharedCloudFile(this.token, this.name, this.size, this.category, {this.wallpaper});
   final String token;
   final String name;
   final int size;
   final String category;
+
+  /// 是壁纸时才有，可以直接存进壁纸库。
+  final CloudWallpaper? wallpaper;
+}
+
+/// 云端的一张壁纸。[fileId] 只有自己传的才有。
+class CloudWallpaper {
+  const CloudWallpaper({
+    this.id = '',
+    this.fileId = '',
+    this.name = '',
+    this.size = 0,
+    this.video = false,
+    this.width = 0,
+    this.height = 0,
+    this.duration = 0,
+    this.thumb = '',
+    this.shared = false,
+    this.label = '',
+    this.labelId = 0,
+    this.newLabel,
+  });
+  final String id;
+  final String fileId;
+  final String name;
+  final int size;
+  final bool video;
+  final int width;
+  final int height;
+  final int duration;
+  final String thumb;
+
+  /// 自己传的，正在分享。
+  final bool shared;
+
+  /// 分享时选的分类，没分类是空的。
+  final String label;
+  final int labelId;
+  final NewCategory? newLabel;
+
+  factory CloudWallpaper.fromJson(Map<String, dynamic> json) => CloudWallpaper(
+    id: '${json['id'] ?? ''}',
+    fileId: '${json['fileId'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    size: _int(json['size']),
+    video: json['kind'] == 'video',
+    width: _int(json['width']),
+    height: _int(json['height']),
+    duration: _int(json['duration']),
+    thumb: '${json['thumb'] ?? ''}',
+    shared: json['shared'] == true,
+    // 打开分享时只有名字
+    label: json['label'] is String ? json['label'] as String : '${_map(json['label'])['name'] ?? ''}',
+    labelId: _int(_map(json['label'])['id']),
+    newLabel: NewCategory.parse(json['newLabel']),
+  );
 }
 
 /// 一段下载许可：链接只能取 [start]..[end] 这一段。
@@ -388,6 +461,9 @@ class SklandTicket {
   final String url;
 }
 
+typedef WallpaperShare = ({String url, String label, int labelId, NewCategory? newLabel});
+typedef WallpaperLabels = ({List<({int id, String name})> items, NewCategoryQuota? quota});
+
 class CloudFilesClient {
   CloudFilesClient({
     required String Function() token,
@@ -404,7 +480,9 @@ class CloudFilesClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    List<int>? bytes,
     bool auth = true,
+    bool guest = false,
     String? base,
   }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
@@ -414,24 +492,32 @@ class CloudFilesClient {
       request.followRedirects = false;
       if (auth) {
         final value = _token();
-        if (value.isEmpty) throw const CloudException(401, '请先登录 NekoPlayer 账号');
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $value');
+        if (value.isEmpty && !guest) throw const CloudException(401, '请先登录 NekoPlayer 账号');
+        if (value.isNotEmpty) request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $value');
       }
       if (body != null) {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(body));
+      } else if (bytes != null) {
+        request.headers.contentType = ContentType.binary;
+        request.contentLength = bytes.length;
+        request.add(bytes);
       }
       final response = await request.close();
-      final bytes = <int>[];
+      final received = <int>[];
       await for (final chunk in response) {
-        bytes.addAll(chunk);
+        received.addAll(chunk);
       }
-      final text = utf8.decode(bytes, allowMalformed: true);
+      final text = utf8.decode(received, allowMalformed: true);
       if (text.isEmpty) {
         if (response.statusCode >= 400) {
           throw CloudException(response.statusCode, '请求失败（HTTP ${response.statusCode}）');
         }
         return {'code': 0};
+      }
+      // 服务器还没有这个接口时，回来的是网页
+      if (text.trimLeft().startsWith('<')) {
+        throw CloudException(response.statusCode, '服务器正在升级云存储，请稍后刷新。');
       }
       final decoded = jsonDecode(text);
       if (decoded is! Map<String, dynamic>) {
@@ -537,14 +623,97 @@ class CloudFilesClient {
       '${body['name']}',
       _int(body['size']),
       '${body['category']}',
+      wallpaper: switch (body['wallpaper']) {
+        final Map<String, dynamic> info => CloudWallpaper.fromJson(info),
+        _ => null,
+      },
     );
   }
 
-  /// 要一段下载许可。自己的文件传 [fileId]，别人的分享传 [shareToken]。
-  Future<CloudChunk> chunk({String? fileId, String? shareToken, required int offset}) async {
+  // ---------- 壁纸 ----------
+
+  /// 我存在云端的壁纸，包括别人分享给我的。
+  Future<List<CloudWallpaper>> wallpapers() async {
+    final items = (await _json('GET', '/cloud/wallpapers/mine'))['items'];
+    return [
+      if (items is List)
+        for (final item in items.whereType<Map<String, dynamic>>()) CloudWallpaper.fromJson(item),
+    ];
+  }
+
+  /// 把刚传好的文件登记成壁纸。[thumb] 是 64KB 以内的小图。
+  Future<CloudWallpaper> addWallpaper(CloudWallpaper info, List<int>? thumb) async => CloudWallpaper.fromJson(
+    await _json('POST', '/cloud/wallpapers/mine', body: {
+      'fileId': info.fileId,
+      'kind': info.video ? 'video' : 'image',
+      'width': info.width,
+      'height': info.height,
+      'duration': info.duration,
+      if (thumb != null) 'thumb': base64Encode(thumb),
+    }),
+  );
+
+  /// 自己传的连文件一起删，别人分享来的只去掉自己这一条。
+  Future<void> removeWallpaper(String id) async {
+    await _json('DELETE', '/cloud/wallpapers/mine/$id');
+  }
+
+  /// 分享自己传的壁纸，返回链接。链接一直有效，直到取消；分享过的给的还是同一个。
+  /// [label] 是空时不改分类；新建的要等审核。
+  Future<WallpaperShare> shareWallpaper(String id, [CategoryChoice? label]) async {
+    final data = await _json('POST', '/cloud/wallpapers/mine/$id/share', body: label == null
+        ? null
+        : label.fresh
+        ? {'newLabel': label.newName}
+        : {'label': int.tryParse(label.id) ?? 0});
+    return (
+      url: '$baseUrl${data['path']}',
+      label: '${_map(data['label'])['name'] ?? ''}',
+      labelId: _int(_map(data['label'])['id']),
+      newLabel: NewCategory.parse(data['newLabel']),
+    );
+  }
+
+  /// 分享壁纸时能选的分类。
+  Future<WallpaperLabels> wallpaperLabels() async {
+    final data = await _json('GET', '/cloud/wallpapers/labels');
+    final items = data['items'];
+    return (
+      items: [
+        if (items is List)
+          for (final item in items.whereType<Map<String, dynamic>>()) (id: _int(item['id']), name: '${item['name']}'),
+      ],
+      quota: NewCategoryQuota.parse(data['newLabel']),
+    );
+  }
+
+  /// 取消分享。链接打不开了，已经存过的人不受影响。
+  Future<void> unshareWallpaper(String id) async {
+    await _json('DELETE', '/cloud/wallpapers/mine/$id/share');
+  }
+
+  /// 把别人分享的壁纸存进自己的壁纸库，不占空间。
+  Future<CloudWallpaper> saveWallpaper(String token) async =>
+      CloudWallpaper.fromJson(await _json('POST', '/cloud/wallpapers/save', body: {'token': token}));
+
+  /// 要一段下载许可。自己的文件传 [fileId]，别人的分享传 [shareToken]，
+  /// 公开文件库里的传 [publicId]，壁纸库里的传 [wallpaperId]。
+  Future<CloudChunk> chunk({
+    String? fileId,
+    String? shareToken,
+    String? publicId,
+    String? wallpaperId,
+    required int offset,
+  }) async {
     final body = await _json(
       'POST',
-      shareToken == null ? '/files/$fileId/chunk' : '/cloud/shared/$shareToken/chunk',
+      wallpaperId != null
+          ? '/cloud/wallpapers/mine/$wallpaperId/chunk'
+          : publicId != null
+          ? '/cloud/public/$publicId/chunk'
+          : shareToken != null
+          ? '/cloud/shared/$shareToken/chunk'
+          : '/files/$fileId/chunk',
       body: {'offset': offset},
     );
     return CloudChunk(
@@ -554,6 +723,53 @@ class CloudFilesClient {
       _int(body['end']),
       _int(body['size']),
     );
+  }
+
+  /// 公开文件库的一页，不登录也能看；登录了会标出自己的和转存过的。
+  Future<PublicPage> publicFiles(PublicQuery query, String after) async {
+    final params = {
+      if (query.tag.isNotEmpty) 'tag': query.tag,
+      if (query.text.isNotEmpty) 'q': query.text,
+      'sort': query.hot ? 'hot' : 'new',
+      if (after.isNotEmpty) 'after': after,
+    };
+    return PublicPage.fromJson(
+      await _json('GET', '/cloud/public?${Uri(queryParameters: params).query}', guest: true),
+    );
+  }
+
+  Future<List<PublicTag>> publicTags() async {
+    final tags = (await _json('GET', '/cloud/public/tags', guest: true))['tags'];
+    return [
+      if (tags is List)
+        for (final tag in tags.whereType<Map<String, dynamic>>()) PublicTag.fromJson(tag),
+    ];
+  }
+
+  Future<MyPublic> myPublic() async =>
+      MyPublic.fromJson(await _json('GET', '/cloud/public/mine'));
+
+  /// 公开一个文件；已经公开的再调一次是换标签。
+  /// 新建的分类要等审核时返回它，否则返回 null。
+  Future<NewCategory?> publish(String fileId, CategoryChoice tag) async => NewCategory.parse(
+    (await _json('POST', '/cloud/public', body: {
+      'fileId': fileId,
+      'tag': tag.id,
+      if (tag.fresh) 'newTag': {'name': tag.newName, 'parent': tag.parent},
+    }))['newTag'],
+  );
+
+  Future<void> unpublish(String publicId) async {
+    await _json('DELETE', '/cloud/public/$publicId');
+  }
+
+  /// 转存到自己的云存储，和原文件是同一份，不占空间。
+  Future<void> savePublic(String publicId) async {
+    await _json('POST', '/cloud/public/$publicId/save');
+  }
+
+  Future<void> reportPublic(String publicId, String reason, String note) async {
+    await _json('POST', '/cloud/public/$publicId/report', body: {'reason': reason, 'note': note});
   }
 
   Future<({List<CloudNotice> items, int unread})> notices() async {
@@ -697,9 +913,9 @@ class CloudFilesClient {
     return (fileId: '${body['fileId']}', url: '${body['uploadUrl']}');
   }
 
-  Future<void> completeUpload(String fileId) async {
-    await _json('POST', '/files/complete', body: {'fileId': fileId});
-  }
+  /// 返回文件在云存储里的编号。
+  Future<String> completeUpload(String fileId) async =>
+      '${(await _json('POST', '/files/complete', body: {'fileId': fileId}))['id'] ?? ''}';
 
   /// 大文件：建一个分片上传会话，服务器保留 24 小时。
   Future<({String fileId, int partSize, int partCount})> createMultipart(
@@ -722,12 +938,19 @@ class CloudFilesClient {
   Future<String> partUrl(String fileId, int number) async =>
       '${(await _json('GET', '/files/multipart/$fileId/part/$number'))['url']}';
 
-  Future<void> completeMultipart(String fileId, List<String> etags) async {
-    await _json('POST', '/files/multipart/$fileId/complete', body: {
+  /// 返回文件在云存储里的编号。
+  Future<String> completeMultipart(String fileId, List<String> etags) async {
+    final body = await _json('POST', '/files/multipart/$fileId/complete', body: {
       'parts': [
         for (final (index, etag) in etags.indexed) {'partNumber': index + 1, 'etag': etag},
       ],
     });
+    return '${body['id'] ?? ''}';
+  }
+
+  /// 交一张 64 KB 以内的缩略图。
+  Future<void> putThumb(String fileId, List<int> bytes) async {
+    await _json('POST', '/files/$fileId/thumb', bytes: bytes);
   }
 
   Future<void> abortMultipart(String fileId) async {

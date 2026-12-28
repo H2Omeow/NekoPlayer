@@ -5,15 +5,18 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-/// 分享 / 私信 / 用户主页深链。
+/// 分享 / 私信 / 用户主页 / 社区通知深链。
 class AppDeepLink {
-  const AppDeepLink({this.shareToken, this.chatPeer, this.userId, this.cloudToken});
+  const AppDeepLink({this.shareToken, this.chatPeer, this.userId, this.cloudToken, this.notices = false});
   final String? shareToken;
   final String? chatPeer;
   final String? userId;
 
   /// 云存储文件分享。
   final String? cloudToken;
+
+  /// 打开社区的通知。
+  final bool notices;
 
   static AppDeepLink? parse(Uri uri) {
     if (uri.scheme == 'https' || uri.scheme == 'http') {
@@ -43,6 +46,8 @@ class AppDeepLink {
       case 'chat':
         final peer = (uri.queryParameters['peer'] ?? uri.queryParameters['id'] ?? '').trim();
         return peer.isEmpty ? null : AppDeepLink(chatPeer: peer);
+      case 'notices':
+        return const AppDeepLink(notices: true);
       case 'user':
         final id = (uri.queryParameters['id'] ?? '').trim();
         return id.isEmpty ? null : AppDeepLink(userId: id);

@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../i18n/tr.dart';
+import 'comment_pictures.dart';
 import 'video_widgets.dart';
+
+bool isGifUrl(String url) => (Uri.tryParse(url)?.path ?? url).toLowerCase().contains('.gif');
 
 /// 评论和动态里的图片网格：1 张大一些，多张排成三列的方格，点开看大图。
 class ImageThumbs extends StatelessWidget {
@@ -41,8 +44,14 @@ class ImageThumbs extends StatelessWidget {
                   child: SizedBox(
                     width: width,
                     height: height,
-                    // 横图裁成方格时比格子宽，所以多取一倍
-                    child: VideoCoverImage(url: url, width: width * 2),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // 横图裁成方格时比格子宽，所以多取一倍。动图在这里只显示第一帧，点开才动
+                        VideoCoverImage(url: url, width: width * 2, still: true),
+                        if (isGifUrl(url)) const Positioned(right: 4, bottom: 4, child: GifBadge()),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -53,18 +62,25 @@ class ImageThumbs extends StatelessWidget {
   }
 }
 
-Future<void> showImageViewer(BuildContext context, List<String> urls, int index) => showDialog<void>(
+/// 看大图。[picture] 自己画每张图，不给就按 B 站的图来取；`current` 是不是正在看的那张。
+Future<void> showImageViewer(
+  BuildContext context,
+  List<String> urls,
+  int index, {
+  Widget Function(String url, bool current)? picture,
+}) => showDialog<void>(
   context: context,
   useSafeArea: false,
   barrierColor: const Color(0xE6000000),
-  builder: (_) => _ImageViewer(urls: urls, initial: index),
+  builder: (_) => _ImageViewer(urls: urls, initial: index, picture: picture),
 );
 
 class _ImageViewer extends StatefulWidget {
-  const _ImageViewer({required this.urls, required this.initial});
+  const _ImageViewer({required this.urls, required this.initial, this.picture});
 
   final List<String> urls;
   final int initial;
+  final Widget Function(String url, bool current)? picture;
 
   @override
   State<_ImageViewer> createState() => _ImageViewerState();
@@ -114,7 +130,14 @@ class _ImageViewerState extends State<_ImageViewer> {
                     maxScale: 6,
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: many ? 72 : 24, vertical: 56),
-                      child: VideoCoverImage(url: widget.urls[page], fit: BoxFit.contain),
+                      child:
+                          widget.picture?.call(widget.urls[page], page == index) ??
+                          // 只有正在看的这张会动
+                          VideoCoverImage(
+                            url: widget.urls[page],
+                            fit: BoxFit.contain,
+                            still: page != index && isGifUrl(widget.urls[page]),
+                          ),
                     ),
                   ),
                 ),

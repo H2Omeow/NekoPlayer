@@ -1,9 +1,10 @@
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../data/portable.dart';
+import '../domain/cpu_architecture.dart';
 import 'update_checker.dart';
 
 /// 启动外部程序的出口，测试里换成假的。只收参数数组，不经过 shell 拼接。
@@ -59,7 +60,7 @@ class UpdateInstallException implements Exception {
 
 /// 把下载好并校验过的安装包装上。
 abstract class UpdateInstaller {
-  bool get arm64;
+  CpuArchitecture get architecture;
 
   /// 这份软件是怎么装上的，决定下载哪种包；认不出来返回 null（只能打开发布页）。
   Future<UpdatePackageKind?> detect();
@@ -74,17 +75,23 @@ abstract class UpdateInstaller {
 UpdateInstaller createUpdateInstaller() =>
     Platform.isWindows ? WindowsUpdateInstaller() : LinuxUpdateInstaller();
 
+/// 本程序退出后重新启动它自己。
+Future<void> relaunchAfterExit() =>
+    Platform.isWindows ? WindowsUpdateInstaller().relaunchSelf() : LinuxUpdateInstaller().relaunchSelf();
+
 class WindowsUpdateInstaller implements UpdateInstaller {
   WindowsUpdateInstaller({
     this.processes = const UpdateProcesses(),
-    bool? arm64,
-  }) : arm64 = arm64 ?? Abi.current() == Abi.windowsArm64;
+    CpuArchitecture? architecture,
+    bool? portable,
+  }) : architecture = architecture ?? CpuArchitecture.current,
+       portable = portable ?? portableFolder() != null;
 
   final UpdateProcesses processes;
+  final bool portable;
 
-  /// 按当前程序的架构选，不跟着系统变：ARM 版 Windows 上模拟运行的 x64 安装继续用 x64。
   @override
-  final bool arm64;
+  final CpuArchitecture architecture;
 
   /// Inno Setup 的静默参数。`/relaunch=1` 是安装脚本自定义的：装完启动新版。
   static const arguments = [
@@ -96,8 +103,15 @@ class WindowsUpdateInstaller implements UpdateInstaller {
     '/relaunch=1',
   ];
 
+  /// 新进程的启动器会先等这个进程退出（windows/runner/hotfix.cpp）。
+  Future<void> relaunchSelf() => processes.detach(Platform.resolvedExecutable, ['--after-exit=$pid']);
+
   @override
-  Future<UpdatePackageKind?> detect() async => UpdatePackageKind.windowsSetup;
+  Future<UpdatePackageKind?> detect() async => portable
+      ? UpdatePackageKind.windowsPortable
+      : UpdatePackageKind.windowsSetup.supports(architecture)
+      ? UpdatePackageKind.windowsSetup
+      : null;
 
   @override
   Future<InstallOutcome> install(
@@ -105,6 +119,11 @@ class WindowsUpdateInstaller implements UpdateInstaller {
     UpdatePackageKind kind, {
     required String version,
   }) async {
+    if (kind == UpdatePackageKind.windowsPortable) {
+      // 程序开着时自己的文件换不掉，把压缩包指给用户，由用户退出后解压覆盖
+      await processes.detach('explorer.exe', ['/select,', package.path]);
+      return InstallOutcome.handedOff;
+    }
     await processes.detach(package.path, arguments);
     return InstallOutcome.quit;
   }
@@ -114,18 +133,23 @@ class LinuxUpdateInstaller implements UpdateInstaller {
   LinuxUpdateInstaller({
     this.processes = const UpdateProcesses(),
     String? executable,
-    bool? arm64,
+    CpuArchitecture? architecture,
+    Map<String, String>? environment,
     this.systemDirectory = '/usr/lib/nekoplayer',
     this.dpkgRecord = '/var/lib/dpkg/info/nekoplayer.list',
+    this.pacmanDatabase = '/var/lib/pacman/local',
   }) : executable = executable ?? Platform.resolvedExecutable,
-       arm64 = arm64 ?? Abi.current() == Abi.linuxArm64;
+       environment = environment ?? Platform.environment,
+       architecture = architecture ?? CpuArchitecture.current;
 
   final UpdateProcesses processes;
   final String executable;
+  final Map<String, String> environment;
   final String systemDirectory;
   final String dpkgRecord;
+  final String pacmanDatabase;
   @override
-  final bool arm64;
+  final CpuArchitecture architecture;
 
   String get _directory => p.dirname(executable);
 
@@ -143,10 +167,27 @@ class LinuxUpdateInstaller implements UpdateInstaller {
     program,
   ]);
 
+  Future<void> relaunchSelf() => _relaunch(_appImage ?? executable);
+
+  /// 从 AppImage 里启动时，那个文件的位置。
+  String? get _appImage {
+    final file = environment['APPIMAGE'], mounted = environment['APPDIR'];
+    return file != null && mounted != null && p.isWithin(mounted, executable) && File(file).existsSync() ? file : null;
+  }
+
+  /// 用我们发布的包装的；从 AUR 之类装的 nekoplayer-bin 由那边更新。
+  bool get _installedByPacman {
+    final database = Directory(pacmanDatabase);
+    return database.existsSync() &&
+        database.listSync().any((entry) => RegExp(r'^nekoplayer-\d').hasMatch(p.basename(entry.path)));
+  }
+
   @override
   Future<UpdatePackageKind?> detect() async {
+    if (_appImage != null) return UpdatePackageKind.appImage;
     if (p.equals(_directory, systemDirectory)) {
       if (File(dpkgRecord).existsSync()) return UpdatePackageKind.deb;
+      if (_installedByPacman) return UpdatePackageKind.pacman;
       if (processes.find('rpm') case final rpm?) {
         final query = await processes.run(rpm, ['-q', 'nekoplayer']);
         if (query.exitCode == 0) return UpdatePackageKind.rpm;
@@ -161,11 +202,38 @@ class LinuxUpdateInstaller implements UpdateInstaller {
     File package,
     UpdatePackageKind kind, {
     required String version,
-  }) => kind == UpdatePackageKind.tarball
-      ? _replaceBundle(package, version)
-      : _installPackage(package, kind);
+  }) => switch (kind) {
+    UpdatePackageKind.tarball => _replaceBundle(package, version),
+    UpdatePackageKind.appImage => _replaceAppImage(package),
+    _ => _installPackage(package, kind),
+  };
 
-  // ---------- deb / rpm ----------
+  // ---------- AppImage ----------
+
+  /// 先在旁边放好新文件再改名换上：正在运行的这份仍然开着旧文件，不受影响。
+  Future<InstallOutcome> _replaceAppImage(File package) async {
+    final current = _appImage;
+    if (current == null) throw const UpdateInstallException('not running from an AppImage');
+    final next = File('$current.new');
+    try {
+      await package.copy(next.path);
+      final result = await processes.run('/bin/chmod', ['755', next.path]);
+      if (result.exitCode != 0) throw UpdateInstallException('chmod exit ${result.exitCode}');
+      await next.rename(current);
+    } on FileSystemException {
+      try {
+        await next.delete();
+      } on FileSystemException {
+        // 没有写成，也就没有要删的
+      }
+      // 没有写权限，自己换不了
+      return _open(package.parent.path);
+    }
+    await _relaunch(current);
+    return InstallOutcome.quit;
+  }
+
+  // ---------- deb / rpm / pacman ----------
 
   Future<InstallOutcome> _installPackage(
     File package,
@@ -195,6 +263,10 @@ class LinuxUpdateInstaller implements UpdateInstaller {
     if (kind == UpdatePackageKind.deb) {
       final apt = processes.find('apt-get');
       return apt == null ? null : [apt, 'install', '-y', path];
+    }
+    if (kind == UpdatePackageKind.pacman) {
+      final pacman = processes.find('pacman');
+      return pacman == null ? null : [pacman, '-U', '--noconfirm', path];
     }
     if (processes.find('dnf') case final dnf?) {
       return [dnf, 'install', '-y', path];

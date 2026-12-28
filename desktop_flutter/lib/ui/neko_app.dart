@@ -1,4 +1,5 @@
 import '../cloud/cloud_files_client.dart';
+import '../cloud/cloud_transfers.dart';
 import '../cloud/listen_reporter.dart';
 import '../i18n/tr.dart';
 import 'dart:async';
@@ -9,31 +10,50 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../appearance_controller.dart';
+import '../asr/asr_models.dart';
+import '../asr/lyric_maker.dart';
 import '../data/account_music_repository.dart';
 import '../data/catalog_browse_repository.dart';
 import '../data/comments_repository.dart';
+import '../data/generated_lyrics.dart';
 import '../data/library_store.dart';
 import '../data/native_music_catalog.dart';
 import '../data/preferences_file.dart';
 import '../desktop_integration.dart';
 import '../deep_links.dart';
+import '../diagnostics/crash_log.dart';
 import '../domain/library.dart';
+import '../domain/lyric_source.dart' show LyricChoice;
 import '../domain/online_music.dart';
 import '../dynamic_lyrics.dart';
+import '../extensions/app_extension.dart';
+import '../extensions/extension_catalog.dart';
 import '../i18n/app_language.dart';
+import '../performance_profile.dart';
+import '../local/local_library.dart';
 import '../player_controller.dart';
 import '../search_controller.dart' as online;
 import '../site_controller.dart';
 import '../social_controller.dart';
+import '../recognize/recognize_controller.dart';
+import '../recognize/song_recognizer.dart';
+import '../spectrum/spectrum_feed.dart';
+import '../stats/stats_center.dart';
+import '../stats/stats_data.dart' show StatKind;
+import '../storage/storage_book.dart';
+import '../storage/storage_controller.dart';
+import '../storage/storage_shelves.dart';
 import '../sync/account_verifier.dart';
 import '../sync/cloud_sync_controller.dart';
 import '../sync/sync_state_store.dart';
 import '../update/update_checker.dart';
 import '../update/update_controller.dart';
+import '../wallpaper/video_wallpaper.dart';
 import 'account_music_page.dart';
 import 'app_shortcuts.dart';
 import 'catalog_browse_page.dart';
@@ -45,6 +65,7 @@ import 'library/home_page.dart';
 import 'library/library_actions.dart';
 import 'library/track_collection_page.dart';
 import 'music_videos_page.dart';
+import 'video/live/live_bar.dart';
 import 'video/video_bar.dart';
 import '../video/bili_client.dart';
 import '../video/bili_music.dart';
@@ -52,12 +73,19 @@ import 'video/video_hub.dart';
 import 'video/video_music_actions.dart';
 import 'video/video_page.dart';
 import 'cloud_files_page.dart';
+import 'cloud_sync_page.dart';
+import 'lyric_request.dart';
 import 'neko_theme.dart';
 import 'now_playing/now_playing_page.dart';
 import 'player_background.dart';
 import 'online_search_page.dart';
 import 'playback_error.dart';
+import 'local/local_media_actions.dart';
+import 'local/local_media_dialogs.dart';
+import 'local/local_media_page.dart';
 import 'plugin_subscriptions_page.dart';
+import 'recognize_page.dart';
+import 'settings/hotfix_prompts.dart';
 import 'settings/settings_page.dart';
 import 'settings/update_dialog.dart';
 import 'shell/destinations.dart';
@@ -66,9 +94,13 @@ import 'shell/queue_panel.dart';
 import 'shell/sidebar.dart';
 import 'social/publish_playlist_dialog.dart';
 import 'social/social_page.dart';
+import 'social/social_notices.dart';
 import 'social/social_profile.dart';
+import 'social/social_report.dart';
 import 'social/song_share_dialog.dart';
+import 'stats/stats_page.dart';
 import 'toast.dart';
+import 'video/simple_video_page.dart';
 import 'video/video_fullscreen.dart';
 import 'widgets/blurred_image.dart';
 import 'widgets/settings_list.dart';
@@ -103,6 +135,7 @@ class _NekoAppState extends State<NekoApp> {
   /// 关窗口、从托盘退出时，等刚改的内容写进文件再走。
   final _exit = AppLifecycleListener(
     onExitRequested: () async {
+      await StatsCenter.current?.finish().timeout(const Duration(seconds: 1), onTimeout: () {});
       await PreferencesFile.flush().timeout(const Duration(seconds: 2), onTimeout: () {});
       return AppExitResponse.exit;
     },
@@ -111,7 +144,54 @@ class _NekoAppState extends State<NekoApp> {
   @override
   void initState() {
     super.initState();
+    final source = widget.controller.onlineSource;
+    if (source is NativeMusicCatalog) appearance.wallpapers.connect(source.accounts);
     unawaited(appearance.initialize());
+  }
+
+  /// 横竖两张壁纸按窗口的形状选。
+  Size? _window;
+  void _resized(Size size) {
+    if (size == _window) return;
+    _window = size;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) appearance.wallpapers.reshape(size.width, size.height);
+    });
+  }
+
+  static bool _covered() => playerCoversWindow.value || videoFullscreen.value;
+
+  /// 壁纸。是视频时，[AppearanceController.wallpaper] 只是它静止的那一帧。
+  Widget _wallpaper(BuildContext context) {
+    final overlay = Theme.of(context).colorScheme.surfaceContainerLowest.withValues(alpha: appearance.mask);
+    // 预先算好的模糊图，不再每帧实时模糊（见 BlurredImage）
+    Widget still({required bool blur}) => BlurredImage(
+      image: ResizeImage(FileImage(File(appearance.wallpaper!)), width: 1920),
+      sigma: blur ? appearance.effectiveBlur(appearance.blur, MediaQuery.devicePixelRatioOf(context)) : 0,
+      overlay: overlay,
+      fallback: ColoredBox(color: Theme.of(context).colorScheme.surface),
+    );
+    final video = appearance.wallpaperVideo;
+    if (video == null) return still(blur: true);
+    final library = appearance.wallpapers;
+    return ListenableBuilder(
+      listenable: library,
+      builder: (context, _) {
+        // 用户自己打开了性能模式，就是要省
+        if (!library.video.play || appearance.performanceMode == PerformanceMode.on) return still(blur: true);
+        return VideoWallpaper(
+          path: video,
+          width: library.showing?.width ?? 0,
+          height: library.showing?.height ?? 0,
+          options: library.video,
+          covers: _covers,
+          covered: _covered,
+          // 视频不做模糊，暂停时也不模糊，免得来回变
+          still: still(blur: false),
+          overlay: overlay,
+        );
+      },
+    );
   }
 
   @override
@@ -160,46 +240,34 @@ class _NekoAppState extends State<NekoApp> {
           festive: appearance.festive,
         ),
         themeMode: appearance.theme,
-        builder: (context, child) => AppearanceScope(
-          controller: appearance,
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(
-                MediaQuery.textScalerOf(context).scale(1) * appearance.scale,
+        builder: (context, child) {
+          _resized(MediaQuery.sizeOf(context));
+          return AppearanceScope(
+            controller: appearance,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(
+                  MediaQuery.textScalerOf(context).scale(1) * appearance.scale,
+                ),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (wallpaper)
+                    ListenableBuilder(
+                      listenable: _covers,
+                      builder: (context, wallpaper) => Visibility.maintain(
+                        visible: !_covered(),
+                        child: wallpaper!,
+                      ),
+                      child: _wallpaper(context),
+                    ),
+                  child ?? const SizedBox(),
+                ],
               ),
             ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (wallpaper)
-                  ListenableBuilder(
-                    listenable: _covers,
-                    builder: (context, wallpaper) => Visibility.maintain(
-                      visible: !playerCoversWindow.value && !videoFullscreen.value,
-                      child: wallpaper!,
-                    ),
-                    // 预先算好的模糊图，不再每帧实时模糊（见 BlurredImage）
-                    child: BlurredImage(
-                      image: ResizeImage(
-                        FileImage(File(appearance.wallpaper!)),
-                        width: 1920,
-                      ),
-                      sigma: appearance.effectiveBlur(
-                        appearance.blur,
-                        MediaQuery.devicePixelRatioOf(context),
-                      ),
-                      overlay: Theme.of(context).colorScheme.surfaceContainerLowest
-                          .withValues(alpha: appearance.mask),
-                      fallback: ColoredBox(
-                        color: Theme.of(context).colorScheme.surface,
-                      ),
-                    ),
-                  ),
-                child ?? const SizedBox(),
-              ],
-            ),
-          ),
-        ),
+          );
+        },
         home: PlayerShell(
           controller: widget.controller,
           deepLinks: widget.deepLinks,
@@ -221,6 +289,7 @@ class PlayerShell extends StatefulWidget {
     AppLanguage? language,
     this.checkForUpdates = false,
     this.createVideoHub,
+    this.localLibrary,
   }) : language = language ?? AppLanguage();
 
   final PlayerController controller;
@@ -233,6 +302,9 @@ class PlayerShell extends StatefulWidget {
 
   /// B 站视频用哪套接口和播放器；测试里换成假的，不联网。
   final VideoHub Function(PlayerController music)? createVideoHub;
+
+  /// 这台电脑上的音乐和视频；测试里换成放好内容的。
+  final LocalLibrary? localLibrary;
 
   @override
   State<PlayerShell> createState() => _PlayerShellState();
@@ -259,6 +331,11 @@ class _PlayerShellState extends State<PlayerShell> {
   late final DesktopIntegration integration;
   late final LibraryActions actions;
   late final UpdateController updates;
+  late final StorageController storage;
+  late final StorageWatch storageWatch;
+  LyricMaker? lyricMaker;
+  AsrModels? asr;
+  late final localLibrary = widget.localLibrary ?? LocalLibrary(store: LocalLibraryFile());
 
   /// 正在放的 B 站视频；离开视频页也接着放，由底部播放条接管。
   late final videoHub =
@@ -302,6 +379,7 @@ class _PlayerShellState extends State<PlayerShell> {
       onSnack: snack,
       onNotify: (title, body, uri) =>
           unawaited(integration.notify(title, body, uri)),
+      onOpenComments: openComments,
     );
     controller.onFavoriteChanged = social.recordFavorite;
     cloudSync = CloudSyncController(
@@ -318,15 +396,32 @@ class _PlayerShellState extends State<PlayerShell> {
     );
     integration.onUri = (uri) => widget.deepLinks?.open(uri);
     integration.connectVideo(videoHub, () => videoHub.remote);
+    if (context.getInheritedWidgetOfExactType<AppearanceScope>()?.notifier case final appearance?) {
+      integration.connectFont(appearance, () => appearance.fontFamily);
+    }
+    videoHub.addListener(watchingChanged);
     unawaited(integration.initialize());
     controller.engine.onNotice = snack;
-    controller.onSleep = () => unawaited(videoHub.session?.pause());
+    controller.onSleep = () => unawaited(videoHub.pause());
     updates = UpdateController(
       store: PreferencesUpdateStore(SharedPreferencesAsync()),
     );
+    SpectrumFeed.storedFile = _storedSong;
+    if (controller.generatedLyrics case final store?) _openLyricMaker(store);
+    if (widget.checkForUpdates) unawaited(StatsCenter.open(controller));
     updates.task.onReady = offerUpdate;
     unawaited(updates.load());
-    if (widget.checkForUpdates) updates.scheduleAutoCheck(offerUpdate);
+    if (widget.checkForUpdates) {
+      final hotfix = HotfixPrompts(
+        context: () => mounted ? context : null,
+        updates: updates,
+        offer: offerUpdate,
+        busy: () => videoFullscreen.value,
+      );
+      unawaited(hotfix.start());
+      updates.scheduleAutoCheck((release) => unawaited(hotfix.found(release)));
+    }
+    _watchStorage();
     widget.language.addListener(languageChanged);
     actions = LibraryActions(
       player: controller,
@@ -335,13 +430,112 @@ class _PlayerShellState extends State<PlayerShell> {
       onDownload: controller.downloads == null
           ? null
           : (song) => unawaited(downloadSong(song)),
+      local: LocalMediaActions(
+        library: localLibrary,
+        onWatch: (track, {start = Duration.zero}) => unawaited(watchLocal(track, start: start)),
+        onListen: (track) => unawaited(controller.play([track], 0)),
+        onSend: (tracks) => unawaited(sendToCloud(tracks)),
+        onFetch: (tracks) => unawaited(fetchFromCloud(tracks)),
+        onFindMissing: (tracks) => unawaited(findMissing(tracks)),
+      ),
     );
+    controller.onCloudApplied = remindMissing;
+    unawaited(localLibrary.connect(controller).then((_) => remindMissing()));
     site.addListener(siteChanged);
     social.addListener(socialChanged);
     widget.deepLinks?.addListener(deepLinkChanged);
     widget.deepLinks?.onShow = () => unawaited(integration.showWindow());
     if (site.user != null) social.start('${site.user!['id']}');
     WidgetsBinding.instance.addPostFrameCallback((_) => deepLinkChanged());
+  }
+
+  /// 正在看视频时，视频壁纸要停下。
+  void watchingChanged() =>
+      watchingVideo.value = (videoHub.session?.playing ?? false) || (videoHub.remote?.playing ?? false);
+
+  /// 频谱要读的文件：存着的什么音质都行。正在缓存的先等一会儿，免得又从网上取一遍。
+  Future<Uri?> _storedSong(OnlineSong song) async {
+    final cache = catalog.cache;
+    for (var tries = 0; cache != null && cache.enabled && cache.busy && tries < 40; tries++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return (await cache?.find(song, '', any: true))?.uri;
+  }
+
+  void _openLyricMaker(GeneratedLyrics store) {
+    AppExtension open(ExtensionSpec? spec) => AppExtension(
+      spec: spec,
+      root: () async => Directory('${(await getApplicationSupportDirectory()).path}/extensions'),
+      sources: () => updates.preferences.sources,
+    );
+    final models = asr = AsrModels({
+      AsrModel.sense: open(asrExtension()),
+      for (final MapEntry(:key, :value) in asrMoreModels().entries) key: open(value),
+    });
+    unawaited(models.load());
+    final maker = lyricMaker = LyricMaker.instance = LyricMaker(
+      extension: models.base,
+      models: models,
+      store: store,
+      sound: _soundOf,
+      saved: catalog.savedLyrics,
+    );
+    maker.made.listen((made) {
+      if (made.outcome == LyricOutcome.done) {
+        if (made.job.choose) controller.lyricFixes.setChoice(made.job.key, LyricChoice.generated);
+        unawaited(controller.refreshLyrics(made.job.key));
+      }
+      snack(lyricsMadeMessage(made));
+    });
+  }
+
+  /// 生成歌词要听的声音：本机有就用本机的，没有就取音质最低的，省流量。
+  Future<ResolvedAudio> _soundOf(Track track) async {
+    final song = track.online;
+    if (song == null) {
+      final path = await controller.findFile(track);
+      if (path == null) throw const FileSystemException('missing');
+      return ResolvedAudio(Uri.file(path), '');
+    }
+    if (await _storedSong(song) case final stored?) return ResolvedAudio(stored, '');
+    try {
+      return await catalog.resolveDownload(song, 'standard');
+    } catch (_) {
+      return catalog.resolve(song);
+    }
+  }
+
+  void _watchStorage() {
+    final appearance = context.getInheritedWidgetOfExactType<AppearanceScope>()?.notifier;
+    final cloud = CloudTransfers.of(catalog.accounts);
+    final book = StorageBook(PreferencesStorageStore(SharedPreferencesAsync()));
+    storage = StorageController(
+      book: book,
+      cache: catalog.cache,
+      shelves: [
+        if (catalog.cache case final cache?) MusicShelf(cache: cache, player: controller),
+        if (appearance != null) WallpaperShelf(appearance.wallpapers.cache),
+        DownloadShelf(book: book, player: controller, videos: videoHub.downloads, cloud: cloud),
+        OtherShelf(
+          cacheDirectory: getApplicationCacheDirectory,
+          logs: CrashLog.current,
+          updates: updates,
+          cache: catalog.cache,
+        ),
+        AccountShelf(accounts: catalog.accounts, site: site, bili: BiliSession.instance),
+        AppShelf(dataDirectory: getApplicationSupportDirectory, logs: CrashLog.current),
+      ],
+    );
+    storageWatch = StorageWatch(
+      storage: storage,
+      player: controller,
+      cache: catalog.cache,
+      wallpapers: appearance?.wallpapers.cache,
+      videos: videoHub.downloads,
+      cloud: cloud,
+      // 只有正式启动的应用才自动清理，界面测试里构造的外壳不动文件
+      tidies: widget.checkForUpdates,
+    );
   }
 
   void siteChanged() {
@@ -358,8 +552,8 @@ class _PlayerShellState extends State<PlayerShell> {
 
   /// 外壳只显示未读数，别的变化社区页面自己会刷新。
   void socialChanged() {
-    if (!mounted || social.unread == _socialUnread) return;
-    setState(() => _socialUnread = social.unread);
+    if (!mounted || social.badge == _socialUnread) return;
+    setState(() => _socialUnread = social.badge);
   }
 
   void openChat(String userId) {
@@ -424,6 +618,9 @@ class _PlayerShellState extends State<PlayerShell> {
       }
     } else {
       widget.deepLinks?.consume();
+      if (link.notices && site.user != null) {
+        unawaited(showSocialNotices(context, social, onChat: openChat));
+      }
     }
   }
 
@@ -475,17 +672,26 @@ class _PlayerShellState extends State<PlayerShell> {
     widget.deepLinks?.onShow = null;
     controller.engine.onNotice = null;
     controller.onSleep = null;
+    controller.onCloudApplied = null;
+    localLibrary.dispose();
     searchFocus.dispose();
     listening.dispose();
     site.removeListener(siteChanged);
     social.removeListener(socialChanged);
     social.dispose();
     unawaited(dynamicLyrics.dispose());
+    videoHub.removeListener(watchingChanged);
+    watchingVideo.value = false;
+    storageWatch.dispose();
+    storage.dispose();
     videoHub.dispose();
     integration.dispose();
+    lyricMaker?.dispose();
+    asr?.dispose();
     updates.dispose();
     catalog.subscriptions?.removeListener(subscriptionChanged);
     onlineSearch.dispose();
+    _recognize?.dispose();
     cloudSync.dispose();
     site.dispose();
     super.dispose();
@@ -528,6 +734,8 @@ class _PlayerShellState extends State<PlayerShell> {
     MaterialPageRoute<void>(builder: (_) => page),
   );
 
+  void openLogin() => pushContent(CloudSyncPage(controller: cloudSync, site: site, social: social));
+
   void openComments(OnlineSong song) => pushContent(
     CommentsPage(
       repository: CommentsRepository(
@@ -537,6 +745,7 @@ class _PlayerShellState extends State<PlayerShell> {
       ),
       song: song,
       onOpenProfile: openProfile,
+      onReport: (id) => unawaited(showReportDialog(context, social, 'c$id')),
     ),
   );
 
@@ -562,6 +771,152 @@ class _PlayerShellState extends State<PlayerShell> {
     }
   }
 
+  // ---- 本地媒体 ----
+
+  Future<void> scanFolder() async {
+    final String? folder;
+    try {
+      folder = await getDirectoryPath(confirmButtonText: tr('扫描这个文件夹'));
+    } catch (_) {
+      snack(tr('文件夹选择未完成，请重试。'));
+      return;
+    }
+    if (folder != null && mounted) await _scan(() => localLibrary.addFolder(folder!));
+  }
+
+  Future<void> scanDisk() => _scan(localLibrary.addWholeDisk);
+  Future<void> rescan() => _scan(localLibrary.scan);
+
+  Future<void> _scan(Future<ScanResult?> Function() start) async {
+    navigate(const Destination(Section.local));
+    final result = await start();
+    if (result == null || !mounted) return;
+    snack(
+      [
+        result.added == 0 && result.removed == 0
+            ? tr('扫描完成，没有变化')
+            : tr('扫描完成：新增 {added} 个，移除 {removed} 个', {'added': result.added, 'removed': result.removed}),
+        if (result.matched > 0) tr('找回了歌单里的 {count} 首', {'count': result.matched}),
+        if (result.unreadable.isNotEmpty) tr('打不开 {path}', {'path': result.unreadable.join('、')}),
+      ].join(tr('，')),
+    );
+  }
+
+  /// 用上云端的歌单以后，有没找到文件的本地歌曲就问一次要不要扫描。
+  void remindMissing() {
+    // 全屏看视频时不打扰，下次再问
+    if (!mounted || videoFullscreen.value || localLibrary.scanning) return;
+    final fresh = localLibrary.takeUnasked();
+    if (fresh.isNotEmpty) unawaited(findMissing(fresh));
+  }
+
+  Future<void> findMissing(List<Track> tracks) async {
+    final choice = await askAboutMissing(context, tracks: tracks, scannedBefore: localLibrary.hasSources);
+    if (!mounted) return;
+    switch (choice) {
+      case MissingChoice.folder:
+        await scanFolder();
+      case MissingChoice.wholeDisk:
+        await scanDisk();
+      case MissingChoice.rescan:
+        await rescan();
+      case MissingChoice.cloud:
+        await fetchFromCloud(tracks);
+      case null:
+        break;
+    }
+  }
+
+  bool _signedIn() {
+    if (catalog.accounts.siteToken.isNotEmpty) return true;
+    showActionToast(
+      context,
+      tr('登录后才能用云存储。'),
+      label: tr('登录'),
+      onPressed: (_) => navigate(const Destination(Section.settings)),
+    );
+    return false;
+  }
+
+  void _cloudToast(String message) => showActionToast(
+    context,
+    message,
+    label: tr('查看'),
+    onPressed: (context) => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CloudFilesPage(accounts: catalog.accounts, social: social, player: controller),
+      ),
+    ),
+  );
+
+  Future<void> sendToCloud(List<Track> tracks) async {
+    if (!_signedIn()) return;
+    final count = await localLibrary.sendToCloud(
+      CloudTransfers.of(catalog.accounts),
+      tracks.map(localLibrary.fileOf).nonNulls,
+    );
+    if (!mounted) return;
+    count > 0 ? _cloudToast(tr('正在把 {count} 个文件传到云存储', {'count': count})) : snack(tr('文件已移动或删除，请重新扫描。'));
+  }
+
+  Future<void> fetchFromCloud(List<Track> tracks) async {
+    if (!_signedIn()) return;
+    final directory =
+        AppearanceScope.maybeOf(context)?.downloadDirectory ??
+        await getDirectoryPath(confirmButtonText: tr('下载到此文件夹'));
+    if (!mounted || directory == null) return;
+    final count = localLibrary.fetchFromCloud(CloudTransfers.of(catalog.accounts), tracks, directory);
+    if (count > 0) _cloudToast(tr('正在从云存储下载 {count} 个文件', {'count': count}));
+  }
+
+  Future<void> watchLocal(Track track, {Duration start = Duration.zero}) async {
+    final path = await controller.findFile(track);
+    if (!mounted) return;
+    if (path == null) {
+      snack(tr('这台电脑上没有这个文件。扫描本机找到它以后就能放。'));
+      return;
+    }
+    await controller.pause();
+    await videoHub.pause();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    unawaited(
+      contentNavigator.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => SimpleVideoPage(
+            id: track.path,
+            title: track.title,
+            artist: track.artist,
+            start: start,
+            volume: controller.volume,
+            onRemote: videoHub.controlMv,
+            track: track,
+            source: ({required retrying}) async => path,
+            actions: (context, position) => [
+              IconButton(
+                tooltip: tr('只听声音'),
+                onPressed: () {
+                  final at = position();
+                  Navigator.pop(context);
+                  unawaited(controller.playFrom([track], 0, at));
+                },
+                icon: const Icon(Icons.headphones_rounded),
+              ),
+              IconButton(
+                tooltip: tr('文件信息'),
+                onPressed: () => showFileInfo(track),
+                icon: const Icon(Icons.info_outline_rounded),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void showFileInfo(Track track) =>
+      unawaited(showMediaInfo(context, track, path: localLibrary.fileOf(track)?.path));
+
   Future<void> downloadSong(OnlineSong song) async {
     final downloads = controller.downloads;
     if (downloads == null) return;
@@ -579,7 +934,8 @@ class _PlayerShellState extends State<PlayerShell> {
         context: context,
         builder: (context) => DownloadQualityDialog(
           load: (accept) => catalog.downloadable(song, accept: accept),
-          requiresConfirmation: song.provider.gateway != null,
+          requiresConfirmation: song.provider.gateway != null && catalog.cit?.handles(song) != true,
+          verified: catalog.cit?.handles(song) != true,
         ),
       );
       if (!mounted || quality == null) return;
@@ -672,6 +1028,8 @@ class _PlayerShellState extends State<PlayerShell> {
                 ? null
                 : (song) => unawaited(downloadSong(song)),
             onWatchVideo: watchVideo,
+            onWatchLocal: (track) => unawaited(watchLocal(track, start: controller.position)),
+            onFileInfo: showFileInfo,
           ),
           transitionsBuilder: reduceMotion
               ? (_, _, _, child) => child
@@ -741,9 +1099,55 @@ class _PlayerShellState extends State<PlayerShell> {
     }
   }
 
+  RecognizeController? _recognize;
+
+  void openRecognize() {
+    final recognize = _recognize ??= RecognizeController(hush: _hush)..load();
+    pushContent(RecognizePage(controller: recognize, onPlay: playRecognized, onSearch: searchRecognized));
+  }
+
+  /// 用麦克风听之前先让自己安静，免得认出来的是自己放的；返回的函数用来接着放。
+  VoidCallback? _hush() {
+    final video = videoHub.remote;
+    if (video != null && video.playing) {
+      unawaited(video.pause());
+      return () => identical(videoHub.remote, video) ? unawaited(video.play()) : null;
+    }
+    if (!controller.playing) return null;
+    unawaited(controller.pause());
+    return () => unawaited(controller.resume());
+  }
+
+  Future<bool> playRecognized(RecognizedSong song) async {
+    for (final provider in const [MusicProvider.netease, MusicProvider.kugou]) {
+      try {
+        final match = closestSong((await catalog.search(provider, song.query, 1)).songs, song);
+        if (match == null) continue;
+        final track = Track.fromOnline(match);
+        final (queue, index) = insertIntoQueue(controller.queue, controller.queueIndex, [track], track);
+        await controller.play(queue, index);
+        return true;
+      } catch (_) {
+        // 换一家再找
+      }
+    }
+    return false;
+  }
+
+  void searchRecognized(RecognizedSong song) {
+    navigate(const Destination(Section.discover));
+    unawaited(onlineSearch.search(song.query));
+  }
+
   Widget searchPage() => OnlineSearchPage(
     controller: onlineSearch,
+    onRecognize: openRecognize,
     focusNode: searchFocus,
+    cit: catalog.cit,
+    onLogin: openLogin,
+    onSponsor: () => pushContent(
+      CloudFilesPage(accounts: catalog.accounts, social: social, player: controller, onLogin: openLogin, sponsor: true),
+    ),
     subscriptions: catalog.subscriptions,
     onSubscriptions: catalog.subscriptions == null
         ? null
@@ -785,7 +1189,7 @@ class _PlayerShellState extends State<PlayerShell> {
         ),
         pauseMusic: () async {
           await controller.pause();
-          await videoHub.session?.pause();
+          await videoHub.pause();
         },
       ),
     ),
@@ -831,6 +1235,8 @@ class _PlayerShellState extends State<PlayerShell> {
       language: widget.language,
       social: social,
       updates: updates,
+      storage: storage,
+      models: asr,
     ),
     _ => collectionPage(destination),
   };
@@ -855,6 +1261,27 @@ class _PlayerShellState extends State<PlayerShell> {
         onPublish: publishPlaylist,
         published: social.playlists.published?.containsKey(target.playlistId) ?? false,
       ),
+    ),
+    Section.stats => StatsPage(
+      onOpenSongs: (songs, index) => unawaited(controller.play(songs, index)),
+      onOpenVideo: (context, item) {
+        if (item.playable case final track?) {
+          unawaited(watchLocal(track));
+        } else {
+          videoHub.openVideo(
+            context,
+            BiliVideo(bvid: item.key.substring(StatKind.video.prefix.length), aid: 0, title: item.name, cover: item.cover, upName: item.artist),
+          );
+        }
+      },
+    ),
+    Section.local => LocalMediaPage(
+      library: localLibrary,
+      actions: actions,
+      onAddFolder: () => unawaited(scanFolder()),
+      onScanDisk: () => unawaited(scanDisk()),
+      onRescan: () => unawaited(rescan()),
+      onImport: importMusic,
     ),
     Section.downloads when controller.downloads != null => DownloadsPage(
       controller: controller.downloads!,
@@ -948,7 +1375,16 @@ class _PlayerShellState extends State<PlayerShell> {
           // 谁最后开始放，底部就显示谁
           final bar = ListenableBuilder(
             listenable: videoHub,
-            builder: (context, _) => videoHub.showVideo
+            builder: (context, _) => videoHub.showVideo && videoHub.live != null
+                ? LiveBar(
+                    hub: videoHub,
+                    session: videoHub.live!,
+                    onOpen: () {
+                      final navigator = contentNavigator.currentState;
+                      if (navigator != null) videoHub.showLivePage(navigator);
+                    },
+                  )
+                : videoHub.showVideo
                 ? VideoBar(
                     hub: videoHub,
                     onOpenPlayer: () => unawaited(openVideoAsMusic()),
@@ -1002,13 +1438,13 @@ class _PlayerShellState extends State<PlayerShell> {
                   ])
                     NavigationDestination(
                       icon: Badge(
-                        isLabelVisible: section == Section.social && social.unread > 0,
-                        label: Text('${social.unread}'),
+                        isLabelVisible: section == Section.social && social.badge > 0,
+                        label: Text('${social.badge}'),
                         child: Icon(section.icon),
                       ),
                       selectedIcon: Badge(
-                        isLabelVisible: section == Section.social && social.unread > 0,
-                        label: Text('${social.unread}'),
+                        isLabelVisible: section == Section.social && social.badge > 0,
+                        label: Text('${social.badge}'),
                         child: Icon(section.selectedIcon),
                       ),
                       label: section.label,
@@ -1044,7 +1480,7 @@ class _PlayerShellState extends State<PlayerShell> {
                                 collapsed: collapsed,
                                 showDownloads: controller.downloads != null,
                                 showPlatform: true,
-                                socialUnread: social.unread,
+                                socialUnread: social.badge,
                                 accountLabel: site.user == null
                                     ? null
                                     : '${site.user!['nickname'] ?? site.user!['username'] ?? ''}',
@@ -1159,6 +1595,8 @@ class LibraryOverviewPage extends StatelessWidget {
               (Section.favorites, '${player.favorites.length}'),
               (Section.recent, null),
               (Section.all, '${player.tracks.length}'),
+              (Section.local, null),
+              (Section.stats, null),
               if (showDownloads) (Section.downloads, null),
               (Section.platform, null),
             ])

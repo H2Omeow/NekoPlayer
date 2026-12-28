@@ -60,6 +60,23 @@ class UpdateCheckerTest {
         assertEquals("https://github.com/H2Omeow/NekoPlayer/releases/tag/v1.5.3", r.pageUrl)
     }
 
+    /** 4.4 的安装包在单独的预发布里；以后万一放到一起，别的手机也不能拿错。 */
+    @Test
+    fun kitkatHasItsOwnPackage() {
+        val apks = listOf(
+            """{"name": "NekoPlayer-v1.5.3-android4.4.apk", "browser_download_url": "https://dl/kitkat.apk"}""",
+            """{"name": "NekoPlayer-v1.5.3.apk", "browser_download_url": "https://dl/app.apk"}"""
+        )
+        for (assets in listOf(apks, apks.reversed())) {
+            val body = """{"tag_name":"v1.5.3","assets":[${assets.joinToString()}]}"""
+            assertEquals("https://dl/app.apk", UpdateChecker.parse(body).apkUrl)
+        }
+        val update = UpdateChecker.parse(release, kitkat = true)
+        assertEquals("${UpdateChecker.REPO_URL}/releases/download/android4.4-v1.5.3/NekoPlayer-v1.5.3-android4.4.apk", update.apkUrl)
+        assertEquals(0L, update.apkSize)
+        assertEquals("", update.apkSha256)
+    }
+
     @Test
     fun missingApkFallsBackToPage() {
         val r = UpdateChecker.parse("""{"tag_name":"v1.6.0","html_url":"https://page","assets":[]}""")

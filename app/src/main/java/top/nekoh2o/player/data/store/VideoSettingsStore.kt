@@ -27,7 +27,9 @@ data class DanmakuSettings(
     val smartOcclusion: Boolean = false,
     val mergeDuplicate: Boolean = true,
     val fontFamily: String = "system",
-    val blockWords: List<String> = emptyList()
+    val blockWords: List<String> = emptyList(),
+    /** 高级弹幕：别人编排好位置和动作的文字，有时会挡住画面。 */
+    val showAdvanced: Boolean = true
 ) {
     fun normalized(): DanmakuSettings = copy(
         opacity = opacity.coerceIn(0.15f, 1f),
@@ -45,8 +47,7 @@ data class DanmakuSettings(
 data class PlayerSettings(
     val defaultQuality: Int = 80,
     val defaultSpeed: Float = 1f,
-    val doubleTapSeekSec: Int = 10,
-    val longPressSpeed: Float = 2f,
+    val longPressSpeed: Float = 3f,
     val autoFullscreen: Boolean = true,
     val autoPlayNext: Boolean = true,
     val rememberProgress: Boolean = true,
@@ -65,7 +66,6 @@ data class PlayerSettings(
 ) {
     fun normalized(): PlayerSettings = copy(
         defaultSpeed = defaultSpeed.coerceIn(0.5f, 2f),
-        doubleTapSeekSec = doubleTapSeekSec.coerceIn(5, 30),
         // 1 是关闭长按倍速
         longPressSpeed = if (longPressSpeed <= 1f) 1f else longPressSpeed.coerceIn(1.5f, 4f),
         gestureSensitivity = gestureSensitivity.coerceIn(0.5f, 2f),
@@ -77,8 +77,12 @@ data class PlayerSettings(
 @Serializable
 data class VideoSettings(
     val danmaku: DanmakuSettings = DanmakuSettings(),
-    val player: PlayerSettings = PlayerSettings()
-)
+    val player: PlayerSettings = PlayerSettings(),
+    /** 存的时候默认值是哪一版的；3.0.0 以前存的没有这一项。 */
+    val revision: Int = 1
+) {
+    fun normalized(): VideoSettings = VideoSettings(danmaku.normalized(), player.normalized())
+}
 
 /** 视频模块的本地偏好。单独一个文件，避免和音乐设置互相影响。 */
 class VideoSettingsStore(context: Context) {
@@ -93,8 +97,10 @@ class VideoSettingsStore(context: Context) {
         val raw = prefs.getString(KEY, null) ?: return VideoSettings()
         return runCatching {
             val saved = named(StoredJson.parseToJsonElement(raw).jsonObject)
-            StoredJson.decodeFromJsonElement(VideoSettings.serializer(), saved)
-                .let { VideoSettings(it.danmaku.normalized(), it.player.normalized()) }
+            val read = StoredJson.decodeFromJsonElement(VideoSettings.serializer(), saved).normalized()
+            // 3.0.0 起长按默认 3 倍速，以前存下的默认值 2 跟着改；以后用户自己选的 2 不动
+            if (REVISION in saved || read.player.longPressSpeed != 2f) read
+            else read.copy(player = read.player.copy(longPressSpeed = PlayerSettings().longPressSpeed))
         }.getOrDefault(VideoSettings())
     }
 
@@ -109,7 +115,7 @@ class VideoSettingsStore(context: Context) {
     )
 
     fun save(settings: VideoSettings) {
-        val normalized = VideoSettings(settings.danmaku.normalized(), settings.player.normalized())
+        val normalized = settings.normalized()
         prefs.edit().putString(KEY, StoredJson.encodeToString(VideoSettings.serializer(), normalized)).apply()
         _state.value = normalized
     }
@@ -132,6 +138,7 @@ class VideoSettingsStore(context: Context) {
 
     private companion object {
         const val KEY = "settings_json"
+        const val REVISION = "revision"
 
         val OLD_DANMAKU = listOf(
             "enabled", "opacity", "fontScale", "speed", "area", "density", "bold", "strokeWidth", "shadow",

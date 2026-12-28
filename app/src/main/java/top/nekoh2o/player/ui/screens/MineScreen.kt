@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens
 
+import top.nekoh2o.player.data.net.clearAll
 import top.nekoh2o.player.ui.components.RegisterAccountButton
 import androidx.activity.compose.BackHandler
 
@@ -24,8 +25,10 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
@@ -36,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.nekoh2o.player.AppPage
+import top.nekoh2o.player.AppPages
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.ui.PlayerViewModel
@@ -53,6 +58,12 @@ import top.nekoh2o.player.ui.components.SettingsTile
 import top.nekoh2o.player.ui.components.SongActions
 import top.nekoh2o.player.ui.components.SongRow
 import top.nekoh2o.player.ui.components.songKey
+import top.nekoh2o.player.ui.local.LocalAsk
+import top.nekoh2o.player.ui.local.LocalMediaScreen
+import top.nekoh2o.player.ui.local.LocalMediaState
+import top.nekoh2o.player.ui.local.MissingSongsNotice
+import top.nekoh2o.player.ui.local.within
+import top.nekoh2o.player.ui.screens.stats.StatsScreen
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -74,12 +85,18 @@ class MineCallbacks(
     val onKugou: () -> Unit,
     val onCloudSync: () -> Unit,
     val onCloudFiles: () -> Unit,
+    val onLocalMedia: () -> Unit,
+    val onStats: () -> Unit,
+    /** 把本地歌曲传到云存储。 */
+    val onSendLocal: (List<Song>) -> Unit,
+    /** 找回不在这台手机上的歌。 */
+    val onFindLocal: (List<Song>) -> Unit,
     val onOpenPlaylist: (Playlist) -> Unit,
     val onCreatePlaylist: () -> Unit,
     val onDeletePlaylist: (Playlist) -> Unit
 )
 
-private enum class MinePage { HOME, SETTINGS, NETEASE, KUGOU, KUGOU_LOGIN, CLOUD_SYNC, CLOUD_FILES }
+private enum class MinePage { HOME, SETTINGS, NETEASE, KUGOU, KUGOU_LOGIN, CLOUD_SYNC, CLOUD_FILES, LOCAL, STATS }
 
 @Composable
 fun MineScreen(
@@ -92,16 +109,30 @@ fun MineScreen(
     onCloudShareOpened: () -> Unit = {},
     /** 直接去看云存储的「额度」。 */
     cloudQuota: Boolean = false,
-    onCloudQuotaOpened: () -> Unit = {}
+    onCloudQuotaOpened: () -> Unit = {},
+    /** 直接去看云存储的「赞赏」。 */
+    cloudSponsor: Boolean = false,
+    onCloudSponsorOpened: () -> Unit = {}
 ) {
     val state by vm.ui.collectAsState()
     val sync by vm.cloudSync.state.collectAsState()
     val social by vm.socialVm.state.collectAsState()
+    val local by vm.localMedia.state.collectAsState()
     val published = social.published?.keys.orEmpty()
     var page by rememberSaveable { mutableStateOf(MinePage.HOME) }
-    LaunchedEffect(cloudShare, cloudQuota) { if (cloudShare != null || cloudQuota) page = MinePage.CLOUD_FILES }
+    LaunchedEffect(cloudShare, cloudQuota, cloudSponsor) { if (cloudShare != null || cloudQuota || cloudSponsor) page = MinePage.CLOUD_FILES }
     // 记编号不记位置：云端同步过来时歌单的顺序可能变
     var openedPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
+    val wanted = AppPages.request
+    LaunchedEffect(wanted) {
+        page = when (wanted) {
+            AppPage.STATS -> MinePage.STATS
+            AppPage.FAVORITES -> MinePage.HOME
+            else -> return@LaunchedEffect
+        }
+        openedPlaylist = null
+        AppPages.request = null
+    }
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Playlist?>(null) }
@@ -113,7 +144,7 @@ fun MineScreen(
     }
 
     when {
-        page == MinePage.SETTINGS -> SettingsScreen(vm) { page = MinePage.HOME }
+        page == MinePage.SETTINGS -> SettingsScreen(vm, onStartSsoLogin) { page = MinePage.HOME }
         page == MinePage.NETEASE -> NeteaseScreen(vm) { page = MinePage.HOME }
         page == MinePage.KUGOU_LOGIN -> KugouLoginScreen(vm) { page = MinePage.HOME }
         page == MinePage.KUGOU -> KugouAccountScreen(
@@ -127,12 +158,21 @@ fun MineScreen(
             sharedToken = cloudShare,
             onSharedOpened = onCloudShareOpened,
             showQuota = cloudQuota,
-            onQuotaShown = onCloudQuotaOpened
+            onQuotaShown = onCloudQuotaOpened,
+            showSponsor = cloudSponsor,
+            onSponsorShown = onCloudSponsorOpened
         ) { page = MinePage.HOME }
+        page == MinePage.LOCAL -> LocalMediaScreen(
+            vm.localMedia, state.current, actions, onWatch = { vm.watchLocal(it) }
+        ) { page = MinePage.HOME }
+        page == MinePage.STATS -> StatsScreen(vm::openStat) { page = MinePage.HOME }
         opened != null -> PlaylistDetail(
             playlist = opened,
             actions = actions,
             published = opened.id in published,
+            local = local,
+            onSend = vm.localMedia::send,
+            onFind = { vm.localMedia.ask(LocalAsk.Missing(it)) },
             onPublish = { vm.socialVm.openPublish(opened.id) },
             onRemove = { index, song -> vm.removeFromPlaylist(opened.id, index, song) },
             onBack = { openedPlaylist = null }
@@ -149,12 +189,12 @@ fun MineScreen(
             actions = actions,
             published = published,
             frame = social.preferences?.frame,
+            local = local,
             callbacks = remember(vm) {
                 MineCallbacks(
                     onLogin = onStartSsoLogin,
                     onLogout = {
-                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                        android.webkit.CookieManager.getInstance().flush()
+                        android.webkit.CookieManager.getInstance().clearAll()
                         vm.logout()
                     },
                     onSettings = { page = MinePage.SETTINGS },
@@ -162,6 +202,10 @@ fun MineScreen(
                     onKugou = { page = MinePage.KUGOU },
                     onCloudSync = { page = MinePage.CLOUD_SYNC },
                     onCloudFiles = { page = MinePage.CLOUD_FILES },
+                    onLocalMedia = { page = MinePage.LOCAL },
+                    onStats = { page = MinePage.STATS },
+                    onSendLocal = vm.localMedia::send,
+                    onFindLocal = { vm.localMedia.ask(LocalAsk.Missing(it)) },
                     onOpenPlaylist = { openedPlaylist = it.id },
                     onCreatePlaylist = { creating = true },
                     onDeletePlaylist = { deleting = it }
@@ -207,8 +251,11 @@ fun MineContent(
     /** 公开着的歌单编号。 */
     published: Set<String> = emptySet(),
     /** 自己戴着的头像框。 */
-    frame: String? = null
+    frame: String? = null,
+    local: LocalMediaState = LocalMediaState()
 ) {
+    val localCount = local.library.run { music.size + videos.size }
+    val files = remember(state.favorites, local) { local.within(state.favorites) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
         item {
             ScreenHeader(tr("我的")) {
@@ -256,6 +303,18 @@ fun MineContent(
                     value = tr("文件、分享与额度"),
                     onClick = callbacks.onCloudFiles
                 )
+                SettingsTile(
+                    title = tr("本地媒体"),
+                    icon = Icons.Outlined.FolderOpen,
+                    value = if (localCount > 0) tr("{count} 个文件", "count" to localCount) else tr("扫描音乐和视频"),
+                    onClick = callbacks.onLocalMedia
+                )
+                SettingsTile(
+                    title = tr("统计"),
+                    icon = Icons.Outlined.BarChart,
+                    value = tr("听歌和看视频"),
+                    onClick = callbacks.onStats
+                )
             }
         }
         item {
@@ -272,10 +331,19 @@ fun MineContent(
                 state.history, state, actions,
                 empty = { EmptyState(Icons.Filled.History, tr("还没有播放记录"), description = tr("播放过的歌曲会出现在这里。")) }
             )
-            LibraryTab.FAVORITES -> songList(
-                state.favorites, state, actions,
-                empty = { EmptyState(Icons.Filled.FavoriteBorder, tr("还没有收藏"), description = tr("点歌曲旁的心形即可收藏。")) }
-            )
+            LibraryTab.FAVORITES -> {
+                if (files.missing.isNotEmpty()) item { MissingSongsNotice(files.missing, callbacks.onFindLocal) }
+                if (files.unsent.isNotEmpty()) item {
+                    TextButton(onClick = { callbacks.onSendLocal(files.unsent) }, modifier = Modifier.padding(horizontal = NekoSpace.sm)) {
+                        Icon(Icons.Outlined.CloudUpload, null, Modifier.padding(end = NekoSpace.xs).size(18.dp))
+                        Text(tr("把 {count} 首本地歌曲传到云存储", "count" to files.unsent.size))
+                    }
+                }
+                songList(
+                    state.favorites, state, actions,
+                    empty = { EmptyState(Icons.Filled.FavoriteBorder, tr("还没有收藏"), description = tr("点歌曲旁的心形即可收藏。")) }
+                )
+            }
             LibraryTab.PLAYLISTS -> playlistList(state.playlists, published, callbacks)
         }
     }
@@ -355,7 +423,7 @@ private fun LazyListScope.songList(
 }
 
 @Composable
-private fun PlayAllRow(count: Int, onPlayAll: () -> Unit) {
+internal fun PlayAllRow(count: Int, onPlayAll: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.xs),
         verticalAlignment = Alignment.CenterVertically
@@ -429,12 +497,21 @@ private fun PlaylistDetail(
     playlist: Playlist,
     actions: SongActions,
     published: Boolean,
+    local: LocalMediaState,
+    /** 把里面的本地歌曲传到云存储。 */
+    onSend: (List<Song>) -> Unit,
+    /** 找回不在这台手机上的歌。 */
+    onFind: (List<Song>) -> Unit,
     onPublish: () -> Unit,
     onRemove: (Int, Song) -> Unit,
     onBack: () -> Unit
 ) {
+    val files = remember(playlist, local) { local.within(playlist.songs) }
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(playlist.name, onBack) {
+            if (files.unsent.isNotEmpty()) IconButton(onClick = { onSend(files.unsent) }) {
+                Icon(Icons.Outlined.CloudUpload, tr("把 {count} 首本地歌曲传到云存储", "count" to files.unsent.size))
+            }
             IconButton(onClick = onPublish) {
                 Icon(
                     Icons.Outlined.Public,
@@ -444,6 +521,7 @@ private fun PlaylistDetail(
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
+            if (files.missing.isNotEmpty()) item { MissingSongsNotice(files.missing, onFind) }
             if (playlist.songs.isEmpty()) {
                 item { EmptyState(Icons.AutoMirrored.Filled.QueueMusic, tr("歌单是空的"), description = tr("在歌曲菜单中选择「加入歌单」。")) }
             } else {

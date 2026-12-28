@@ -20,6 +20,16 @@ class VideoSurface {
   final Widget view;
 }
 
+/// 音量面板要用到的几样；点播和直播各有一份。
+abstract interface class VolumeOwner {
+  double get volume;
+  void setVolume(double value);
+
+  /// 开始和结束拖音量滑块。
+  void holdVolume();
+  void releaseVolume();
+}
+
 typedef VideoSurfaceFactory = VideoSurface Function({required VoidCallback onOutputError});
 
 /// 正式使用的播放器：libmpv + 桌面端的视频输出（Windows 默认硬件解码、零拷贝）。

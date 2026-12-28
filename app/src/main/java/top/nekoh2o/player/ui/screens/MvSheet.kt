@@ -32,9 +32,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.nekoh2o.player.audio.TempoRenderersFactory
 import top.nekoh2o.player.data.repo.MusicVideo
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.repo.MvRepository
+import top.nekoh2o.player.data.stats.StatsCenter
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.ui.components.EmptyState
@@ -66,7 +68,10 @@ fun MvSheet(
     var page by remember { mutableIntStateOf(1) }
     var more by remember { mutableStateOf(false) }
 
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember {
+        ExoPlayer.Builder(context, TempoRenderersFactory(context)).build()
+            .also { StatsCenter.follow(it) { selected?.let(StatsCenter::video) } }
+    }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(url) {
         url?.let {

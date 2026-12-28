@@ -170,6 +170,10 @@ internal fun VideoTaskRow(task: VideoDownloadTask, onRetry: () -> Unit, onRemove
                 style = MaterialTheme.typography.bodySmall,
                 color = if (task.phase == VideoDownloadPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // 视频下好了，只差字幕
+            if (task.phase == VideoDownloadPhase.DONE && task.error != null) {
+                Text(task.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             if (task.phase == VideoDownloadPhase.DOWNLOADING && task.total > 0) {
                 Spacer(Modifier.height(4.dp))
                 LinearProgressIndicator(

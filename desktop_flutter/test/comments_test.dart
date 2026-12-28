@@ -310,6 +310,29 @@ void main() {
     },
   );
 
+  testWidgets('本站评论里别人的能举报，自己的不能', (tester) async {
+    final reported = <String>[];
+    final repository = CommentsRepository(
+      CommentCatalog(),
+      site: SiteClient(
+        transport: (_) async => {
+          'code': 200,
+          'comments': [
+            {'id': '7', 'userName': '甲', 'content': '别人写的'},
+            {'id': '8', 'userName': '乙', 'content': '我写的', 'owned': true},
+          ],
+          'total': 2,
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: CommentsPage(repository: repository, song: song, onReport: reported.add)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('举报'));
+    expect(reported, ['7']);
+  });
+
   testWidgets('点赞、回复、删除只改那一条，翻到哪里还在哪里', (tester) async {
     final catalog = CommentCatalog();
     await catalog.accounts.update(siteToken: 'site-token-valid-123');

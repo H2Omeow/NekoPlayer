@@ -5,7 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.BgSource
 import top.nekoh2o.player.data.model.FestivalTheme
+import top.nekoh2o.player.data.model.LyricStyle
+import top.nekoh2o.player.data.model.SpectrumSettings
 import top.nekoh2o.player.data.store.SettingsStore
+import top.nekoh2o.player.playback.FloatingLyricState
 
 /**
  * 设置管理 ViewModel
@@ -148,6 +151,23 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         val updated = current.copy(floatingLyricShowTranslation = enabled)
         settingsStore.save(updated)
         return updated
+    }
+
+    fun setFloatingLyricStyle(style: LyricStyle, current: AppSettings): AppSettings {
+        val updated = current.copy(floatingLyricStyle = style)
+        settingsStore.save(updated)
+        return updated
+    }
+
+    fun setSpectrum(spectrum: SpectrumSettings, current: AppSettings): AppSettings {
+        val updated = current.copy(spectrum = spectrum)
+        settingsStore.save(updated)
+        return updated
+    }
+
+    fun resetFloatingLyricPosition() {
+        settingsStore.floatingLyricPosition = null
+        FloatingLyricState.resetPosition.tryEmit(Unit)
     }
 
     // ==================== 下载目录 ====================

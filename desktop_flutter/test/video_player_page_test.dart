@@ -12,6 +12,7 @@ import 'package:nekoplayer_desktop/ui/video/video_fullscreen.dart';
 import 'package:nekoplayer_desktop/ui/video/video_hub.dart';
 import 'package:nekoplayer_desktop/ui/video/video_player_controls.dart';
 import 'package:nekoplayer_desktop/ui/video/video_player_page.dart';
+import 'package:nekoplayer_desktop/ui/video/video_stage.dart';
 import 'package:nekoplayer_desktop/ui/video/video_watch_layout.dart';
 import 'package:nekoplayer_desktop/ui/video/video_watch_widgets.dart';
 import 'package:nekoplayer_desktop/ui/video/video_widgets.dart';
@@ -307,6 +308,42 @@ void main() {
     });
   });
 
+  testWidgets('视频信息没到时，页面、推荐、评论都已经在了', (tester) async {
+    final client = FakeBiliClient()..detailGate = Completer<void>();
+    await openPage(tester, const Size(1344, 804), client: client);
+    expect(client.detailCalls, hasLength(1));
+    expect(player.opened, 0);
+    expect(find.text(sampleVideo.title), findsOneWidget);
+    expect(find.text(sampleVideo.upName), findsWidgets);
+    expect(find.byType(RelatedVideoTile), findsWidgets);
+    expect(client.requestsTo('/x/v2/reply/main'), hasLength(1));
+    client.detailGate!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(player.opened, 1);
+    expect(client.requestsTo('/x/v2/reply/main'), hasLength(1), reason: '信息到了不用重取评论');
+    expect(find.text('9.6万'), findsOneWidget, reason: '点赞数补上了');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('画面出来之前垫着封面', (tester) async {
+    await openPage(tester, const Size(1344, 804));
+    Finder poster() => find.descendant(
+      of: find.byType(VideoStage),
+      matching: find.byWidgetPredicate((widget) => widget is Image && widget.colorBlendMode == BlendMode.srcATop),
+    );
+    expect(poster(), findsNothing);
+    unawaited(hub.session!.open(sampleVideos(1).single));
+    await tester.pump();
+    expect(poster(), findsOneWidget);
+    await tester.pump();
+    player.emit(duration: const Duration(seconds: 200), position: const Duration(milliseconds: 30));
+    await tester.pump();
+    await tester.pump();
+    expect(poster(), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   group('控制', () {
     testWidgets('键盘快捷键', (tester) async {
       await openPage(tester, const Size(1344, 804));
@@ -328,6 +365,44 @@ void main() {
       expect(player.volumes.last, 95, reason: '取消静音回到原来的音量');
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('音量 95%'), findsNothing);
+    });
+
+    testWidgets('按住右方向键或画面 3 倍速，松开恢复', (tester) async {
+      await openPage(tester, const Size(1344, 804));
+      hub.session!.setRate(1.25);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      expect(player.rates.last, 1.25);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(player.rates.last, 3);
+      expect(find.text('3.0× 倍速播放中'), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(player.rates.last, 1.25);
+      expect(find.text('3.0× 倍速播放中'), findsNothing);
+      expect(player.seeks, isEmpty, reason: '按住过就不再当成前进 10 秒');
+
+      final press = await tester.startGesture(tester.getCenter(find.byType(FakeVideoView)));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(player.rates.last, 3);
+      await press.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(player.rates.last, 1.25);
+      expect(player.toggled, 0, reason: '长按不算点击');
+      expect(store.settings.rate, 1.25);
+    });
+
+    testWidgets('按着右方向键时焦点去了别处，倍速照样恢复', (tester) async {
+      await openPage(tester, const Size(1344, 804));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      expect(player.rates.last, 3);
+      await tester.tap(find.descendant(of: find.byType(DanmakuInput), matching: find.byType(TextField)));
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      expect(player.rates.last, 1);
+      expect(player.seeks, isEmpty);
     });
 
     testWidgets('正在输入弹幕时按键不当快捷键，点回画面后恢复', (tester) async {

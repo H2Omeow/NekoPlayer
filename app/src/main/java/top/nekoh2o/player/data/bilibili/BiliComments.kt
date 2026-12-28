@@ -4,7 +4,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** 一条评论最多这么多字，超过的接口会拒绝。 */
 const val COMMENT_MAX_LENGTH = 1000
@@ -25,14 +28,16 @@ internal fun JsonElement?.int(vararg path: String): Int = long(*path).toInt()
 internal fun JsonElement?.flag(vararg path: String): Boolean = text(*path).let { it == "true" || it == "1" }
 
 internal fun JsonElement?.list(vararg path: String): List<JsonElement> =
-    (at(*path) as? JsonArray).orEmpty().filter { it is JsonObject || it is JsonPrimitive }
+    (at(*path) as? JsonArray).orEmpty()
 
-/** 取 `data`；`code` 不为 0 时抛出接口给的原因。 */
+/** 取 `data`；`code` 不为 0 时抛出接口给的原因。被风控时 `code` 也可能是 0，`data` 里只剩一张凭证。 */
 internal suspend fun BiliClient.data(url: String): JsonElement? {
     val root = json.parseToJsonElement(getJson(url))
     val code = root.int("code")
     if (code != 0) throw BiliHttpException(code, root.text("message"))
-    return root.at("data")
+    val data = root.at("data")
+    if (data is JsonObject && data.size == 1 && data.text("v_voucher").isNotEmpty()) throw BiliHttpException(-352, "v_voucher")
+    return data
 }
 
 // ==================== 评论 ====================
@@ -55,6 +60,7 @@ private fun BiliReply.toItem(upMid: Long, pinned: Boolean = false): CommentItem 
     upReplied = upAction.reply,
     location = control.location,
     emotes = content.emote.mapValues { BiliClient.normalizeUrl(it.value.url) }.filterValues { it.isNotEmpty() },
+    animatedEmotes = content.emote.mapValues { BiliClient.normalizeUrl(it.value.gif) }.filterValues { it.isNotEmpty() },
     pictures = content.pictures.filter { it.src.isNotEmpty() }
         .map { BiliPicture(BiliClient.normalizeUrl(it.src), it.width, it.height) },
     replyCount = rcount,
@@ -104,7 +110,9 @@ suspend fun BiliClient.likeComment(aid: Long, rpid: Long, liked: Boolean): Boole
     )
 
 /** 发评论；[root]、[parent] 不为 0 时是回复（root = 最上层那条，parent = 直接回复的那条）。 */
-suspend fun BiliClient.postComment(aid: Long, message: String, root: Long = 0, parent: Long = 0): CommentItem? {
+suspend fun BiliClient.postComment(
+    aid: Long, message: String, root: Long = 0, parent: Long = 0, pictures: List<UploadedPicture> = emptyList()
+): CommentItem? {
     val fields = buildMap {
         put("type", REPLY_TYPE_VIDEO)
         put("oid", aid.toString())
@@ -114,6 +122,14 @@ suspend fun BiliClient.postComment(aid: Long, message: String, root: Long = 0, p
             put("root", root.toString())
             put("parent", (if (parent != 0L) parent else root).toString())
         }
+        if (pictures.isNotEmpty()) put("pictures", buildJsonArray {
+            for (picture in pictures) addJsonObject {
+                put("img_src", picture.url)
+                put("img_width", picture.width)
+                put("img_height", picture.height)
+                put("img_size", picture.sizeKb)
+            }
+        }.toString())
     }
     val text = submit("https://api.bilibili.com/x/v2/reply/add", fields)
     return json.decodeFromString<BiliResp<BiliReplyAddData>>(text).data?.reply?.toItem(upMid = 0)

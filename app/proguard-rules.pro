@@ -34,3 +34,6 @@
 # 播放状态保存使用 Gson 序列化 List<Song>，必须保留 Song 的所有字段
 -keep class top.nekoh2o.player.data.model.Song { *; }
 -keep class top.nekoh2o.player.data.model.BgSource { *; }
+
+# ===== 语音识别扩展：下载来的 .so 按名字找这些类、字段和方法 =====
+-keep class com.k2fsa.sherpa.onnx.** { *; }

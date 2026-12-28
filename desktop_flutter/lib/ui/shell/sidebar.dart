@@ -134,6 +134,8 @@ class Sidebar extends StatelessWidget {
                   Section.all,
                   trailing: collapsed ? null : '${player.tracks.length}',
                 ),
+                item(Section.local),
+                item(Section.stats),
                 if (showDownloads) item(Section.downloads),
                 if (showPlatform) item(Section.platform),
                 heading(

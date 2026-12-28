@@ -30,6 +30,7 @@ class SongRow extends StatefulWidget {
     required this.subtitle,
     this.artwork,
     this.artworkSeed,
+    this.artworkIcon = Icons.music_note_rounded,
     this.index,
     this.album,
     this.playing = false,
@@ -44,6 +45,7 @@ class SongRow extends StatefulWidget {
   final String subtitle;
   final String? artwork;
   final String? artworkSeed;
+  final IconData artworkIcon;
   final int? index;
   /// 专辑列。为 null 时不占位；空字符串会留出空白列，让同一列表里有专辑和
   /// 没专辑的行仍然对齐。行本身够宽时才显示。
@@ -137,6 +139,7 @@ class _SongRowState extends State<SongRow> {
                     size: 44,
                     url: widget.artwork,
                     label: widget.artworkSeed ?? widget.title,
+                    icon: widget.artworkIcon,
                   ),
                   const SizedBox(width: NekoSpace.md),
                   Expanded(

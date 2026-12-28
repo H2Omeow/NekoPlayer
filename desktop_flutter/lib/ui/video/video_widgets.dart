@@ -5,6 +5,7 @@ import '../../video/bili_client.dart';
 import '../neko_theme.dart';
 import '../widgets/still_image.dart';
 import 'video_hub.dart';
+import 'video_feedback_menu.dart';
 import 'video_music_actions.dart';
 
 const biliImageHeaders = {
@@ -16,7 +17,10 @@ const biliImageHeaders = {
 
 /// B 站图片 CDN 的缩略图地址；别的网站或已经带参数的原样返回。
 String thumbnailUrl(String url, int width) =>
-    url.contains('.hdslb.com/') && !url.contains('@') && !url.endsWith('.gif') ? '$url@${width}w.webp' : url;
+    // 动图多加一个 1s，只取第一帧
+    url.contains('.hdslb.com/') && !url.contains('@')
+    ? '$url@${width}w${url.endsWith('.gif') ? '_1s' : ''}.webp'
+    : url;
 
 /// 最多显示 [width] 这么宽（逻辑像素）的 B 站图片：只下载、解码到这么大。
 /// 原图常有两三千像素宽，一页几十张会占掉几百兆内存和显存。
@@ -27,7 +31,7 @@ ImageProvider biliImage(BuildContext context, String url, double width) {
 
 /// 统一的封面图：带 B 站需要的 Referer，加载失败退化成占位块。
 class VideoCoverImage extends StatelessWidget {
-  const VideoCoverImage({super.key, required this.url, this.width, this.fit = BoxFit.cover});
+  const VideoCoverImage({super.key, required this.url, this.width, this.fit = BoxFit.cover, this.still = false});
 
   final String url;
 
@@ -35,15 +39,19 @@ class VideoCoverImage extends StatelessWidget {
   final double? width;
   final BoxFit fit;
 
+  /// 动图只显示第一帧。
+  final bool still;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     if (url.isEmpty) return Container(color: colors.surfaceContainerHigh);
+    final ImageProvider image = switch (width) {
+      final width? => biliImage(context, url, width),
+      null => NetworkImage(url, headers: biliImageHeaders),
+    };
     return Image(
-      image: switch (width) {
-        final width? => biliImage(context, url, width),
-        null => NetworkImage(url, headers: biliImageHeaders),
-      },
+      image: still ? StillImage(image) : image,
       fit: fit,
       errorBuilder: (_, _, _) => Container(
         color: colors.surfaceContainerHigh,
@@ -87,7 +95,7 @@ class VideoMenuRegion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hub = this.hub;
-    if (hub == null || hub.music == null) return child;
+    if (hub == null || (hub.music == null && !VideoFeedbackScope.of(context))) return child;
     return GestureDetector(
       onSecondaryTapUp: (details) => showVideoMenu(context, hub, video, details.globalPosition),
       onLongPressStart: (details) => showVideoMenu(context, hub, video, details.globalPosition),

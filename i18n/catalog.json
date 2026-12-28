@@ -631,7 +631,10 @@
       "zh-TW": "{count} 分鐘前"
     },
     "{count} 天前": {
-      "en": "{count} days ago",
+      "en": {
+        "one": "{count} day ago",
+        "other": "{count} days ago"
+      },
       "ja": "{count}日前",
       "zh-TW": "{count} 天前"
     },
@@ -656,17 +659,26 @@
       "zh-TW": "{count} 粉絲"
     },
     "{count} 项 · {time}": {
-      "en": "{count} items · {time}",
+      "en": {
+        "one": "{count} item · {time}",
+        "other": "{count} items · {time}"
+      },
       "ja": "{count} 項目 · {time}",
       "zh-TW": "{count} 項 · {time}"
     },
     "{count} 项 · {time}{device}": {
-      "en": "{count} items · {time}{device}",
+      "en": {
+        "one": "{count} item · {time}{device}",
+        "other": "{count} items · {time}{device}"
+      },
       "ja": "{count} 項目 · {time}{device}",
       "zh-TW": "{count} 項 · {time}{device}"
     },
     "{count} 项需要处理": {
-      "en": "{count} items need attention",
+      "en": {
+        "one": "{count} item needs attention",
+        "other": "{count} items need attention"
+      },
       "ja": "{count} 件の対応が必要",
       "zh-TW": "{count} 項需要處理"
     },
@@ -686,7 +698,10 @@
       "zh-TW": "{count} 首熱門歌曲"
     },
     "{days} 天前": {
-      "en": "{days} days ago",
+      "en": {
+        "one": "{days} day ago",
+        "other": "{days} days ago"
+      },
       "ja": "{days} 日前",
       "zh-TW": "{days} 天前"
     },
@@ -1649,11 +1664,6 @@
       "en": "Couldn't save the music library. Check disk space and permissions.",
       "ja": "音楽ライブラリを保存できませんでした。ディスク容量とアクセス権限を確認してください。",
       "zh-TW": "儲存音樂庫失敗，請檢查磁碟空間與存取權限。"
-    },
-    "保持社区私信实时连接": {
-      "en": "Keep community direct messages connected in real time",
-      "ja": "コミュニティのダイレクトメッセージのリアルタイム接続を維持します",
-      "zh-TW": "維持社群私訊即時連線"
     },
     "倍速": {
       "en": "Speed",
@@ -2850,11 +2860,6 @@
       "ja": "バックグラウンド再生",
       "zh-TW": "背景播放"
     },
-    "后台消息推送": {
-      "en": "Background message notifications",
-      "ja": "バックグラウンド通知",
-      "zh-TW": "背景訊息通知"
-    },
     "听歌": {
       "en": "Listen",
       "ja": "音楽を聴く",
@@ -3571,7 +3576,10 @@
       "zh-TW": "崩潰日誌與診斷"
     },
     "已上传到云端，共 {count} 项。": {
-      "en": "Uploaded {count} items to the cloud.",
+      "en": {
+        "one": "Uploaded {count} item to the cloud.",
+        "other": "Uploaded {count} items to the cloud."
+      },
       "ja": "クラウドに {count} 項目をアップロードしました。",
       "zh-TW": "已上傳到雲端，共 {count} 項。"
     },
@@ -3591,7 +3599,10 @@
       "zh-TW": "已下載：{title}"
     },
     "已从云端拉取，共 {count} 项。": {
-      "en": "Pulled {count} items from the cloud.",
+      "en": {
+        "one": "Pulled {count} item from the cloud.",
+        "other": "Pulled {count} items from the cloud."
+      },
       "ja": "クラウドから {count} 項目を取得しました。",
       "zh-TW": "已從雲端取得，共 {count} 項。"
     },
@@ -3721,7 +3732,10 @@
       "zh-TW": "已合併並上傳（{count} {unit}）"
     },
     "已合并并上传，共 {count} 项。": {
-      "en": "Merged and uploaded {count} items.",
+      "en": {
+        "one": "Merged and uploaded {count} item.",
+        "other": "Merged and uploaded {count} items."
+      },
       "ja": "統合してアップロードしました（{count} 項目）。",
       "zh-TW": "已合併並上傳，共 {count} 項。"
     },
@@ -3766,7 +3780,10 @@
       "zh-TW": "已完成"
     },
     "已导入 {count} 个文件": {
-      "en": "Imported {count} files",
+      "en": {
+        "one": "Imported {count} file",
+        "other": "Imported {count} files"
+      },
       "ja": "{count} 個のファイルをインポートしました",
       "zh-TW": "已匯入 {count} 個檔案"
     },
@@ -3861,7 +3878,10 @@
       "zh-TW": "已清空所有快取"
     },
     "已清除 {count} 个文件。": {
-      "en": "Cleared {count} files.",
+      "en": {
+        "one": "Cleared {count} file.",
+        "other": "Cleared {count} files."
+      },
       "ja": "{count} 個のファイルを削除しました。",
       "zh-TW": "已清除 {count} 個檔案。"
     },
@@ -4059,11 +4079,6 @@
       "en": "On",
       "ja": "オン",
       "zh-TW": "開啟"
-    },
-    "开启后使用前台服务保持私信实时连接并显示系统通知。国产系统若限制后台，请同时允许自启动。": {
-      "en": "When enabled, a foreground service keeps direct messages connected in real time and shows a system notification. If your device restricts background activity, also allow autostart.",
-      "ja": "有効にするとフォアグラウンドサービスでダイレクトメッセージの接続を維持し、システム通知を表示します。バックグラウンドが制限される端末では、自動起動も許可してください。",
-      "zh-TW": "開啟後會使用前景服務維持私訊即時連線並顯示系統通知。中國品牌系統若限制背景執行，請同時允許自啟動。"
     },
     "开启歌曲缓存后，播放过的歌曲会保存在这里。": {
       "en": "Played tracks will be saved here once track caching is enabled.",
@@ -5881,7 +5896,10 @@
       "zh-TW": "月華音樂廳"
     },
     "有 {count} 项两端都改过，需要选择方向": {
-      "en": "{count} items changed on both sides; choose a direction",
+      "en": {
+        "one": "{count} item changed on both sides; choose a direction",
+        "other": "{count} items changed on both sides; choose a direction"
+      },
       "ja": "{count} 件が両方で変更されています。方向を選択してください",
       "zh-TW": "有 {count} 項兩端都改過，需要選擇方向"
     },
@@ -7726,7 +7744,10 @@
       "zh-TW": "確定刪除已選取的"
     },
     "确定删除已选择的 {count} 首音乐缓存吗？": {
-      "en": "Delete the selected cache for {count} songs?",
+      "en": {
+        "one": "Delete the selected cache for {count} song?",
+        "other": "Delete the selected cache for {count} songs?"
+      },
       "ja": "選択した {count} 曲の音楽キャッシュを削除しますか？",
       "zh-TW": "確定刪除已選取的 {count} 首音樂快取嗎？"
     },
@@ -7785,11 +7806,6 @@
       "ja": "コミュニティ",
       "zh-TW": "社群"
     },
-    "社区后台连接": {
-      "en": "Community background connection",
-      "ja": "コミュニティのバックグラウンド接続",
-      "zh-TW": "社群背景連線"
-    },
     "社区地址无效。": {
       "en": "Invalid community URL.",
       "ja": "コミュニティ URL が無効です。",
@@ -7834,11 +7850,6 @@
       "en": "Direct message and new follower notifications",
       "ja": "ダイレクトメッセージと新規フォロワーの通知",
       "zh-TW": "私訊與新粉絲通知"
-    },
-    "私信实时连接已开启": {
-      "en": "Direct message realtime connection is enabled",
-      "ja": "ダイレクトメッセージのリアルタイム接続が有効になりました",
-      "zh-TW": "私訊即時連線已開啟"
     },
     "私信接收范围": {
       "en": "Who can message you",
@@ -11980,16 +11991,6 @@
       "ja": "再生に失敗しました",
       "zh-TW": "播放失敗"
     },
-    "◀◀ 后退 {seconds} 秒": {
-      "en": "◀◀ Back {seconds}s",
-      "ja": "◀◀ {seconds} 秒戻る",
-      "zh-TW": "◀◀ 後退 {seconds} 秒"
-    },
-    "快进 {seconds} 秒 ▶▶": {
-      "en": "Forward {seconds}s ▶▶",
-      "ja": "{seconds} 秒進む ▶▶",
-      "zh-TW": "快轉 {seconds} 秒 ▶▶"
-    },
     "{speed}× 倍速播放中": {
       "en": "Playing at {speed}×",
       "ja": "{speed}× 倍速で再生中",
@@ -12164,11 +12165,6 @@
       "en": "Default speed",
       "ja": "既定の再生速度",
       "zh-TW": "預設倍速"
-    },
-    "双击跳转": {
-      "en": "Double-tap to seek",
-      "ja": "ダブルタップでスキップ",
-      "zh-TW": "點兩下跳轉"
     },
     "5 秒": {
       "en": "5 s",
@@ -12597,7 +12593,10 @@
     },
     "{count} 个视频": {
       "zh-TW": "{count} 部影片",
-      "en": "{count} videos",
+      "en": {
+        "one": "{count} video",
+        "other": "{count} videos"
+      },
       "ja": "動画 {count} 本"
     },
     "回到播放器": {
@@ -13247,7 +13246,10 @@
     },
     "B 站收藏夹 · {count} 个视频": {
       "zh-TW": "B 站收藏夾 · {count} 部影片",
-      "en": "Bilibili folder · {count} videos",
+      "en": {
+        "one": "Bilibili folder · {count} video",
+        "other": "Bilibili folder · {count} videos"
+      },
       "ja": "Bilibili フォルダ · 動画 {count} 本"
     },
     "正在读取收藏夹…": {
@@ -13584,11 +13586,6 @@
       "en": "Sign in on a page inside the app",
       "ja": "アプリ内のページでログイン",
       "zh-TW": "在軟體裡開啟網頁登入"
-    },
-    "存成 ASS 字幕，多数播放器会自动加载": {
-      "en": "Saved as ASS subtitles, which most players load automatically",
-      "ja": "ASS 字幕として保存します。多くのプレーヤーで自動的に読み込まれます",
-      "zh-TW": "存成 ASS 字幕，多數播放器會自動載入"
     },
     "已保存并共享": {
       "en": "Saved and shared",
@@ -13960,11 +13957,6 @@
       "ja": "残り {time}・1 回のみ有効",
       "zh-TW": "{time} 後失效，只能用一次"
     },
-    "请在浏览器里完成注册，注册好会自动回到这里登录。用 QQ 等第三方账号注册时，把上面的注册码填进去。": {
-      "en": "Finish signing up in your browser; you will then be signed in here automatically. If you sign up with QQ or another account, enter the code above.",
-      "ja": "ブラウザーで登録を完了すると、自動でここに戻ってログインします。QQ などの外部アカウントで登録する場合は、上のコードを入力してください。",
-      "zh-TW": "請在瀏覽器裡完成註冊，註冊好會自動回到這裡登入。用 QQ 等第三方帳號註冊時，把上面的註冊碼填進去。"
-    },
     "注册码会自动填进注册页，不用手动输入。": {
       "en": "The code is filled in on the sign-up page for you.",
       "ja": "コードは登録ページに自動で入力されます。",
@@ -14036,7 +14028,10 @@
       "zh-TW": "打不開，檔案可能被移動或刪除了"
     },
     "已加入下载：{count} 个文件": {
-      "en": "Added to downloads: {count} file(s)",
+      "en": {
+        "one": "Added to downloads: {count} file",
+        "other": "Added to downloads: {count} files"
+      },
       "ja": "ダウンロードに追加：{count} 件",
       "zh-TW": "已加入下載：{count} 個檔案"
     },
@@ -14221,7 +14216,10 @@
       "zh-TW": "{count} / {limit} 個檔案"
     },
     "{count} 个文件，数量不限": {
-      "en": "{count} files, no limit",
+      "en": {
+        "one": "{count} file, no limit",
+        "other": "{count} files, no limit"
+      },
       "ja": "{count} ファイル、数は無制限",
       "zh-TW": "{count} 個檔案，數量不限"
     },
@@ -14381,7 +14379,10 @@
       "zh-TW": "點開就下載，不用登入，也能放進下載工具。每次下載扣你的額度，額度不夠時對方下不了。"
     },
     "{days} 天": {
-      "en": "{days} day(s)",
+      "en": {
+        "one": "{days} day",
+        "other": "{days} days"
+      },
       "ja": "{days} 日",
       "zh-TW": "{days} 天"
     },
@@ -14411,7 +14412,10 @@
       "zh-TW": "已下載 {count} / {limit} 次"
     },
     "已下载 {count} 次": {
-      "en": "Downloaded {count} times",
+      "en": {
+        "one": "Downloaded {count} time",
+        "other": "Downloaded {count} times"
+      },
       "ja": "{count} 回ダウンロード済み",
       "zh-TW": "已下載 {count} 次"
     },
@@ -14426,7 +14430,10 @@
       "zh-TW": "取消分享"
     },
     "{count} 个月": {
-      "en": "{count} month(s)",
+      "en": {
+        "one": "{count} month",
+        "other": "{count} months"
+      },
       "ja": "{count} か月",
       "zh-TW": "{count} 個月"
     },
@@ -14461,7 +14468,10 @@
       "zh-TW": "每 {days} 天送 1 張每週重置卡"
     },
     "{tier} × {count} 个月": {
-      "en": "{tier} × {count} month(s)",
+      "en": {
+        "one": "{tier} × {count} month",
+        "other": "{tier} × {count} months"
+      },
       "ja": "{tier} × {count} か月",
       "zh-TW": "{tier} × {count} 個月"
     },
@@ -14891,7 +14901,10 @@
       "zh-TW": "聽歌 {minutes} 分鐘"
     },
     "今天已听 {minutes} 分钟": {
-      "en": "{minutes} minutes today",
+      "en": {
+        "one": "{minutes} minute today",
+        "other": "{minutes} minutes today"
+      },
       "ja": "今日は {minutes} 分再生",
       "zh-TW": "今天已聽 {minutes} 分鐘"
     },
@@ -15221,7 +15234,10 @@
       "zh-TW": "刪除歌單「{name}」？"
     },
     "里面有 {count} 首歌，删除后不能恢复。": {
-      "en": "It has {count} songs. This can't be undone.",
+      "en": {
+        "one": "It has {count} song. This can't be undone.",
+        "other": "It has {count} songs. This can't be undone."
+      },
       "ja": "{count} 曲入っています。削除すると元に戻せません。",
       "zh-TW": "裡面有 {count} 首歌，刪除後不能復原。"
     },
@@ -15522,7 +15538,10 @@
       "zh-TW": "不再公開「{name}」？"
     },
     "里面有 {count} 首歌，删除后不能恢复，也不再公开。": {
-      "en": "It has {count} songs. This can't be undone, and it will no longer be public.",
+      "en": {
+        "one": "It has {count} song. This can't be undone, and it will no longer be public.",
+        "other": "It has {count} songs. This can't be undone, and it will no longer be public."
+      },
       "ja": "{count} 曲入っています。削除すると元に戻せず、公開も終了します。",
       "zh-TW": "裡面有 {count} 首歌，刪除後不能復原，也不再公開。"
     },
@@ -16501,6 +16520,6347 @@
       "en": "Free to use, and the source code is public. Redistribution is not allowed. Licensed under PolyForm Strict 1.0.0; the full text is in the LICENSE file on GitHub.",
       "ja": "無料で使え、ソースコードも公開しています。再配布はできません。ライセンスは PolyForm Strict 1.0.0 で、全文は GitHub の LICENSE ファイルにあります。",
       "zh-TW": "軟體免費，原始碼公開，不可二次散布。使用 PolyForm Strict 1.0.0 授權條款，全文在 GitHub 專案頁的 LICENSE 檔案裡。"
+    },
+    "永不": {
+      "en": "Never",
+      "ja": "無期限",
+      "zh-TW": "永不"
+    },
+    "永不过期": {
+      "en": "Never expires",
+      "ja": "期限なし",
+      "zh-TW": "永不過期"
+    },
+    "选择源": {
+      "en": "Choose source",
+      "ja": "音源を選択",
+      "zh-TW": "選擇來源"
+    },
+    "官方": {
+      "en": "Official",
+      "ja": "公式",
+      "zh-TW": "官方"
+    },
+    "旧音源": {
+      "en": "Old sources",
+      "ja": "旧音源",
+      "zh-TW": "舊音源"
+    },
+    "可能不稳定": {
+      "en": "May be unstable",
+      "ja": "不安定な場合があります",
+      "zh-TW": "可能不穩定"
+    },
+    "赞赏可用": {
+      "en": "For supporters",
+      "ja": "支援者向け",
+      "zh-TW": "贊助可用"
+    },
+    "暂未开放": {
+      "en": "Not open yet",
+      "ja": "まだ利用できません",
+      "zh-TW": "暫未開放"
+    },
+    "最近一分钟 {used} / {limit} 次": {
+      "en": "{used} / {limit} in the last minute",
+      "ja": "直近1分で {used} / {limit} 回",
+      "zh-TW": "最近一分鐘 {used} / {limit} 次"
+    },
+    "全站最近一分钟取了 {used} / {limit} 次": {
+      "en": "{used} / {limit} used by everyone in the last minute",
+      "ja": "直近1分の全体の利用：{used} / {limit} 回",
+      "zh-TW": "全站最近一分鐘取了 {used} / {limit} 次"
+    },
+    "次数用完了，{count} 秒后再试": {
+      "en": "Limit reached. Try again in {count} s",
+      "ja": "上限に達しました。{count} 秒後にお試しください",
+      "zh-TW": "次數用完了，{count} 秒後再試"
+    },
+    "上一首走的是官方：{reason}": {
+      "en": "Last song used the official source: {reason}",
+      "ja": "前の曲は公式から再生：{reason}",
+      "zh-TW": "上一首走的是官方：{reason}"
+    },
+    "Cit 音源暂未开放": {
+      "en": "Cit is not open yet",
+      "ja": "Cit はまだ利用できません",
+      "zh-TW": "Cit 音源暫未開放"
+    },
+    "先用别的来源吧。": {
+      "en": "Please use another source for now.",
+      "ja": "今は別の音源をご利用ください。",
+      "zh-TW": "先用別的來源吧。"
+    },
+    "登录后才能用 Cit": {
+      "en": "Sign in to use Cit",
+      "ja": "Cit の利用にはログインが必要です",
+      "zh-TW": "登入後才能用 Cit"
+    },
+    "Cit 音源只给赞赏过的账号用。": {
+      "en": "Cit is only for accounts that support us.",
+      "ja": "Cit は支援したアカウントだけが使えます。",
+      "zh-TW": "Cit 音源只給贊助過的帳號用。"
+    },
+    "赞赏后才能用 Cit": {
+      "en": "Support us to use Cit",
+      "ja": "Cit の利用には支援が必要です",
+      "zh-TW": "贊助後才能用 Cit"
+    },
+    "这个账号还没有赞赏，或者已经到期。": {
+      "en": "This account has no active support, or it has expired.",
+      "ja": "このアカウントは未支援か、期限が切れています。",
+      "zh-TW": "這個帳號還沒有贊助，或者已經到期。"
+    },
+    "暂时确认不了赞赏": {
+      "en": "Can’t check your support right now",
+      "ja": "支援状況を確認できません",
+      "zh-TW": "暫時確認不了贊助"
+    },
+    "服务器连不上，请稍后再试。": {
+      "en": "Can’t reach the server. Try again later.",
+      "ja": "サーバーに接続できません。後でお試しください。",
+      "zh-TW": "伺服器連不上，請稍後再試。"
+    },
+    "现在用 Cit 的人太多，请 {count} 秒后再试": {
+      "en": "Cit is busy. Try again in {count} s",
+      "ja": "Cit が混み合っています。{count} 秒後にお試しください",
+      "zh-TW": "現在用 Cit 的人太多，請 {count} 秒後再試"
+    },
+    "Cit 音源需要登录后使用": {
+      "en": "Sign in to use Cit",
+      "ja": "Cit の利用にはログインが必要です",
+      "zh-TW": "Cit 音源需要登入後使用"
+    },
+    "Cit 音源需要赞赏后使用": {
+      "en": "Cit is for supporters",
+      "ja": "Cit は支援者向けです",
+      "zh-TW": "Cit 音源需要贊助後使用"
+    },
+    "歌曲编号无效，请重新搜索": {
+      "en": "Invalid song ID. Please search again",
+      "ja": "曲の ID が無効です。もう一度検索してください",
+      "zh-TW": "歌曲編號無效，請重新搜尋"
+    },
+    "没有这种音质": {
+      "en": "This quality isn’t available",
+      "ja": "この音質はありません",
+      "zh-TW": "沒有這種音質"
+    },
+    "Cit 没有找到这首歌，换个来源试试": {
+      "en": "Cit couldn’t find this song. Try another source",
+      "ja": "Cit でこの曲が見つかりません。別の音源をお試しください",
+      "zh-TW": "Cit 沒有找到這首歌，換個來源試試"
+    },
+    "Cit 暂时用不了，请稍后再试": {
+      "en": "Cit isn’t working right now. Try again later",
+      "ja": "Cit は現在使えません。後でお試しください",
+      "zh-TW": "Cit 暫時用不了，請稍後再試"
+    },
+    "Cit 给的地址放不了": {
+      "en": "The link from Cit can’t be played",
+      "ja": "Cit のリンクを再生できません",
+      "zh-TW": "Cit 給的地址放不了"
+    },
+    "这首歌从 Cit 下载，开始下载时才知道有没有这种音质。": {
+      "en": "This song downloads from Cit. Quality is checked when the download starts.",
+      "ja": "この曲は Cit からダウンロードします。音質の有無は開始時に分かります。",
+      "zh-TW": "這首歌從 Cit 下載，開始下載時才知道有沒有這種音質。"
+    },
+    "公开文件库": {
+      "en": "Public library",
+      "ja": "公開ライブラリ",
+      "zh-TW": "公開檔案庫"
+    },
+    "加载失败，点这里重试": {
+      "en": "Couldn't load. Tap to retry",
+      "ja": "読み込めませんでした。タップで再試行",
+      "zh-TW": "載入失敗，點這裡重試"
+    },
+    "最新公开": {
+      "en": "Newest",
+      "ja": "新しい順",
+      "zh-TW": "最新公開"
+    },
+    "下载最多": {
+      "en": "Most downloaded",
+      "ja": "ダウンロード数順",
+      "zh-TW": "下載最多"
+    },
+    "全部{name}": {
+      "en": "All {name}",
+      "ja": "{name}すべて",
+      "zh-TW": "全部{name}"
+    },
+    "{name} 分享": {
+      "en": "By {name}",
+      "ja": "{name} さんが公開",
+      "zh-TW": "{name} 分享"
+    },
+    "{count} 人下载过": {
+      "en": "{count} downloaded",
+      "ja": "{count} 人がダウンロード",
+      "zh-TW": "{count} 人下載過"
+    },
+    "{count} 人转存": {
+      "en": "{count} saved",
+      "ja": "{count} 人が保存",
+      "zh-TW": "{count} 人轉存"
+    },
+    "已转存": {
+      "en": "Saved",
+      "ja": "保存済み",
+      "zh-TW": "已轉存"
+    },
+    "转存": {
+      "en": "Save",
+      "ja": "保存",
+      "zh-TW": "轉存"
+    },
+    "转存到我的云存储": {
+      "en": "Save to my cloud storage",
+      "ja": "自分のクラウドストレージに保存",
+      "zh-TW": "轉存到我的雲端儲存"
+    },
+    "举报": {
+      "en": "Report",
+      "ja": "通報",
+      "zh-TW": "檢舉"
+    },
+    "举报这个文件": {
+      "en": "Report this file",
+      "ja": "このファイルを通報",
+      "zh-TW": "檢舉這個檔案"
+    },
+    "补充说明，可以不填": {
+      "en": "More details (optional)",
+      "ja": "補足（任意）",
+      "zh-TW": "補充說明，可以不填"
+    },
+    "病毒或恶意软件": {
+      "en": "Virus or malware",
+      "ja": "ウイルス・マルウェア",
+      "zh-TW": "病毒或惡意軟體"
+    },
+    "侵权": {
+      "en": "Copyright",
+      "ja": "権利侵害",
+      "zh-TW": "侵權"
+    },
+    "违法违规": {
+      "en": "Illegal content",
+      "ja": "違法・違反",
+      "zh-TW": "違法違規"
+    },
+    "标签不对": {
+      "en": "Wrong tag",
+      "ja": "タグが違う",
+      "zh-TW": "標籤不對"
+    },
+    "已举报，谢谢，我们会尽快处理": {
+      "en": "Reported. Thanks, we'll look into it soon",
+      "ja": "通報しました。ありがとうございます。早めに確認します",
+      "zh-TW": "已檢舉，謝謝，我們會盡快處理"
+    },
+    "被管理员下架了，原文件还在你的云存储里。": {
+      "en": "Taken down by an admin. The file is still in your cloud storage.",
+      "ja": "管理者が公開を停止しました。元のファイルはクラウドストレージに残っています。",
+      "zh-TW": "被管理員下架了，原檔案還在你的雲端儲存裡。"
+    },
+    "被管理员下架了：{reason}。原文件还在你的云存储里。": {
+      "en": "Taken down by an admin: {reason}. The file is still in your cloud storage.",
+      "ja": "管理者が公開を停止しました：{reason}。元のファイルはクラウドストレージに残っています。",
+      "zh-TW": "被管理員下架了：{reason}。原檔案還在你的雲端儲存裡。"
+    },
+    "换标签": {
+      "en": "Change tag",
+      "ja": "タグを変更",
+      "zh-TW": "換標籤"
+    },
+    "有 {count} 个人下载过，就送你一张每周重置卡。": {
+      "en": "Get a weekly reset card once {count} people have downloaded it.",
+      "ja": "{count} 人がダウンロードすると、週間リセットカードを 1 枚もらえます。",
+      "zh-TW": "有 {count} 個人下載過，就送你一張每週重置卡。"
+    },
+    "有 {count} 个人下载过，就送你一张 5 小时重置卡。": {
+      "en": "Get a 5-hour reset card once {count} people have downloaded it.",
+      "ja": "{count} 人がダウンロードすると、5 時間リセットカードを 1 枚もらえます。",
+      "zh-TW": "有 {count} 個人下載過，就送你一張 5 小時重置卡。"
+    },
+    "转存的，不占空间": {
+      "en": "Saved copy, uses no space",
+      "ja": "保存した分（容量を使いません）",
+      "zh-TW": "轉存的，不佔空間"
+    },
+    "「{name}」会从公开文件库里移除，别人转存的也会一起消失。文件还在你的云存储里。": {
+      "en": "\"{name}\" will be removed from the public library, along with copies others saved. The file stays in your cloud storage.",
+      "ja": "「{name}」を公開ライブラリから外します。ほかの人が保存した分も消えます。ファイルはクラウドストレージに残ります。",
+      "zh-TW": "「{name}」會從公開檔案庫裡移除，別人轉存的也會一起消失。檔案還在你的雲端儲存裡。"
+    },
+    "下载文件": {
+      "en": "Download file",
+      "ja": "ファイルをダウンロード",
+      "zh-TW": "下載檔案"
+    },
+    "已加入下载，在「传输」里看进度": {
+      "en": "Added to downloads. See progress in Transfers",
+      "ja": "ダウンロードに追加しました。進み具合は「転送」で確認できます",
+      "zh-TW": "已加入下載，在「傳輸」裡看進度"
+    },
+    "已转存，在「文件」里能看到": {
+      "en": "Saved. You'll find it in Files",
+      "ja": "保存しました。「ファイル」で確認できます",
+      "zh-TW": "已轉存，在「檔案」裡能看到"
+    },
+    "要先登录": {
+      "en": "Sign in first",
+      "ja": "先にログインしてください",
+      "zh-TW": "要先登入"
+    },
+    "确定删除「{name}」？只删你转存的这一份，原文件不受影响。": {
+      "en": "Delete \"{name}\"? This only removes your saved copy, not the original.",
+      "ja": "「{name}」を削除しますか？保存した分だけが消え、元のファイルはそのままです。",
+      "zh-TW": "確定刪除「{name}」？只刪你轉存的這一份，原檔案不受影響。"
+    },
+    "请先在“设置 → 账号与同步”中登录 NekoPlayer 账号。": {
+      "en": "Sign in to your NekoPlayer account under “Settings → Account and sync” first.",
+      "ja": "先に「設定 → アカウントと同期」で NekoPlayer アカウントにログインしてください。",
+      "zh-TW": "請先在「設定 → 帳號與同步」中登入 NekoPlayer 帳號。"
+    },
+    "这个文件已经不在公开文件库里了": {
+      "en": "This file is no longer in the public library",
+      "ja": "このファイルはもう公開ライブラリにありません",
+      "zh-TW": "這個檔案已經不在公開檔案庫裡了"
+    },
+    "请先选一个标签": {
+      "en": "Choose a tag first",
+      "ja": "先にタグを選んでください",
+      "zh-TW": "請先選一個標籤"
+    },
+    "这是你自己的文件": {
+      "en": "This is your own file",
+      "ja": "これはあなたのファイルです",
+      "zh-TW": "這是你自己的檔案"
+    },
+    "请选一个原因": {
+      "en": "Choose a reason",
+      "ja": "理由を選んでください",
+      "zh-TW": "請選一個原因"
+    },
+    "你已经举报过这个文件了": {
+      "en": "You've already reported this file",
+      "ja": "このファイルはすでに通報済みです",
+      "zh-TW": "你已經檢舉過這個檔案了"
+    },
+    "今天举报得太多了，明天再来": {
+      "en": "Too many reports today. Try again tomorrow",
+      "ja": "今日の通報が多すぎます。また明日どうぞ",
+      "zh-TW": "今天檢舉得太多了，明天再來"
+    },
+    "转存的文件不能再转存": {
+      "en": "Saved copies can't be saved again",
+      "ja": "保存したファイルをさらに保存することはできません",
+      "zh-TW": "轉存的檔案不能再轉存"
+    },
+    "原文件被删除，你转存的文件一起移除了": {
+      "en": "The original was deleted, so your saved copy was removed",
+      "ja": "元のファイルが削除されたため、保存した分も削除されました",
+      "zh-TW": "原檔案被刪除，你轉存的檔案一起移除了"
+    },
+    "原文件被管理员下架，你转存的文件一起移除了": {
+      "en": "An admin took the original down, so your saved copy was removed",
+      "ja": "管理者が元のファイルの公開を停止したため、保存した分も削除されました",
+      "zh-TW": "原檔案被管理員下架，你轉存的檔案一起移除了"
+    },
+    "游戏": {
+      "en": "Games",
+      "ja": "ゲーム",
+      "zh-TW": "遊戲"
+    },
+    "自制": {
+      "en": "Homemade",
+      "ja": "自作",
+      "zh-TW": "自製"
+    },
+    "galgame": {
+      "en": "Visual novels",
+      "ja": "ギャルゲー",
+      "zh-TW": "galgame"
+    },
+    "工具": {
+      "en": "Tools",
+      "ja": "ツール",
+      "zh-TW": "工具"
+    },
+    "系统优化": {
+      "en": "System tuning",
+      "ja": "システム最適化",
+      "zh-TW": "系統最佳化"
+    },
+    "网页浏览": {
+      "en": "Web browsing",
+      "ja": "ウェブ閲覧",
+      "zh-TW": "網頁瀏覽"
+    },
+    "汉化补丁": {
+      "en": "Chinese patches",
+      "ja": "中国語化パッチ",
+      "zh-TW": "漢化補丁"
+    },
+    "模组": {
+      "en": "Mods",
+      "ja": "MOD",
+      "zh-TW": "模組"
+    },
+    "整合包": {
+      "en": "Modpacks",
+      "ja": "MODパック",
+      "zh-TW": "整合包"
+    },
+    "存档": {
+      "en": "Save files",
+      "ja": "セーブデータ",
+      "zh-TW": "存檔"
+    },
+    "影音播放": {
+      "en": "Media players",
+      "ja": "メディア再生",
+      "zh-TW": "影音播放"
+    },
+    "下载传输": {
+      "en": "Downloads & transfer",
+      "ja": "ダウンロードと転送",
+      "zh-TW": "下載傳輸"
+    },
+    "图像处理": {
+      "en": "Image editing",
+      "ja": "画像編集",
+      "zh-TW": "影像處理"
+    },
+    "音视频处理": {
+      "en": "Audio & video editing",
+      "ja": "音声・動画編集",
+      "zh-TW": "影音處理"
+    },
+    "办公学习": {
+      "en": "Office & study",
+      "ja": "仕事と学習",
+      "zh-TW": "辦公學習"
+    },
+    "安卓应用": {
+      "en": "Android apps",
+      "ja": "Androidアプリ",
+      "zh-TW": "Android 應用程式"
+    },
+    "美化": {
+      "en": "Customization",
+      "ja": "カスタマイズ",
+      "zh-TW": "美化"
+    },
+    "图标": {
+      "en": "Icons",
+      "ja": "アイコン",
+      "zh-TW": "圖示"
+    },
+    "鼠标指针": {
+      "en": "Mouse cursors",
+      "ja": "マウスカーソル",
+      "zh-TW": "滑鼠游標"
+    },
+    "桌宠": {
+      "en": "Desktop pets",
+      "ja": "デスクトップペット",
+      "zh-TW": "桌寵"
+    },
+    "原创": {
+      "en": "Original",
+      "ja": "オリジナル",
+      "zh-TW": "原創"
+    },
+    "翻唱": {
+      "en": "Covers",
+      "ja": "カバー",
+      "zh-TW": "翻唱"
+    },
+    "伴奏": {
+      "en": "Backing tracks",
+      "ja": "伴奏",
+      "zh-TW": "伴奏"
+    },
+    "音效素材": {
+      "en": "Sound effects",
+      "ja": "効果音",
+      "zh-TW": "音效素材"
+    },
+    "插画": {
+      "en": "Illustrations",
+      "ja": "イラスト",
+      "zh-TW": "插畫"
+    },
+    "头像": {
+      "en": "Avatars",
+      "ja": "アバター",
+      "zh-TW": "頭像"
+    },
+    "表情包": {
+      "en": "Stickers",
+      "ja": "スタンプ",
+      "zh-TW": "表情包"
+    },
+    "摄影": {
+      "en": "Photography",
+      "ja": "写真",
+      "zh-TW": "攝影"
+    },
+    "剪辑": {
+      "en": "Edits",
+      "ja": "編集動画",
+      "zh-TW": "剪輯"
+    },
+    "录屏": {
+      "en": "Screen recordings",
+      "ja": "画面録画",
+      "zh-TW": "螢幕錄影"
+    },
+    "MMD": {
+      "en": "MMD",
+      "ja": "MMD",
+      "zh-TW": "MMD"
+    },
+    "文档": {
+      "en": "Documents",
+      "ja": "文書",
+      "zh-TW": "文件"
+    },
+    "教程": {
+      "en": "Tutorials",
+      "ja": "チュートリアル",
+      "zh-TW": "教學"
+    },
+    "学习资料": {
+      "en": "Study materials",
+      "ja": "学習資料",
+      "zh-TW": "學習資料"
+    },
+    "原创小说": {
+      "en": "Original fiction",
+      "ja": "オリジナル小説",
+      "zh-TW": "原創小說"
+    },
+    "模板": {
+      "en": "Templates",
+      "ja": "テンプレート",
+      "zh-TW": "範本"
+    },
+    "开发": {
+      "en": "Development",
+      "ja": "開発",
+      "zh-TW": "開發"
+    },
+    "源码": {
+      "en": "Source code",
+      "ja": "ソースコード",
+      "zh-TW": "原始碼"
+    },
+    "插件": {
+      "en": "Plugins",
+      "ja": "プラグイン",
+      "zh-TW": "外掛程式"
+    },
+    "脚本": {
+      "en": "Scripts",
+      "ja": "スクリプト",
+      "zh-TW": "指令碼"
+    },
+    "AI 模型": {
+      "en": "AI models",
+      "ja": "AIモデル",
+      "zh-TW": "AI 模型"
+    },
+    "公开我的文件": {
+      "en": "Make a file public",
+      "ja": "ファイルを公開",
+      "zh-TW": "公開我的檔案"
+    },
+    "我公开的": {
+      "en": "My public files",
+      "ja": "自分が公開したもの",
+      "zh-TW": "我公開的"
+    },
+    "登录后可以下载、转存，也能公开自己的文件。": {
+      "en": "Sign in to download and save files, or make your own public.",
+      "ja": "ログインすると、ダウンロード・保存・自分のファイルの公開ができます。",
+      "zh-TW": "登入後可以下載、轉存，也能公開自己的檔案。"
+    },
+    "绑定森空岛账号后可以下载、转存，也能公开自己的文件。": {
+      "en": "Link a Skland account to download and save files, or make your own public.",
+      "ja": "森空島アカウントを連携すると、ダウンロード・保存・自分のファイルの公開ができます。",
+      "zh-TW": "綁定森空島帳號後可以下載、轉存，也能公開自己的檔案。"
+    },
+    "还没有人公开文件": {
+      "en": "No public files yet",
+      "ja": "公開されたファイルはまだありません",
+      "zh-TW": "還沒有人公開檔案"
+    },
+    "把你的文件公开出来，大家都能下载。": {
+      "en": "Make one of your files public so everyone can download it.",
+      "ja": "あなたのファイルを公開すると、みんながダウンロードできます。",
+      "zh-TW": "把你的檔案公開出來，大家都能下載。"
+    },
+    "公开的文件会列在这里，随时可以取消。": {
+      "en": "Your public files are listed here. You can make them private at any time.",
+      "ja": "公開したファイルはここに並びます。いつでも公開をやめられます。",
+      "zh-TW": "公開的檔案會列在這裡，隨時可以取消。"
+    },
+    "你暂时不能公开文件": {
+      "en": "You can't make files public for now",
+      "ja": "現在ファイルを公開できません",
+      "zh-TW": "你暫時不能公開檔案"
+    },
+    "你暂时不能公开文件：{reason}": {
+      "en": "You can't make files public for now: {reason}",
+      "ja": "現在ファイルを公開できません：{reason}",
+      "zh-TW": "你暫時不能公開檔案：{reason}"
+    },
+    "选一个文件公开": {
+      "en": "Choose a file to make public",
+      "ja": "公開するファイルを選択",
+      "zh-TW": "選一個檔案公開"
+    },
+    "没有可以公开的文件，先上传一个吧。": {
+      "en": "No files to make public. Upload one first.",
+      "ja": "公開できるファイルがありません。先にアップロードしてください。",
+      "zh-TW": "沒有可以公開的檔案，先上傳一個吧。"
+    },
+    "公开到文件库": {
+      "en": "Add to public library",
+      "ja": "公開ライブラリに載せる",
+      "zh-TW": "公開到檔案庫"
+    },
+    "所有人都能看到你的名字和这个文件，下载用对方自己的额度。随时可以取消，取消后别人转存的也会一起消失。": {
+      "en": "Everyone can see your name and this file. Downloads use their own quota. You can make it private at any time; copies others saved disappear too.",
+      "ja": "あなたの名前とこのファイルは全員に表示されます。ダウンロードには相手の容量を使います。いつでも公開をやめられます。やめると、ほかの人が保存した分も消えます。",
+      "zh-TW": "所有人都能看到你的名字和這個檔案，下載用對方自己的額度。隨時可以取消，取消後別人轉存的也會一起消失。"
+    },
+    "今天公开的文件已经到上限了，明天再来": {
+      "en": "You've reached today's limit for public files. Try again tomorrow",
+      "ja": "今日公開できる数の上限に達しました。また明日どうぞ",
+      "zh-TW": "今天公開的檔案已經到上限了，明天再來"
+    },
+    "今天还能公开 {count} 个": {
+      "en": "You can make {count} more public today",
+      "ja": "今日はあと {count} 件公開できます",
+      "zh-TW": "今天還能公開 {count} 個"
+    },
+    "公开中": {
+      "en": "Public",
+      "ja": "公開中",
+      "zh-TW": "公開中"
+    },
+    "已公开，大家都能看到了": {
+      "en": "Public now. Everyone can see it",
+      "ja": "公開しました。みんなが見られます",
+      "zh-TW": "已公開，大家都能看到了"
+    },
+    "{name}\n和原文件是同一份，不占你的空间。对方取消公开或删除后，你转存的也会一起消失，到时会有消息告诉你。想一直留着就下载下来。": {
+      "en": "{name}\nIt's the same file as the original and uses none of your space. If the owner makes it private or deletes it, your copy disappears too and you'll get a message. To keep it for good, download it.",
+      "ja": "{name}\n元のファイルと同じもので、あなたの容量は使いません。相手が公開をやめるか削除すると、保存した分も消え、メッセージでお知らせします。ずっと残したいときはダウンロードしてください。",
+      "zh-TW": "{name}\n和原檔案是同一份，不佔你的空間。對方取消公開或刪除後，你轉存的也會一起消失，到時會有訊息告訴你。想一直留著就下載下來。"
+    },
+    "公开着的文件，别人转存的也会一起消失。": {
+      "en": "Copies others saved of your public files disappear too.",
+      "ja": "公開中のファイルは、ほかの人が保存した分も消えます。",
+      "zh-TW": "公開著的檔案，別人轉存的也會一起消失。"
+    },
+    "转存的文件不能公开，只有上传的人可以": {
+      "en": "Saved copies can't be made public. Only the uploader can do that",
+      "ja": "保存したファイルは公開できません。公開できるのはアップロードした人だけです",
+      "zh-TW": "轉存的檔案不能公開，只有上傳的人可以"
+    },
+    "这个文件被管理员下架了，不能再公开": {
+      "en": "An admin took this file down. It can't be made public again",
+      "ja": "このファイルは管理者が公開を停止したため、もう公開できません",
+      "zh-TW": "這個檔案被管理員下架了，不能再公開"
+    },
+    "分享者取消了分享，你转存的文件一起移除了": {
+      "en": "The owner stopped sharing it, so your saved copy was removed",
+      "ja": "相手が共有をやめたため、保存した分も削除されました",
+      "zh-TW": "分享者取消了分享，你轉存的檔案一起移除了"
+    },
+    "你公开的文件被管理员下架了": {
+      "en": "An admin took down one of your public files",
+      "ja": "公開したファイルが管理者によって停止されました",
+      "zh-TW": "你公開的檔案被管理員下架了"
+    },
+    "你公开的文件恢复了": {
+      "en": "Your public file is back",
+      "ja": "公開したファイルが元に戻りました",
+      "zh-TW": "你公開的檔案恢復了"
+    },
+    "你又可以公开文件了": {
+      "en": "You can make files public again",
+      "ja": "またファイルを公開できるようになりました",
+      "zh-TW": "你又可以公開檔案了"
+    },
+    "你公开的文件很受欢迎，收到一张 5 小时重置卡": {
+      "en": "Your public file is popular. You received a 5-hour reset card",
+      "ja": "公開したファイルが人気です。5 時間リセットカードを 1 枚受け取りました",
+      "zh-TW": "你公開的檔案很受歡迎，收到一張 5 小時重置卡"
+    },
+    "你公开的文件很受欢迎，收到一张每周重置卡": {
+      "en": "Your public file is popular. You received a weekly reset card",
+      "ja": "公開したファイルが人気です。週間リセットカードを 1 枚受け取りました",
+      "zh-TW": "你公開的檔案很受歡迎，收到一張每週重置卡"
+    },
+    "横屏": {
+      "en": "Landscape",
+      "ja": "横向き",
+      "zh-TW": "橫屏"
+    },
+    "竖屏": {
+      "en": "Portrait",
+      "ja": "縦向き",
+      "zh-TW": "豎屏"
+    },
+    "壁纸库": {
+      "en": "Wallpapers",
+      "ja": "壁紙ライブラリ",
+      "zh-TW": "桌布庫"
+    },
+    "选壁纸、用自己的图片和视频、设置自动更换": {
+      "en": "Pick a wallpaper, use your own pictures and videos, change automatically",
+      "ja": "壁紙を選ぶ、自分の画像や動画を使う、自動で切り替える",
+      "zh-TW": "選桌布、用自己的圖片和影片、設定自動更換"
+    },
+    "随机换一张": {
+      "en": "Shuffle",
+      "ja": "ランダムに変更",
+      "zh-TW": "隨機換一張"
+    },
+    "已存进我的壁纸库": {
+      "en": "Saved to my wallpapers",
+      "ja": "マイ壁紙に保存しました",
+      "zh-TW": "已存進我的桌布庫"
+    },
+    "添加壁纸": {
+      "en": "Add wallpaper",
+      "ja": "壁紙を追加",
+      "zh-TW": "新增桌布"
+    },
+    "已选 {count} 个文件": {
+      "en": {
+        "one": "{count} file selected",
+        "other": "{count} files selected"
+      },
+      "ja": "{count} 個のファイルを選択中",
+      "zh-TW": "已選 {count} 個檔案"
+    },
+    "同时存到云端": {
+      "en": "Also save to the cloud",
+      "ja": "クラウドにも保存",
+      "zh-TW": "同時存到雲端"
+    },
+    "占用你的云存储空间，换设备也能用，还能分享给别人。": {
+      "en": "Uses your cloud storage. Works on your other devices and can be shared.",
+      "ja": "クラウド容量を使います。ほかの端末でも使え、共有もできます。",
+      "zh-TW": "佔用你的雲端空間，換裝置也能用，還能分享給別人。"
+    },
+    "打开分享": {
+      "en": "Open a share",
+      "ja": "共有を開く",
+      "zh-TW": "打開分享"
+    },
+    "这不是 NekoPlayer 的分享链接": {
+      "en": "This is not a NekoPlayer share link",
+      "ja": "NekoPlayer の共有リンクではありません",
+      "zh-TW": "這不是 NekoPlayer 的分享連結"
+    },
+    "粘贴壁纸的分享链接": {
+      "en": "Paste a wallpaper share link",
+      "ja": "壁紙の共有リンクを貼り付け",
+      "zh-TW": "貼上桌布的分享連結"
+    },
+    "分享的壁纸": {
+      "en": "Shared wallpaper",
+      "ja": "共有された壁紙",
+      "zh-TW": "分享的桌布"
+    },
+    "存进我的壁纸库，不占你的云存储空间。用的时候才下载，会用你自己的下载额度。": {
+      "en": "Save it to your wallpapers without using your cloud storage. It downloads when you use it and counts toward your own download quota.",
+      "ja": "マイ壁紙に保存します。クラウド容量は使いません。使うときにダウンロードし、自分のダウンロード枠を使います。",
+      "zh-TW": "存進我的桌布庫，不佔你的雲端空間。用的時候才下載，會用你自己的下載額度。"
+    },
+    "只下载文件": {
+      "en": "Just download the file",
+      "ja": "ファイルだけダウンロード",
+      "zh-TW": "只下載檔案"
+    },
+    "存进壁纸库": {
+      "en": "Save",
+      "ja": "壁紙に保存",
+      "zh-TW": "存進桌布庫"
+    },
+    "别人分享的，不占你的云存储空间": {
+      "en": "Shared with you, does not use your cloud storage",
+      "ja": "共有された壁紙。クラウド容量は使いません",
+      "zh-TW": "別人分享的，不佔你的雲端空間"
+    },
+    "已存到云端": {
+      "en": "Saved in the cloud",
+      "ja": "クラウドに保存済み",
+      "zh-TW": "已存到雲端"
+    },
+    "只存在本机": {
+      "en": "Only on this device",
+      "ja": "この端末のみ",
+      "zh-TW": "只存在本機"
+    },
+    "加入我的壁纸库": {
+      "en": "Add to my wallpapers",
+      "ja": "マイ壁紙に追加",
+      "zh-TW": "加入我的桌布庫"
+    },
+    "存到云端": {
+      "en": "Save to the cloud",
+      "ja": "クラウドに保存",
+      "zh-TW": "存到雲端"
+    },
+    "移出我的壁纸库": {
+      "en": "Remove from my wallpapers",
+      "ja": "マイ壁紙から外す",
+      "zh-TW": "移出我的桌布庫"
+    },
+    "正在使用": {
+      "en": "In use",
+      "ja": "使用中",
+      "zh-TW": "正在使用"
+    },
+    "设为壁纸": {
+      "en": "Set as wallpaper",
+      "ja": "壁紙に設定",
+      "zh-TW": "設為桌布"
+    },
+    "删除壁纸": {
+      "en": "Delete wallpaper",
+      "ja": "壁紙を削除",
+      "zh-TW": "刪除桌布"
+    },
+    "从你的壁纸库里去掉「{name}」，分享的人那份不受影响。": {
+      "en": "Remove “{name}” from your wallpapers. The original owner’s copy is not affected.",
+      "ja": "「{name}」をマイ壁紙から外します。共有した人の壁紙には影響しません。",
+      "zh-TW": "從你的桌布庫裡去掉「{name}」，分享的人那份不受影響。"
+    },
+    "本机和云端的「{name}」都会删掉，删了找不回来。分享出去的链接会失效，别人存的也看不到了。": {
+      "en": "“{name}” will be deleted from this device and the cloud and cannot be recovered. Its share links stop working and people who saved it lose it too.",
+      "ja": "端末とクラウドの「{name}」を削除します。元に戻せません。共有リンクは無効になり、保存した人も見られなくなります。",
+      "zh-TW": "本機和雲端的「{name}」都會刪掉，刪了找不回來。分享出去的連結會失效，別人存的也看不到了。"
+    },
+    "确定删除「{name}」？只有本机这一份，删了找不回来。": {
+      "en": "Delete “{name}”? This is the only copy and it cannot be recovered.",
+      "ja": "「{name}」を削除しますか？この端末にしかなく、元に戻せません。",
+      "zh-TW": "確定刪除「{name}」？只有本機這一份，刪了找不回來。"
+    },
+    "分享壁纸": {
+      "en": "Share wallpaper",
+      "ja": "壁紙を共有",
+      "zh-TW": "分享桌布"
+    },
+    "对方存进壁纸库后，用的是你云端的同一份文件，不占对方的空间。你删掉它，对方那份也会没有。": {
+      "en": "People who save it use the same file in your cloud, so it takes none of their space. If you delete it, theirs is gone too.",
+      "ja": "保存した人はあなたのクラウドの同じファイルを使うので、相手の容量は使いません。あなたが削除すると、相手の分もなくなります。",
+      "zh-TW": "對方存進桌布庫後，用的是你雲端的同一份檔案，不佔對方的空間。你刪掉它，對方那份也會沒有。"
+    },
+    "要先存到云端，占用你的云存储空间 {size}。": {
+      "en": "It must be saved to the cloud first, using {size} of your storage.",
+      "ja": "先にクラウドへ保存します。容量を {size} 使います。",
+      "zh-TW": "要先存到雲端，佔用你的雲端空間 {size}。"
+    },
+    "存到云端并复制链接": {
+      "en": "Save and copy link",
+      "ja": "保存してリンクをコピー",
+      "zh-TW": "存到雲端並複製連結"
+    },
+    "{side}（现在）": {
+      "en": "{side} (now)",
+      "ja": "{side}（現在）",
+      "zh-TW": "{side}（現在）"
+    },
+    "{side}（当前窗口）": {
+      "en": "{side} (this window)",
+      "ja": "{side}（このウィンドウ）",
+      "zh-TW": "{side}（目前視窗）"
+    },
+    "「{name}」已存到云端": {
+      "en": "“{name}” saved to the cloud",
+      "ja": "「{name}」をクラウドに保存しました",
+      "zh-TW": "「{name}」已存到雲端"
+    },
+    "没存到云端：{reason}": {
+      "en": "Not saved to the cloud: {reason}",
+      "ja": "クラウドに保存できませんでした：{reason}",
+      "zh-TW": "沒存到雲端：{reason}"
+    },
+    "从本机添加": {
+      "en": "Add from device",
+      "ja": "端末から追加",
+      "zh-TW": "從本機新增"
+    },
+    "视频壁纸": {
+      "en": "Video wallpaper",
+      "ja": "動画の壁紙",
+      "zh-TW": "影片桌布"
+    },
+    "切到别的应用、系统开着省电模式、正在看视频时会自动停下。播放视频壁纸会更费电。": {
+      "en": "Pauses when you switch apps, in battery saver mode and while you watch a video. Video wallpapers use more battery.",
+      "ja": "ほかのアプリに切り替えたとき、省電力モード中、動画の視聴中は自動で止まります。動画の壁紙は電池を多く使います。",
+      "zh-TW": "切到別的應用、系統開著省電模式、正在看影片時會自動停下。播放影片桌布會更耗電。"
+    },
+    "窗口看不见、系统开着省电模式、正在看视频时会自动停下。播放视频壁纸会多用一些显卡。": {
+      "en": "Pauses when the window is hidden, in battery saver mode and while you watch a video. Video wallpapers use more of the graphics card.",
+      "ja": "ウィンドウが見えないとき、省電力モード中、動画の視聴中は自動で止まります。動画の壁紙は GPU を多く使います。",
+      "zh-TW": "視窗看不見、系統開著省電模式、正在看影片時會自動停下。播放影片桌布會多用一些顯示卡。"
+    },
+    "播放视频壁纸": {
+      "en": "Play video wallpaper",
+      "ja": "動画の壁紙を再生",
+      "zh-TW": "播放影片桌布"
+    },
+    "关掉后只显示一帧静止的画面": {
+      "en": "When off, a still frame is shown",
+      "ja": "オフにすると静止画を表示します",
+      "zh-TW": "關掉後只顯示一格靜止的畫面"
+    },
+    "最高帧率": {
+      "en": "Maximum frame rate",
+      "ja": "最大フレームレート",
+      "zh-TW": "最高影格率"
+    },
+    "{count} 帧": {
+      "en": "{count} fps",
+      "ja": "{count} fps",
+      "zh-TW": "{count} 影格"
+    },
+    "最高清晰度": {
+      "en": "Maximum resolution",
+      "ja": "最大解像度",
+      "zh-TW": "最高畫質"
+    },
+    "这个分享不是壁纸": {
+      "en": "This share is not a wallpaper",
+      "ja": "この共有は壁紙ではありません",
+      "zh-TW": "這個分享不是桌布"
+    },
+    "横屏和竖屏各一张，按屏幕方向自动选；只有一张时两边都用它。": {
+      "en": "One each for landscape and portrait, chosen by screen orientation. If there is only one, it is used for both.",
+      "ja": "横向きと縦向きに 1 枚ずつ、画面の向きで自動的に選びます。1 枚だけのときは両方に使います。",
+      "zh-TW": "橫屏和豎屏各一張，按螢幕方向自動選；只有一張時兩邊都用它。"
+    },
+    "横屏和竖屏各一张，按窗口的形状自动选；只有一张时两边都用它。": {
+      "en": "One each for landscape and portrait, chosen by the shape of the window. If there is only one, it is used for both.",
+      "ja": "横向きと縦向きに 1 枚ずつ、ウィンドウの形で自動的に選びます。1 枚だけのときは両方に使います。",
+      "zh-TW": "橫屏和豎屏各一張，按視窗的形狀自動選；只有一張時兩邊都用它。"
+    },
+    "纯随机": {
+      "en": "Everything",
+      "ja": "すべてから",
+      "zh-TW": "純隨機"
+    },
+    "我的壁纸库": {
+      "en": "My wallpapers",
+      "ja": "マイ壁紙",
+      "zh-TW": "我的桌布庫"
+    },
+    "随机换壁纸": {
+      "en": "Shuffle settings",
+      "ja": "ランダム変更",
+      "zh-TW": "隨機換桌布"
+    },
+    "从哪里选": {
+      "en": "Choose from",
+      "ja": "選ぶ範囲",
+      "zh-TW": "從哪裡選"
+    },
+    "先用本机存着的，每天最多再下一张新的。": {
+      "en": "Uses pictures already on this device first, and downloads at most one new one a day.",
+      "ja": "端末に保存済みの壁紙を優先し、新しいダウンロードは 1 日 1 枚までです。",
+      "zh-TW": "先用本機存著的，每天最多再下一張新的。"
+    },
+    "自动更换": {
+      "en": "Change automatically",
+      "ja": "自動で変更",
+      "zh-TW": "自動更換"
+    },
+    "自己选定一张后会变回「不换」。": {
+      "en": "Picking one yourself sets this back to “Never”.",
+      "ja": "自分で選ぶと「変更しない」に戻ります。",
+      "zh-TW": "自己選定一張後會變回「不換」。"
+    },
+    "不换": {
+      "en": "Never",
+      "ja": "変更しない",
+      "zh-TW": "不換"
+    },
+    "每次打开": {
+      "en": "On every launch",
+      "ja": "起動するたび",
+      "zh-TW": "每次打開"
+    },
+    "每天": {
+      "en": "Every day",
+      "ja": "毎日",
+      "zh-TW": "每天"
+    },
+    "本站提供": {
+      "en": "From this site",
+      "ja": "サイトの壁紙",
+      "zh-TW": "本站提供"
+    },
+    "还没有壁纸": {
+      "en": "No wallpapers yet",
+      "ja": "壁紙がまだありません",
+      "zh-TW": "還沒有桌布"
+    },
+    "没有{side}壁纸": {
+      "en": "No wallpapers: {side}",
+      "ja": "{side}の壁紙がありません",
+      "zh-TW": "沒有{side}桌布"
+    },
+    "可以从本站提供的里选，也可以用自己的图片和视频。": {
+      "en": "Choose one from this site, or use your own pictures and videos.",
+      "ja": "サイトの壁紙から選ぶか、自分の画像や動画を使えます。",
+      "zh-TW": "可以從本站提供的裡選，也可以用自己的圖片和影片。"
+    },
+    "从本站选": {
+      "en": "Browse this site",
+      "ja": "サイトから選ぶ",
+      "zh-TW": "從本站選"
+    },
+    "去公开文件库下载": {
+      "en": "Browse the public library",
+      "ja": "公開ライブラリで探す",
+      "zh-TW": "去公開檔案庫下載"
+    },
+    "没有加载出来": {
+      "en": "Could not load",
+      "ja": "読み込めませんでした",
+      "zh-TW": "沒有載入出來"
+    },
+    "换个分类，或者看看另一个方向的。": {
+      "en": "Try another category or the other orientation.",
+      "ja": "別のカテゴリか、もう一方の向きを見てみてください。",
+      "zh-TW": "換個分類，或者看看另一個方向的。"
+    },
+    "图片服务返回的内容无效。": {
+      "en": "The picture service returned invalid content.",
+      "ja": "画像サービスの応答が無効です。",
+      "zh-TW": "圖片服務傳回的內容無效。"
+    },
+    "文件太大了，当不了壁纸。": {
+      "en": "The file is too large for a wallpaper.",
+      "ja": "ファイルが大きすぎて壁紙にできません。",
+      "zh-TW": "檔案太大了，當不了桌布。"
+    },
+    "视频打不开，可能已经损坏或者格式不支持。": {
+      "en": "Could not open the video. It may be damaged or in an unsupported format.",
+      "ja": "動画を開けません。壊れているか、対応していない形式です。",
+      "zh-TW": "影片打不開，可能已經損壞或者格式不支援。"
+    },
+    "图片打不开，可能已经损坏。": {
+      "en": "Could not open the picture. It may be damaged.",
+      "ja": "画像を開けません。壊れている可能性があります。",
+      "zh-TW": "圖片打不開，可能已經損壞。"
+    },
+    "我的壁纸库里还没有{side}壁纸。": {
+      "en": "My wallpapers has nothing for this orientation: {side}.",
+      "ja": "マイ壁紙に{side}の壁紙がありません。",
+      "zh-TW": "我的桌布庫裡還沒有{side}桌布。"
+    },
+    "本站暂时没有{side}壁纸。": {
+      "en": "This site has no wallpapers for this orientation: {side}.",
+      "ja": "サイトに{side}の壁紙がまだありません。",
+      "zh-TW": "本站暫時沒有{side}桌布。"
+    },
+    "只能用 PNG、JPG、WebP 图片，或 MP4、WebM、MKV、MOV 视频。": {
+      "en": "Only PNG, JPG and WebP pictures or MP4, WebM, MKV and MOV videos can be used.",
+      "ja": "使えるのは PNG・JPG・WebP 画像と、MP4・WebM・MKV・MOV 動画です。",
+      "zh-TW": "只能用 PNG、JPG、WebP 圖片，或 MP4、WebM、MKV、MOV 影片。"
+    },
+    "视频最多 200 MB，请先压缩或剪短。": {
+      "en": "Videos can be up to 200 MB. Compress or trim it first.",
+      "ja": "動画は 200 MB までです。圧縮するか短くしてください。",
+      "zh-TW": "影片最多 200 MB，請先壓縮或剪短。"
+    },
+    "图片最多 16 MB，请先缩小。": {
+      "en": "Pictures can be up to 16 MB. Make it smaller first.",
+      "ja": "画像は 16 MB までです。小さくしてください。",
+      "zh-TW": "圖片最多 16 MB，請先縮小。"
+    },
+    "文件打不开，它可能被移动或删除了。": {
+      "en": "Could not open the file. It may have been moved or deleted.",
+      "ja": "ファイルを開けません。移動または削除された可能性があります。",
+      "zh-TW": "檔案打不開，它可能被移動或刪除了。"
+    },
+    "壁纸没下完，请检查网络后重试。": {
+      "en": "The wallpaper did not finish downloading. Check your network and try again.",
+      "ja": "壁紙をダウンロードできませんでした。ネットワークを確認してもう一度お試しください。",
+      "zh-TW": "桌布沒下載完，請檢查網路後重試。"
+    },
+    "壁纸打不开，可能已经损坏。": {
+      "en": "Could not open the wallpaper. It may be damaged.",
+      "ja": "壁紙を開けません。壊れている可能性があります。",
+      "zh-TW": "桌布打不開，可能已經損壞。"
+    },
+    "没法写入壁纸，请检查磁盘空间和权限。": {
+      "en": "Could not save the wallpaper. Check disk space and permissions.",
+      "ja": "壁紙を保存できません。空き容量と権限を確認してください。",
+      "zh-TW": "沒法寫入桌布，請檢查磁碟空間和權限。"
+    },
+    "图片和视频": {
+      "en": "Pictures and videos",
+      "ja": "画像と動画",
+      "zh-TW": "圖片和影片"
+    },
+    "无法选择文件，请检查文件权限。": {
+      "en": "Could not choose files. Check file permissions.",
+      "ja": "ファイルを選択できません。権限を確認してください。",
+      "zh-TW": "無法選擇檔案，請檢查檔案權限。"
+    },
+    "{name}\n{size}。可以直接存进壁纸库，不占你的云存储空间。": {
+      "en": "{name}\n{size}. You can save it to your wallpapers without using your cloud storage.",
+      "ja": "{name}\n{size}。マイ壁紙に保存できます。クラウド容量は使いません。",
+      "zh-TW": "{name}\n{size}。可以直接存進桌布庫，不佔你的雲端空間。"
+    },
+    "随机到的壁纸会存在本机，下次先用存着的。模糊上限为 20，避免占用过多显卡；视频壁纸播放时不模糊。": {
+      "en": "Shuffled wallpapers are kept on this device and reused first. Blur is limited to 20 to spare the graphics card; video wallpapers are not blurred.",
+      "ja": "ランダムで出た壁紙は端末に残し、次から優先して使います。GPU の負荷を抑えるため、ぼかしは 20 までです。動画の壁紙はぼかしません。",
+      "zh-TW": "隨機到的桌布會存在本機，下次先用存著的。模糊上限為 20，避免佔用過多顯示卡；影片桌布播放時不模糊。"
+    },
+    "还没有壁纸，到壁纸库里选一张": {
+      "en": "No wallpaper yet, choose one from Wallpapers",
+      "ja": "壁紙がまだありません。壁紙ライブラリから選んでください",
+      "zh-TW": "還沒有桌布，到桌布庫裡選一張"
+    },
+    "本站的壁纸、自己的图片和视频、自动更换": {
+      "en": "Wallpapers from this site, your own pictures and videos, automatic changes",
+      "ja": "サイトの壁紙、自分の画像や動画、自動変更",
+      "zh-TW": "本站的桌布、自己的圖片和影片、自動更換"
+    },
+    "图片太大，最多 16 MB": {
+      "en": "The picture is too large, 16 MB at most",
+      "ja": "画像が大きすぎます。16 MB までです",
+      "zh-TW": "圖片太大，最多 16 MB"
+    },
+    "这张壁纸已经不在了": {
+      "en": "This wallpaper is no longer available",
+      "ja": "この壁紙はもうありません",
+      "zh-TW": "這張桌布已經不在了"
+    },
+    "这张壁纸已经不在云端了": {
+      "en": "This wallpaper is no longer in the cloud",
+      "ja": "この壁紙はもうクラウドにありません",
+      "zh-TW": "這張桌布已經不在雲端了"
+    },
+    "云端最多存 300 张壁纸，先删掉一些": {
+      "en": "The cloud holds up to 300 wallpapers. Delete some first",
+      "ja": "クラウドに保存できる壁紙は 300 枚までです。先にいくつか削除してください",
+      "zh-TW": "雲端最多存 300 張桌布，先刪掉一些"
+    },
+    "只有图片和视频能当壁纸": {
+      "en": "Only pictures and videos can be wallpapers",
+      "ja": "壁紙にできるのは画像と動画だけです",
+      "zh-TW": "只有圖片和影片能當桌布"
+    },
+    "太大了，当壁纸最多 16 MB": {
+      "en": "Too large for a wallpaper, 16 MB at most",
+      "ja": "大きすぎます。壁紙は 16 MB までです",
+      "zh-TW": "太大了，當桌布最多 16 MB"
+    },
+    "太大了，当壁纸最多 200 MB": {
+      "en": "Too large for a wallpaper, 200 MB at most",
+      "ja": "大きすぎます。壁紙は 200 MB までです",
+      "zh-TW": "太大了，當桌布最多 200 MB"
+    },
+    "读不出尺寸": {
+      "en": "Could not read the size",
+      "ja": "サイズを読み取れません",
+      "zh-TW": "讀不出尺寸"
+    },
+    "存储管理": {
+      "en": "Storage",
+      "ja": "ストレージ管理",
+      "zh-TW": "儲存空間管理"
+    },
+    "看看哪些占地方，设置缓存和自动清理": {
+      "en": "See what takes up space, set up caching and auto cleanup",
+      "ja": "容量を使っているものの確認、キャッシュと自動整理の設定",
+      "zh-TW": "看看哪些佔空間，設定快取和自動清理"
+    },
+    "一共占用": {
+      "en": "Total used",
+      "ja": "合計使用量",
+      "zh-TW": "總共佔用"
+    },
+    "正在统计…": {
+      "en": "Calculating…",
+      "ja": "計算中…",
+      "zh-TW": "正在統計…"
+    },
+    "没能读出来": {
+      "en": "Couldn't be read",
+      "ja": "読み取れませんでした",
+      "zh-TW": "讀取失敗"
+    },
+    "软件和你存的数据": {
+      "en": "The app and your data",
+      "ja": "アプリ本体とあなたのデータ",
+      "zh-TW": "軟體和你存的資料"
+    },
+    "没有登录": {
+      "en": "Not signed in",
+      "ja": "ログインしていません",
+      "zh-TW": "沒有登入"
+    },
+    "设置没能存下来，请检查磁盘空间。": {
+      "en": "Settings couldn't be saved. Check your disk space.",
+      "ja": "設定を保存できませんでした。空き容量を確認してください。",
+      "zh-TW": "設定沒能存下來，請檢查磁碟空間。"
+    },
+    "自动清理的设置读不出来，已经停下，不会自动删东西。": {
+      "en": "The cleanup settings can't be read. Auto cleanup is paused and nothing will be deleted automatically.",
+      "ja": "自動整理の設定を読み取れません。自動整理は停止中で、勝手に削除されることはありません。",
+      "zh-TW": "自動清理的設定讀不出來，已經停下，不會自動刪東西。"
+    },
+    "重新开始": {
+      "en": "Start over",
+      "ja": "初期化する",
+      "zh-TW": "重新開始"
+    },
+    "音乐缓存": {
+      "en": "Music cache",
+      "ja": "音楽キャッシュ",
+      "zh-TW": "音樂快取"
+    },
+    "壁纸缓存": {
+      "en": "Wallpaper cache",
+      "ja": "壁紙キャッシュ",
+      "zh-TW": "桌布快取"
+    },
+    "下载的文件": {
+      "en": "Downloaded files",
+      "ja": "ダウンロードしたファイル",
+      "zh-TW": "下載的檔案"
+    },
+    "其他缓存": {
+      "en": "Other cache",
+      "ja": "その他のキャッシュ",
+      "zh-TW": "其他快取"
+    },
+    "账户信息": {
+      "en": "Accounts",
+      "ja": "アカウント情報",
+      "zh-TW": "帳號資訊"
+    },
+    "软件本体": {
+      "en": "The app itself",
+      "ja": "アプリ本体",
+      "zh-TW": "軟體本體"
+    },
+    "没网时这些歌就听不了了，再听会重新缓存。": {
+      "en": "These songs won't play offline any more. They're cached again next time you play them.",
+      "ja": "オフラインでは聴けなくなります。次に再生するとまたキャッシュされます。",
+      "zh-TW": "沒網路時這些歌就聽不了了，再聽會重新快取。"
+    },
+    "再用到时会重新下载，正在用的这张会留下。": {
+      "en": "They're downloaded again when needed. The one in use stays.",
+      "ja": "必要なときに再ダウンロードされます。使用中の壁紙は残ります。",
+      "zh-TW": "再用到時會重新下載，正在用的這張會留下。"
+    },
+    "文件会从设备上删掉，没网时用不了，要再用得重新下载。": {
+      "en": "The files are deleted from this device. They won't be available offline, and you'll have to download them again.",
+      "ja": "ファイルはこの端末から削除されます。オフラインでは使えなくなり、もう一度使うには再ダウンロードが必要です。",
+      "zh-TW": "檔案會從裝置上刪掉，沒網路時用不了，要再用得重新下載。"
+    },
+    "都是软件自己存的，删了不影响使用。": {
+      "en": "The app made these itself. It's safe to delete them.",
+      "ja": "アプリが自動で保存したものです。削除しても問題ありません。",
+      "zh-TW": "都是軟體自己存的，刪了不影響使用。"
+    },
+    "云同步、云存储和社区会用不了，已经同步到云端的不会丢。": {
+      "en": "Cloud sync, cloud storage and the community won't work until you sign in again. Anything already synced stays in the cloud.",
+      "ja": "クラウド同期、クラウドストレージ、コミュニティは使えなくなります。同期済みのデータはクラウドに残ります。",
+      "zh-TW": "雲端同步、雲端儲存和社群會用不了，已經同步到雲端的不會丟。"
+    },
+    "只能看低清晰度，也看不到收藏夹、历史记录和关注。": {
+      "en": "Videos play in low resolution only, and your favorites, history and following list won't be available.",
+      "ja": "低画質でしか視聴できなくなり、お気に入り、履歴、フォローも見られなくなります。",
+      "zh-TW": "只能看低畫質，也看不到收藏夾、歷史記錄和關注。"
+    },
+    "会员歌曲和高音质会放不了，要重新登录才行。": {
+      "en": "Member-only songs and high quality audio won't play until you sign in again.",
+      "ja": "会員限定の曲と高音質は、再度ログインするまで再生できません。",
+      "zh-TW": "會員歌曲和高音質會放不了，要重新登入才行。"
+    },
+    "用得最少的": {
+      "en": "Least used",
+      "ja": "あまり使っていないもの",
+      "zh-TW": "用得最少的"
+    },
+    "最大的": {
+      "en": "Largest",
+      "ja": "サイズが大きいもの",
+      "zh-TW": "最大的"
+    },
+    "不删": {
+      "en": "Never",
+      "ja": "削除しない",
+      "zh-TW": "不刪"
+    },
+    "{count} 天没用过": {
+      "en": {
+        "one": "Unused for {count} day",
+        "other": "Unused for {count} days"
+      },
+      "ja": "{count} 日間未使用",
+      "zh-TW": "{count} 天沒用過"
+    },
+    "不自动清理": {
+      "en": "No auto cleanup",
+      "ja": "自動整理なし",
+      "zh-TW": "不自動清理"
+    },
+    "最多 {size}": {
+      "en": "Up to {size}",
+      "ja": "最大 {size}",
+      "zh-TW": "最多 {size}"
+    },
+    "{count} 天没用过就删": {
+      "en": {
+        "one": "deleted after {count} unused day",
+        "other": "deleted after {count} unused days"
+      },
+      "ja": "{count} 日間未使用で削除",
+      "zh-TW": "{count} 天沒用過就刪"
+    },
+    "{count} 个月前": {
+      "en": {
+        "one": "{count} month ago",
+        "other": "{count} months ago"
+      },
+      "ja": "{count} か月前",
+      "zh-TW": "{count} 個月前"
+    },
+    "{count} 年前": {
+      "en": {
+        "one": "{count} year ago",
+        "other": "{count} years ago"
+      },
+      "ja": "{count} 年前",
+      "zh-TW": "{count} 年前"
+    },
+    "用过 {count} 次": {
+      "en": {
+        "one": "Used {count} time",
+        "other": "Used {count} times"
+      },
+      "ja": "{count} 回使用",
+      "zh-TW": "用過 {count} 次"
+    },
+    "上次用到：{time}": {
+      "en": "Last used: {time}",
+      "ja": "最終使用：{time}",
+      "zh-TW": "上次用到：{time}"
+    },
+    "{count} 项": {
+      "en": {
+        "one": "{count} item",
+        "other": "{count} items"
+      },
+      "ja": "{count} 件",
+      "zh-TW": "{count} 項"
+    },
+    "自动清理": {
+      "en": "Auto cleanup",
+      "ja": "自動整理",
+      "zh-TW": "自動清理"
+    },
+    "正在用的和标了保留的不会自动删，一天内用过的最后才删。": {
+      "en": "Items in use and items you keep are never deleted automatically. Anything used in the last day goes last.",
+      "ja": "使用中のものと「保持」したものは自動では削除されません。1 日以内に使ったものは最後に削除されます。",
+      "zh-TW": "正在用的和標了保留的不會自動刪，一天內用過的最後才刪。"
+    },
+    "上次自动清理：{time}，删了 {count} 项，腾出 {size}。": {
+      "en": {
+        "one": "Last cleanup: {time}, {count} item deleted, {size} freed.",
+        "other": "Last cleanup: {time}, {count} items deleted, {size} freed."
+      },
+      "ja": "前回の自動整理：{time}、{count} 件を削除して {size} を空けました。",
+      "zh-TW": "上次自動清理：{time}，刪了 {count} 項，騰出 {size}。"
+    },
+    "最多占用": {
+      "en": "Size limit",
+      "ja": "上限",
+      "zh-TW": "最多佔用"
+    },
+    "超出时先删": {
+      "en": "Delete first",
+      "ja": "先に削除するもの",
+      "zh-TW": "超出時先刪"
+    },
+    "定期删掉很久没用的": {
+      "en": "Delete long-unused items",
+      "ja": "長く使っていないものを定期削除",
+      "zh-TW": "定期刪掉很久沒用的"
+    },
+    "最大的在前": {
+      "en": "Largest first",
+      "ja": "サイズが大きい順",
+      "zh-TW": "最大的在前"
+    },
+    "最久没用的在前": {
+      "en": "Longest unused first",
+      "ja": "長く使っていない順",
+      "zh-TW": "最久沒用的在前"
+    },
+    "正在用": {
+      "en": "In use",
+      "ja": "使用中",
+      "zh-TW": "正在用"
+    },
+    "正在下载": {
+      "en": "Downloading",
+      "ja": "ダウンロード中",
+      "zh-TW": "正在下載"
+    },
+    "取消保留": {
+      "en": "Stop keeping",
+      "ja": "保持を解除",
+      "zh-TW": "取消保留"
+    },
+    "保留，自动清理时不删": {
+      "en": "Keep during auto cleanup",
+      "ja": "保持する（自動整理で削除しない）",
+      "zh-TW": "保留，自動清理時不刪"
+    },
+    "没能读出来，请检查文件夹权限。": {
+      "en": "Couldn't be read. Check the folder permissions.",
+      "ja": "読み取れませんでした。フォルダーの権限を確認してください。",
+      "zh-TW": "讀取失敗，請檢查資料夾權限。"
+    },
+    "这里是空的": {
+      "en": "Nothing here",
+      "ja": "何もありません",
+      "zh-TW": "這裡是空的"
+    },
+    "打开上面的开关，听过的在线歌曲会存在这里。": {
+      "en": "Turn on the switch above and the online songs you play are kept here.",
+      "ja": "上のスイッチをオンにすると、再生したオンライン曲がここに保存されます。",
+      "zh-TW": "打開上面的開關，聽過的線上歌曲會存在這裡。"
+    },
+    "在外观里换过的随机壁纸会存在这里。": {
+      "en": "Random wallpapers you load in Appearance are kept here.",
+      "ja": "外観で読み込んだランダム壁紙がここに保存されます。",
+      "zh-TW": "在外觀裡換過的隨機桌布會存在這裡。"
+    },
+    "下载的歌、视频和云存储文件会列在这里。": {
+      "en": "Songs, videos and cloud files you download are listed here.",
+      "ja": "ダウンロードした曲、動画、クラウドのファイルがここに表示されます。",
+      "zh-TW": "下載的歌、影片和雲端儲存檔案會列在這裡。"
+    },
+    "登录过的账号会列在这里。": {
+      "en": "Accounts you sign in to are listed here.",
+      "ja": "ログイン中のアカウントがここに表示されます。",
+      "zh-TW": "登入過的帳號會列在這裡。"
+    },
+    "没有可以清理的东西。": {
+      "en": "There's nothing to clean up.",
+      "ja": "整理するものはありません。",
+      "zh-TW": "沒有可以清理的東西。"
+    },
+    "缓存会保留实际音质，没网时也能听。单首最大 256MB。": {
+      "en": "Songs are cached in the quality you heard and play offline. Up to 256 MB per song.",
+      "ja": "再生した音質のままキャッシュされ、オフラインでも聴けます。1 曲あたり最大 256 MB。",
+      "zh-TW": "快取會保留實際音質，沒網路時也能聽。單首最大 256MB。"
+    },
+    "会多用一些流量": {
+      "en": "Uses some extra data",
+      "ja": "通信量が少し増えます",
+      "zh-TW": "會多用一些流量"
+    },
+    "有 {count} 项没删掉，可能正被占用或没有权限。": {
+      "en": {
+        "one": "{count} item couldn't be deleted. It may be in use or protected.",
+        "other": "{count} items couldn't be deleted. They may be in use or protected."
+      },
+      "ja": "{count} 件を削除できませんでした。使用中か、権限がない可能性があります。",
+      "zh-TW": "有 {count} 項沒刪掉，可能正被佔用或沒有權限。"
+    },
+    "删除「{name}」？": {
+      "en": "Delete “{name}”?",
+      "ja": "「{name}」を削除しますか？",
+      "zh-TW": "刪除「{name}」？"
+    },
+    "退出「{name}」？": {
+      "en": "Sign out of “{name}”?",
+      "ja": "「{name}」からログアウトしますか？",
+      "zh-TW": "登出「{name}」？"
+    },
+    "删除选中的 {count} 项？": {
+      "en": {
+        "one": "Delete {count} selected item?",
+        "other": "Delete {count} selected items?"
+      },
+      "ja": "選択した {count} 件を削除しますか？",
+      "zh-TW": "刪除選取的 {count} 項？"
+    },
+    "自动删除下载的文件？": {
+      "en": "Delete downloads automatically?",
+      "ja": "ダウンロードしたファイルを自動で削除しますか？",
+      "zh-TW": "自動刪除下載的檔案？"
+    },
+    "到了条件会直接删掉你下载的歌和视频，不会再问你。刚下好一天内的和标了保留的不会删。": {
+      "en": "Songs and videos you downloaded are deleted without asking once they match the rule. Files downloaded in the last day and items you keep stay.",
+      "ja": "条件を満たすと、ダウンロードした曲や動画が確認なしで削除されます。ダウンロードから 1 日以内のものと「保持」したものは削除されません。",
+      "zh-TW": "到了條件會直接刪掉你下載的歌和影片，不會再問你。剛下好一天內的和標了保留的不會刪。"
+    },
+    "打不开这个文件。": {
+      "en": "This file can't be opened.",
+      "ja": "このファイルを開けません。",
+      "zh-TW": "打不開這個檔案。"
+    },
+    "清空{name}？": {
+      "en": "Clear {name}?",
+      "ja": "{name}をすべて削除しますか？",
+      "zh-TW": "清空{name}？"
+    },
+    "标了保留的 {count} 项也一起删": {
+      "en": {
+        "one": "Also delete {count} item you keep",
+        "other": "Also delete {count} items you keep"
+      },
+      "ja": "「保持」した {count} 件も削除する",
+      "zh-TW": "標了保留的 {count} 項也一起刪"
+    },
+    "最少 10MB": {
+      "en": "At least 10 MB",
+      "ja": "10 MB 以上",
+      "zh-TW": "最少 10MB"
+    },
+    "这张图打不开了。": {
+      "en": "This image can't be opened.",
+      "ja": "この画像を開けません。",
+      "zh-TW": "這張圖打不開了。"
+    },
+    "设为背景": {
+      "en": "Set as background",
+      "ja": "背景に設定",
+      "zh-TW": "設為背景"
+    },
+    "{month} 月 {day} 日的壁纸": {
+      "en": "Wallpaper from {month}/{day}",
+      "ja": "{month} 月 {day} 日の壁紙",
+      "zh-TW": "{month} 月 {day} 日的桌布"
+    },
+    "没下完": {
+      "en": "Unfinished",
+      "ja": "未完了",
+      "zh-TW": "沒下完"
+    },
+    "更新安装包": {
+      "en": "Update packages",
+      "ja": "更新パッケージ",
+      "zh-TW": "更新安裝檔"
+    },
+    "装好以后就没用了": {
+      "en": "Not needed once installed",
+      "ja": "インストール後は不要です",
+      "zh-TW": "裝好以後就沒用了"
+    },
+    "运行日志": {
+      "en": "Logs",
+      "ja": "動作ログ",
+      "zh-TW": "執行記錄"
+    },
+    "反馈问题时用得到": {
+      "en": "Useful when you report a problem",
+      "ja": "不具合を報告するときに役立ちます",
+      "zh-TW": "回報問題時用得到"
+    },
+    "动态歌词的网页缓存": {
+      "en": "Web cache for animated lyrics",
+      "ja": "動く歌詞の Web キャッシュ",
+      "zh-TW": "動態歌詞的網頁快取"
+    },
+    "删了会自动重新生成": {
+      "en": "Recreated automatically",
+      "ja": "自動で作り直されます",
+      "zh-TW": "刪了會自動重新產生"
+    },
+    "没存完的临时文件": {
+      "en": "Unfinished temporary files",
+      "ja": "保存途中の一時ファイル",
+      "zh-TW": "沒存完的暫存檔"
+    },
+    "卸载软件才会删掉": {
+      "en": "Removed only when you uninstall",
+      "ja": "アンインストールすると削除されます",
+      "zh-TW": "解除安裝軟體才會刪掉"
+    },
+    "收藏、歌单和设置": {
+      "en": "Favorites, playlists and settings",
+      "ja": "お気に入り、プレイリスト、設定",
+      "zh-TW": "收藏、歌單和設定"
+    },
+    "都是你存的内容，这里不删": {
+      "en": "This is your own data, so it can't be deleted here",
+      "ja": "あなたのデータなので、ここでは削除できません",
+      "zh-TW": "都是你存的內容，這裡不刪"
+    },
+    "{time}存的": {
+      "en": "Saved: {time}",
+      "ja": "保存：{time}",
+      "zh-TW": "{time}存的"
+    },
+    "没存完": {
+      "en": "Incomplete",
+      "ja": "保存途中",
+      "zh-TW": "沒存完"
+    },
+    "封面和图片": {
+      "en": "Covers and pictures",
+      "ja": "ジャケットと画像",
+      "zh-TW": "封面和圖片"
+    },
+    "再看到时会重新下载": {
+      "en": "Downloaded again when needed",
+      "ja": "次に表示するとき再ダウンロードします",
+      "zh-TW": "再看到時會重新下載"
+    },
+    "网页缓存": {
+      "en": "Web cache",
+      "ja": "Web キャッシュ",
+      "zh-TW": "網頁快取"
+    },
+    "已选 {count} 项": {
+      "en": "{count} selected",
+      "ja": "{count}件を選択中",
+      "zh-TW": "已選 {count} 項"
+    },
+    "下载目录、缓存和自动清理": {
+      "en": "Download folder, cache and auto cleanup",
+      "ja": "ダウンロード先、キャッシュ、自動整理",
+      "zh-TW": "下載目錄、快取和自動清理"
+    },
+    "只有本机有这一份，删了找不回来。": {
+      "en": "This is the only copy. Once deleted, it cannot be recovered.",
+      "ja": "この端末にしかないため、削除すると元に戻せません。",
+      "zh-TW": "只有本機有這一份，刪了找不回來。"
+    },
+    "其中 {count} 项只有本机有，删了找不回来。": {
+      "en": {
+        "one": "{count} of them exists only on this device and cannot be recovered.",
+        "other": "{count} of them exist only on this device and cannot be recovered."
+      },
+      "ja": "うち{count}件はこの端末にしかなく、削除すると元に戻せません。",
+      "zh-TW": "其中 {count} 項只有本機有，刪了找不回來。"
+    },
+    "按文件内容核对，改过名字也认得出。找不到的歌播放时会跳过。": {
+      "en": "Files are matched by content, so renamed files are still found. Songs that can't be found are skipped during playback.",
+      "ja": "内容で照合するので、名前を変えたファイルも見つかります。見つからない曲は再生時にスキップします。",
+      "zh-TW": "依檔案內容核對，改過名稱也認得出。找不到的歌播放時會跳過。"
+    },
+    "把 {count} 首本地歌曲传到云存储": {
+      "en": {
+        "one": "Upload {count} local song to cloud storage",
+        "other": "Upload {count} local songs to cloud storage"
+      },
+      "ja": "ローカルの {count} 曲をクラウドストレージにアップロード",
+      "zh-TW": "把 {count} 首本機歌曲傳到雲端儲存"
+    },
+    "本地媒体": {
+      "en": "Local media",
+      "ja": "ローカルメディア",
+      "zh-TW": "本機媒體"
+    },
+    "本地文件": {
+      "en": "Local file",
+      "ja": "ローカルファイル",
+      "zh-TW": "本機檔案"
+    },
+    "传到云存储": {
+      "en": "Upload to cloud storage",
+      "ja": "クラウドストレージにアップロード",
+      "zh-TW": "傳到雲端儲存"
+    },
+    "重新传到云存储": {
+      "en": "Upload to cloud storage again",
+      "ja": "クラウドストレージに再アップロード",
+      "zh-TW": "重新傳到雲端儲存"
+    },
+    "正在传到云存储": {
+      "en": "Uploading to cloud storage",
+      "ja": "クラウドストレージにアップロード中",
+      "zh-TW": "正在傳到雲端儲存"
+    },
+    "正在把 {count} 个文件传到云存储": {
+      "en": {
+        "one": "Uploading {count} file to cloud storage",
+        "other": "Uploading {count} files to cloud storage"
+      },
+      "ja": "{count} 個のファイルをクラウドストレージにアップロードしています",
+      "zh-TW": "正在把 {count} 個檔案傳到雲端儲存"
+    },
+    "从云存储下载": {
+      "en": "Download from cloud storage",
+      "ja": "クラウドストレージからダウンロード",
+      "zh-TW": "從雲端儲存下載"
+    },
+    "从云存储下载其中 {count} 首": {
+      "en": "Download {count} of them from cloud storage",
+      "ja": "うち {count} 曲をクラウドストレージからダウンロード",
+      "zh-TW": "從雲端儲存下載其中 {count} 首"
+    },
+    "正在从云存储下载": {
+      "en": "Downloading from cloud storage",
+      "ja": "クラウドストレージからダウンロード中",
+      "zh-TW": "正在從雲端儲存下載"
+    },
+    "正在从云存储下载 {count} 个文件": {
+      "en": {
+        "one": "Downloading {count} file from cloud storage",
+        "other": "Downloading {count} files from cloud storage"
+      },
+      "ja": "クラウドストレージから {count} 個のファイルをダウンロードしています",
+      "zh-TW": "正在從雲端儲存下載 {count} 個檔案"
+    },
+    "登录后才能用云存储。": {
+      "en": "Sign in to use cloud storage.",
+      "ja": "クラウドストレージを使うにはログインしてください。",
+      "zh-TW": "登入後才能用雲端儲存。"
+    },
+    "打不开 {path}": {
+      "en": "couldn't open {path}",
+      "ja": "{path} を開けませんでした",
+      "zh-TW": "打不開 {path}"
+    },
+    "大小": {
+      "en": "Size",
+      "ja": "サイズ",
+      "zh-TW": "大小"
+    },
+    "格式": {
+      "en": "Format",
+      "ja": "形式",
+      "zh-TW": "格式"
+    },
+    "时长": {
+      "en": "Duration",
+      "ja": "長さ",
+      "zh-TW": "時長"
+    },
+    "位置": {
+      "en": "Location",
+      "ja": "場所",
+      "zh-TW": "位置"
+    },
+    "文件名": {
+      "en": "File name",
+      "ja": "ファイル名",
+      "zh-TW": "檔案名稱"
+    },
+    "文件信息": {
+      "en": "File info",
+      "ja": "ファイル情報",
+      "zh-TW": "檔案資訊"
+    },
+    "信息": {
+      "en": "Info",
+      "ja": "情報",
+      "zh-TW": "資訊"
+    },
+    "没有上传": {
+      "en": "Not uploaded",
+      "ja": "未アップロード",
+      "zh-TW": "沒有上傳"
+    },
+    "已上传": {
+      "en": "Uploaded",
+      "ja": "アップロード済み",
+      "zh-TW": "已上傳"
+    },
+    "等 {count} 首": {
+      "en": "{count} songs in total",
+      "ja": "ほか、全 {count} 曲",
+      "zh-TW": "等 {count} 首"
+    },
+    "更改": {
+      "en": "Change",
+      "ja": "変更",
+      "zh-TW": "變更"
+    },
+    "还包括视频里的拍摄地点：少了它，文件内容会变，就对不上别的设备上的同一个视频。地点不会显示出来，只有你把视频传到云存储时才跟着文件走。": {
+      "en": "This includes the location saved in videos. Without it the file's content changes and it no longer matches the same video on your other devices. The location is never shown, and it only leaves this phone as part of the file when you upload a video to cloud storage.",
+      "ja": "動画に記録された撮影場所も含まれます。これがないとファイルの内容が変わり、ほかのデバイスにある同じ動画と一致しなくなります。場所が表示されることはなく、動画をクラウドストレージにアップロードしたときだけ、ファイルの一部として送られます。",
+      "zh-TW": "還包括影片裡的拍攝地點：少了它，檔案內容會變，就對不上其他裝置上的同一個影片。地點不會顯示出來，只有你把影片傳到雲端儲存時才會跟著檔案走。"
+    },
+    "还没有本地媒体": {
+      "en": "No local media yet",
+      "ja": "ローカルメディアはまだありません",
+      "zh-TW": "還沒有本機媒體"
+    },
+    "还没有选过扫描位置。": {
+      "en": "No scan locations yet.",
+      "ja": "スキャンする場所はまだありません。",
+      "zh-TW": "還沒有選過掃描位置。"
+    },
+    "可以再选一个文件夹扫描。": {
+      "en": "Try scanning another folder.",
+      "ja": "別のフォルダーもスキャンできます。",
+      "zh-TW": "可以再選一個資料夾掃描。"
+    },
+    "可以在系统设置里允许 NekoPlayer 读取音乐和视频，或者只选一个文件夹来扫描，那样不需要权限。": {
+      "en": "Allow NekoPlayer to read music and videos in system settings, or choose a single folder to scan, which needs no permission.",
+      "ja": "システム設定で音楽と動画の読み取りを許可するか、フォルダーを 1 つ選んでスキャンしてください。フォルダーを選ぶ場合、権限は不要です。",
+      "zh-TW": "可以在系統設定裡允許 NekoPlayer 讀取音樂和影片，或者只選一個資料夾來掃描，那樣不需要權限。"
+    },
+    "没有读取视频的权限，只扫描了音乐。": {
+      "en": "No permission to read videos, so only music was scanned.",
+      "ja": "動画を読み取る権限がないため、音楽だけをスキャンしました。",
+      "zh-TW": "沒有讀取影片的權限，只掃描了音樂。"
+    },
+    "没有读取音乐的权限，只扫描了视频。": {
+      "en": "No permission to read music, so only videos were scanned.",
+      "ja": "音楽を読み取る権限がないため、動画だけをスキャンしました。",
+      "zh-TW": "沒有讀取音樂的權限，只掃描了影片。"
+    },
+    "没有读取这个文件的权限，请重新扫描。": {
+      "en": "No permission to read this file. Scan again.",
+      "ja": "このファイルを読み取る権限がありません。もう一度スキャンしてください。",
+      "zh-TW": "沒有讀取這個檔案的權限，請重新掃描。"
+    },
+    "没有匹配的文件": {
+      "en": "No matching files",
+      "ja": "一致するファイルがありません",
+      "zh-TW": "沒有符合的檔案"
+    },
+    "没有权限，不能全盘扫描": {
+      "en": "Can't scan everything without permission",
+      "ja": "権限がないため全体をスキャンできません",
+      "zh-TW": "沒有權限，不能全機掃描"
+    },
+    "没有找到视频": {
+      "en": "No videos found",
+      "ja": "動画が見つかりません",
+      "zh-TW": "沒有找到影片"
+    },
+    "没有找到音乐": {
+      "en": "No music found",
+      "ja": "音楽が見つかりません",
+      "zh-TW": "沒有找到音樂"
+    },
+    "去掉": {
+      "en": "Remove",
+      "ja": "外す",
+      "zh-TW": "移除"
+    },
+    "去掉以后，里面的文件会从本地媒体里拿掉，歌单里的也要重新扫描才能放。文件本身不会动。": {
+      "en": "Removing a location takes its files out of local media, and songs from it in your playlists won't play until you scan again. The files themselves are not touched.",
+      "ja": "場所を外すと、中のファイルはローカルメディアから外れ、プレイリストの曲も再スキャンするまで再生できません。ファイル自体は変更しません。",
+      "zh-TW": "移除以後，裡面的檔案會從本機媒體裡拿掉，歌單裡的也要重新掃描才能放。檔案本身不會動。"
+    },
+    "去设置": {
+      "en": "Open settings",
+      "ja": "設定を開く",
+      "zh-TW": "去設定"
+    },
+    "全盘": {
+      "en": "Entire device",
+      "ja": "デバイス全体",
+      "zh-TW": "全機"
+    },
+    "全盘扫描": {
+      "en": "Scan everything",
+      "ja": "全体をスキャン",
+      "zh-TW": "全機掃描"
+    },
+    "扫描和导入": {
+      "en": "Scan and import",
+      "ja": "スキャンとインポート",
+      "zh-TW": "掃描和匯入"
+    },
+    "扫描完成，没有变化": {
+      "en": "Scan finished, nothing changed",
+      "ja": "スキャンが完了しました。変更はありません",
+      "zh-TW": "掃描完成，沒有變化"
+    },
+    "扫描完成：新增 {added} 个，移除 {removed} 个": {
+      "en": "Scan finished: {added} added, {removed} removed",
+      "ja": "スキャンが完了しました：追加 {added} 件、削除 {removed} 件",
+      "zh-TW": "掃描完成：新增 {added} 個，移除 {removed} 個"
+    },
+    "找回了歌单里的 {count} 首": {
+      "en": {
+        "one": "found {count} song from your playlists",
+        "other": "found {count} songs from your playlists"
+      },
+      "ja": "プレイリストの {count} 曲が見つかりました",
+      "zh-TW": "找回了歌單裡的 {count} 首"
+    },
+    "扫描位置": {
+      "en": "Scan locations",
+      "ja": "スキャンする場所",
+      "zh-TW": "掃描位置"
+    },
+    "添加扫描位置": {
+      "en": "Add scan location",
+      "ja": "スキャンする場所を追加",
+      "zh-TW": "新增掃描位置"
+    },
+    "扫描音乐和视频": {
+      "en": "Scan for music and videos",
+      "ja": "音楽と動画をスキャン",
+      "zh-TW": "掃描音樂和影片"
+    },
+    "扫描这个文件夹": {
+      "en": "Scan this folder",
+      "ja": "このフォルダーをスキャン",
+      "zh-TW": "掃描這個資料夾"
+    },
+    "重新扫描": {
+      "en": "Scan again",
+      "ja": "再スキャン",
+      "zh-TW": "重新掃描"
+    },
+    "选择文件夹": {
+      "en": "Choose folder",
+      "ja": "フォルダーを選択",
+      "zh-TW": "選擇資料夾"
+    },
+    "文件夹选择未完成，请重试。": {
+      "en": "The folder wasn't selected. Try again.",
+      "ja": "フォルダーを選択できませんでした。もう一度お試しください。",
+      "zh-TW": "資料夾選擇未完成，請重試。"
+    },
+    "文件已移动或删除，请重新扫描。": {
+      "en": "The file was moved or deleted. Scan again.",
+      "ja": "ファイルが移動または削除されました。もう一度スキャンしてください。",
+      "zh-TW": "檔案已移動或刪除，請重新掃描。"
+    },
+    "系统会分开问音乐和视频，可以只允许一种。": {
+      "en": "Android asks about music and videos separately. You can allow just one.",
+      "ja": "音楽と動画は別々に確認されます。どちらか一方だけの許可でもかまいません。",
+      "zh-TW": "系統會分開詢問音樂和影片，可以只允許一種。"
+    },
+    "系统会问要不要允许访问存储空间，NekoPlayer 只读里面的音乐和视频。": {
+      "en": "Android asks for access to storage. NekoPlayer only reads the music and videos in it.",
+      "ja": "ストレージへのアクセスを確認されます。NekoPlayer は音楽と動画だけを読み取ります。",
+      "zh-TW": "系統會詢問是否允許存取儲存空間，NekoPlayer 只讀取裡面的音樂和影片。"
+    },
+    "系统只让 NekoPlayer 看到你选的那些视频。": {
+      "en": "NekoPlayer can only see the videos you selected.",
+      "ja": "NekoPlayer から見えるのは、選択した動画だけです。",
+      "zh-TW": "系統只讓 NekoPlayer 看到你選的那些影片。"
+    },
+    "需要读取音乐和视频": {
+      "en": "Access to music and videos",
+      "ja": "音楽と動画の読み取り",
+      "zh-TW": "需要讀取音樂和影片"
+    },
+    "用来找出这台手机上的音乐和视频，并播放它们。文件留在原来的位置，不会自动上传。": {
+      "en": "Used to find the music and videos on this phone and play them. Files stay where they are and are never uploaded automatically.",
+      "ja": "このスマートフォンにある音楽と動画を見つけて再生するために使います。ファイルは元の場所に残り、自動でアップロードされることはありません。",
+      "zh-TW": "用來找出這台手機上的音樂和影片，並播放它們。檔案留在原來的位置，不會自動上傳。"
+    },
+    "以后再说": {
+      "en": "Later",
+      "ja": "あとで",
+      "zh-TW": "以後再說"
+    },
+    "找回来": {
+      "en": "Find them",
+      "ja": "探す",
+      "zh-TW": "找回來"
+    },
+    "只听声音": {
+      "en": "Audio only",
+      "ja": "音声だけ聴く",
+      "zh-TW": "只聽聲音"
+    },
+    "视频 {count}": {
+      "en": "Videos {count}",
+      "ja": "動画 {count}",
+      "zh-TW": "影片 {count}"
+    },
+    "音乐 {count}": {
+      "en": "Music {count}",
+      "ja": "音楽 {count}",
+      "zh-TW": "音樂 {count}"
+    },
+    "{count} 个文件": {
+      "en": {
+        "one": "{count} file",
+        "other": "{count} files"
+      },
+      "ja": "{count} 個のファイル",
+      "zh-TW": "{count} 個檔案"
+    },
+    "{music} 首音乐 · {video} 个视频": {
+      "en": "{music} songs · {video} videos",
+      "ja": "音楽 {music} 曲 · 動画 {video} 本",
+      "zh-TW": "{music} 首音樂 · {video} 個影片"
+    },
+    "视频没能放出来，文件可能坏了。": {
+      "en": "Couldn't play the video. The file may be damaged.",
+      "ja": "動画を再生できませんでした。ファイルが壊れている可能性があります。",
+      "zh-TW": "影片沒能放出來，檔案可能壞了。"
+    },
+    "这个文件放不了，可能是坏了，或者手机不支持它的格式。": {
+      "en": "Can't play this file. It may be damaged, or the phone doesn't support its format.",
+      "ja": "このファイルは再生できません。壊れているか、スマートフォンが形式に対応していない可能性があります。",
+      "zh-TW": "這個檔案放不了，可能是壞了，或者手機不支援它的格式。"
+    },
+    "这台手机放不了这种格式的视频。": {
+      "en": "This phone can't play this video format.",
+      "ja": "このスマートフォンはこの動画形式に対応していません。",
+      "zh-TW": "這台手機放不了這種格式的影片。"
+    },
+    "这台手机没有选择文件夹的界面，请用全盘扫描。": {
+      "en": "This phone has no folder picker. Use \"Scan everything\" instead.",
+      "ja": "このスマートフォンにはフォルダーの選択画面がありません。「全体をスキャン」をお使いください。",
+      "zh-TW": "這台手機沒有選擇資料夾的介面，請用全機掃描。"
+    },
+    "正在读取文件信息 {done}/{total}": {
+      "en": "Reading file info {done}/{total}",
+      "ja": "ファイル情報を読み取り中 {done}/{total}",
+      "zh-TW": "正在讀取檔案資訊 {done}/{total}"
+    },
+    "正在找音乐和视频，已找到 {count} 个": {
+      "en": "Looking for music and videos, {count} found",
+      "ja": "音楽と動画を検索中（{count} 件）",
+      "zh-TW": "正在找音樂和影片，已找到 {count} 個"
+    },
+    "不在这台电脑上": {
+      "en": "Not on this computer",
+      "ja": "このパソコンにありません",
+      "zh-TW": "不在這台電腦上"
+    },
+    "不在这台手机上": {
+      "en": "Not on this phone",
+      "ja": "このスマートフォンにありません",
+      "zh-TW": "不在這台手機上"
+    },
+    "歌单里有 {count} 首本地歌曲不在这台电脑上，播放时会跳过。": {
+      "en": {
+        "one": "{count} local song in your playlists isn't on this computer and will be skipped.",
+        "other": "{count} local songs in your playlists aren't on this computer and will be skipped."
+      },
+      "ja": "プレイリストのローカル曲のうち {count} 曲はこのパソコンにないため、再生時にスキップします。",
+      "zh-TW": "歌單裡有 {count} 首本機歌曲不在這台電腦上，播放時會跳過。"
+    },
+    "歌单里有 {count} 首本地歌曲不在这台手机上，播放时会跳过。": {
+      "en": {
+        "one": "{count} local song in your playlists isn't on this phone and will be skipped.",
+        "other": "{count} local songs in your playlists aren't on this phone and will be skipped."
+      },
+      "ja": "プレイリストのローカル曲のうち {count} 曲はこのスマートフォンにないため、再生時にスキップします。",
+      "zh-TW": "歌單裡有 {count} 首本機歌曲不在這台手機上，播放時會跳過。"
+    },
+    "有 {count} 首本地歌曲不在这台电脑上，播放时会跳过。": {
+      "en": {
+        "one": "{count} local song isn't on this computer and will be skipped.",
+        "other": "{count} local songs aren't on this computer and will be skipped."
+      },
+      "ja": "ローカル曲のうち {count} 曲はこのパソコンにないため、再生時にスキップします。",
+      "zh-TW": "有 {count} 首本機歌曲不在這台電腦上，播放時會跳過。"
+    },
+    "有 {count} 首本地歌曲不在这台手机上，播放时会跳过。": {
+      "en": {
+        "one": "{count} local song isn't on this phone and will be skipped.",
+        "other": "{count} local songs aren't on this phone and will be skipped."
+      },
+      "ja": "ローカル曲のうち {count} 曲はこのスマートフォンにないため、再生時にスキップします。",
+      "zh-TW": "有 {count} 首本機歌曲不在這台手機上，播放時會跳過。"
+    },
+    "有 {count} 首本地歌曲不在这台电脑上": {
+      "en": {
+        "one": "{count} local song isn't on this computer",
+        "other": "{count} local songs aren't on this computer"
+      },
+      "ja": "ローカル曲のうち {count} 曲がこのパソコンにありません",
+      "zh-TW": "有 {count} 首本機歌曲不在這台電腦上"
+    },
+    "有 {count} 首本地歌曲不在这台手机上": {
+      "en": {
+        "one": "{count} local song isn't on this phone",
+        "other": "{count} local songs aren't on this phone"
+      },
+      "ja": "ローカル曲のうち {count} 曲がこのスマートフォンにありません",
+      "zh-TW": "有 {count} 首本機歌曲不在這台手機上"
+    },
+    "你的歌单里有别的设备上的本地歌曲。要扫描这台电脑，找找有没有同样的文件吗？": {
+      "en": "Your playlists have local songs from another device. Scan this computer for the same files?",
+      "ja": "プレイリストにほかのデバイスのローカル曲があります。このパソコンをスキャンして同じファイルを探しますか？",
+      "zh-TW": "你的歌單裡有其他裝置上的本機歌曲。要掃描這台電腦，找找有沒有同樣的檔案嗎？"
+    },
+    "你的歌单里有别的设备上的本地歌曲。要扫描这台手机，找找有没有同样的文件吗？": {
+      "en": "Your playlists have local songs from another device. Scan this phone for the same files?",
+      "ja": "プレイリストにほかのデバイスのローカル曲があります。このスマートフォンをスキャンして同じファイルを探しますか？",
+      "zh-TW": "你的歌單裡有其他裝置上的本機歌曲。要掃描這台手機，找找有沒有同樣的檔案嗎？"
+    },
+    "扫描这台电脑上的音乐和视频。文件留在原来的位置，不会自动上传。": {
+      "en": "Scan this computer for music and videos. Files stay where they are and are never uploaded automatically.",
+      "ja": "このパソコンにある音楽と動画をスキャンします。ファイルは元の場所に残り、自動でアップロードされることはありません。",
+      "zh-TW": "掃描這台電腦上的音樂和影片。檔案留在原來的位置，不會自動上傳。"
+    },
+    "扫描这台手机上的音乐和视频。文件留在原来的位置，不会自动上传。": {
+      "en": "Scan this phone for music and videos. Files stay where they are and are never uploaded automatically.",
+      "ja": "このスマートフォンにある音楽と動画をスキャンします。ファイルは元の場所に残り、自動でアップロードされることはありません。",
+      "zh-TW": "掃描這台手機上的音樂和影片。檔案留在原來的位置，不會自動上傳。"
+    },
+    "这台电脑上没有这个文件。扫描本机找到它以后就能放。": {
+      "en": "This file isn't on this computer. It plays once a scan finds it.",
+      "ja": "このファイルはこのパソコンにありません。スキャンで見つかると再生できます。",
+      "zh-TW": "這台電腦上沒有這個檔案。掃描本機找到它以後就能放。"
+    },
+    "这台手机上没有这个文件。扫描本机找到它以后就能放。": {
+      "en": "This file isn't on this phone. It plays once a scan finds it.",
+      "ja": "このファイルはこのスマートフォンにありません。スキャンで見つかると再生できます。",
+      "zh-TW": "這台手機上沒有這個檔案。掃描本機找到它以後就能放。"
+    },
+    "「{title}」不在这台电脑上，已跳过": {
+      "en": "Skipped \"{title}\": it's not on this computer",
+      "ja": "「{title}」はこのパソコンにないためスキップしました",
+      "zh-TW": "「{title}」不在這台電腦上，已跳過"
+    },
+    "「{title}」不在这台手机上，已跳过": {
+      "en": "Skipped \"{title}\": it's not on this phone",
+      "ja": "「{title}」はこのスマートフォンにないためスキップしました",
+      "zh-TW": "「{title}」不在這台手機上，已跳過"
+    },
+    "「{title}」等 {count} 首不在这台电脑上，已跳过": {
+      "en": "Skipped \"{title}\" and others ({count} in all): not on this computer",
+      "ja": "「{title}」など {count} 曲はこのパソコンにないためスキップしました",
+      "zh-TW": "「{title}」等 {count} 首不在這台電腦上，已跳過"
+    },
+    "「{title}」等 {count} 首不在这台手机上，已跳过": {
+      "en": "Skipped \"{title}\" and others ({count} in all): not on this phone",
+      "ja": "「{title}」など {count} 曲はこのスマートフォンにないためスキップしました",
+      "zh-TW": "「{title}」等 {count} 首不在這台手機上，已跳過"
+    },
+    "，": {
+      "en": ", ",
+      "ja": "、",
+      "zh-TW": "，"
+    },
+    "链接一直有效，可以随时取消分享。": {
+      "en": "The link keeps working. You can stop sharing at any time.",
+      "ja": "リンクはずっと有効です。共有はいつでも停止できます。",
+      "zh-TW": "連結一直有效，可以隨時取消分享。"
+    },
+    "已存到云端，正在分享": {
+      "en": "Saved in the cloud and shared",
+      "ja": "クラウドに保存済み・共有中",
+      "zh-TW": "已存到雲端，正在分享"
+    },
+    "分享链接已复制，取消分享前一直有效": {
+      "en": "Share link copied. It works until you stop sharing",
+      "ja": "共有リンクをコピーしました。共有を停止するまで有効です",
+      "zh-TW": "分享連結已複製，取消分享前一直有效"
+    },
+    "公开文件库里也有大家分享的图，下载会消耗流量和你的下载额度。": {
+      "en": "The public library also has pictures people have shared. Downloading them uses data and your download quota.",
+      "ja": "公開ライブラリには、みんなが共有した画像もあります。ダウンロードには通信量とダウンロード容量を使います。",
+      "zh-TW": "公開檔案庫裡也有大家分享的圖，下載會消耗流量和你的下載額度。"
+    },
+    "别人分享的壁纸不能再分享": {
+      "en": "You can't share a wallpaper that someone shared with you",
+      "ja": "共有された壁紙をさらに共有することはできません",
+      "zh-TW": "別人分享的桌布不能再分享"
+    },
+    "这台手机没有选择文件夹的界面。": {
+      "en": "This phone has no folder picker.",
+      "ja": "このスマートフォンにはフォルダーの選択画面がありません。",
+      "zh-TW": "這台手機沒有選擇資料夾的介面。"
+    },
+    "请在打开的网页里完成注册，注册好会自动回到这里登录。用 QQ 等第三方账号注册时，把上面的注册码填进去。": {
+      "en": "Finish signing up on the page that opened; you will then be signed in here automatically. If you sign up with QQ or another account, enter the code above.",
+      "ja": "開いたページで登録を完了すると、自動でここに戻ってログインします。QQ などの外部アカウントで登録する場合は、上のコードを入力してください。",
+      "zh-TW": "請在開啟的網頁裡完成註冊，註冊好會自動回到這裡登入。用 QQ 等第三方帳號註冊時，把上面的註冊碼填進去。"
+    },
+    "没有能打开它的应用": {
+      "en": "No app can open this",
+      "ja": "これを開けるアプリがありません",
+      "zh-TW": "沒有能開啟它的應用程式"
+    },
+    "网页打不开": {
+      "en": "Can't open the page",
+      "ja": "ページを開けません",
+      "zh-TW": "網頁打不開"
+    },
+    "请检查网络，以及这台设备的日期和时间是否正确。": {
+      "en": "Check your connection, and make sure the date and time on this device are correct.",
+      "ja": "ネットワークと、この端末の日付と時刻が正しいか確認してください。",
+      "zh-TW": "請檢查網路，以及這台裝置的日期和時間是否正確。"
+    },
+    "网络不太好，视频没加载出来": {
+      "en": "Weak connection. The video didn't load",
+      "ja": "通信状況が悪く、動画を読み込めませんでした",
+      "zh-TW": "網路不太好，影片沒載入出來"
+    },
+    "还在加载，稍等一下": {
+      "en": "Still loading, one moment",
+      "ja": "読み込み中です。少しお待ちください",
+      "zh-TW": "還在載入，請稍候"
+    },
+    "发到其他应用": {
+      "en": "Send to another app",
+      "ja": "ほかのアプリに送る",
+      "zh-TW": "傳送到其他應用程式"
+    },
+    "复制从 {time} 开始看的链接": {
+      "en": "Copy link starting at {time}",
+      "ja": "{time} から始まるリンクをコピー",
+      "zh-TW": "複製從 {time} 開始看的連結"
+    },
+    "这个安装包是给安卓 4.4 用的，在你的系统上会出错。请换成普通版，直接安装就行，数据都还在。": {
+      "en": "This package is made for Android 4.4 and will not work properly on your system. Install the regular version over it; your data stays.",
+      "ja": "このパッケージは Android 4.4 専用で、お使いのシステムでは正しく動きません。通常版をそのまま上からインストールしてください。データは残ります。",
+      "zh-TW": "這個安裝包是給 Android 4.4 用的，在你的系統上會出錯。請換成普通版，直接安裝就行，資料都還在。"
+    },
+    "去下载": {
+      "en": "Download",
+      "ja": "ダウンロードへ",
+      "zh-TW": "去下載"
+    },
+    "放着歌时有新私信会马上提醒；没放歌时大约 15 分钟看一次，省电时系统可能隔更久。部分手机要先允许自启动。": {
+      "en": "While music is playing, new messages show up right away. Otherwise the app checks about every 15 minutes, or less often when the system saves power. Some phones need autostart to be allowed first.",
+      "ja": "音楽の再生中は新しいメッセージをすぐに通知します。再生していないときは約 15 分ごとに確認し、省電力時は間隔がさらに長くなることがあります。機種によっては自動起動の許可が必要です。",
+      "zh-TW": "播放歌曲時有新私訊會馬上提醒；沒播放時大約 15 分鐘看一次，省電時系統可能隔更久。部分手機要先允許自動啟動。"
+    },
+    "软件在后台时，有新私信会马上提醒。部分手机要先允许自启动。": {
+      "en": "New messages show up right away while the app is in the background. Some phones need autostart to be allowed first.",
+      "ja": "アプリがバックグラウンドのときも新しいメッセージをすぐに通知します。機種によっては自動起動の許可が必要です。",
+      "zh-TW": "軟體在背景時，有新私訊會馬上提醒。部分手機要先允許自動啟動。"
+    },
+    "后台私信提醒": {
+      "en": "Message alerts in the background",
+      "ja": "バックグラウンドでのメッセージ通知",
+      "zh-TW": "背景私訊提醒"
+    },
+    "{name}（{count} 条未读）": {
+      "en": {
+        "one": "{name} ({count} unread)",
+        "other": "{name} ({count} unread)"
+      },
+      "ja": "{name}（未読 {count} 件）",
+      "zh-TW": "{name}（{count} 則未讀）"
+    },
+    "正在传输 {count} 个文件": {
+      "en": {
+        "one": "Transferring {count} file",
+        "other": "Transferring {count} files"
+      },
+      "ja": "{count} 個のファイルを転送中",
+      "zh-TW": "正在傳輸 {count} 個檔案"
+    },
+    "下载和上传": {
+      "en": "Downloads and uploads",
+      "ja": "ダウンロードとアップロード",
+      "zh-TW": "下載和上傳"
+    },
+    "切到后台后还在传的文件": {
+      "en": "Files still being transferred while the app is in the background",
+      "ja": "バックグラウンドで転送中のファイル",
+      "zh-TW": "切到背景後還在傳的檔案"
+    },
+    "新版压缩包已下载好。请退出软件，把它解压到现在的文件夹覆盖旧文件，UserData 里的设置和缓存不会动。": {
+      "en": "The new version has been downloaded as an archive. Close NekoPlayer and unpack it over the current folder. Your settings and caches in UserData are left alone.",
+      "ja": "新しいバージョンの圧縮ファイルをダウンロードしました。NekoPlayer を終了し、現在のフォルダーに上書きで展開してください。UserData の設定とキャッシュはそのまま残ります。",
+      "zh-TW": "新版壓縮檔已下載好。請結束軟體，把它解壓縮到現在的資料夾覆蓋舊檔案，UserData 裡的設定和快取不會動。"
+    },
+    "没有这篇专栏": {
+      "en": "Article not found",
+      "ja": "記事が見つかりません",
+      "zh-TW": "沒有這篇專欄"
+    },
+    "{count}人看过": {
+      "en": "{count} watched",
+      "ja": "{count}人が視聴",
+      "zh-TW": "{count}人看過"
+    },
+    "没有这个直播间": {
+      "en": "This live room does not exist",
+      "ja": "この配信ルームはありません",
+      "zh-TW": "沒有這個直播間"
+    },
+    "内容里有 B 站不让发的词": {
+      "en": "Bilibili does not allow a word in this message",
+      "ja": "Bilibili で使えない言葉が含まれています",
+      "zh-TW": "內容裡有 B 站不讓發的詞"
+    },
+    "内容里有主播屏蔽的词": {
+      "en": "The streamer has blocked a word in this message",
+      "ja": "配信者がブロックした言葉が含まれています",
+      "zh-TW": "內容裡有主播封鎖的詞"
+    },
+    "专栏": {
+      "en": "Articles",
+      "ja": "記事",
+      "zh-TW": "專欄"
+    },
+    "在浏览器打开": {
+      "en": "Open in browser",
+      "ja": "ブラウザで開く",
+      "zh-TW": "在瀏覽器開啟"
+    },
+    "没能打开这篇专栏": {
+      "en": "Could not open this article",
+      "ja": "記事を開けませんでした",
+      "zh-TW": "沒能開啟這篇專欄"
+    },
+    "{count} 阅读": {
+      "en": "{count} reads",
+      "ja": "{count} 閲覧",
+      "zh-TW": "{count} 閱讀"
+    },
+    "{count} 点赞": {
+      "en": "{count} likes",
+      "ja": "{count} いいね",
+      "zh-TW": "{count} 按讚"
+    },
+    "没有找到相关直播": {
+      "en": "No live rooms found",
+      "ja": "配信が見つかりません",
+      "zh-TW": "沒有找到相關直播"
+    },
+    "没有找到相关用户": {
+      "en": "No users found",
+      "ja": "ユーザーが見つかりません",
+      "zh-TW": "沒有找到相關使用者"
+    },
+    "没有找到相关专栏": {
+      "en": "No articles found",
+      "ja": "記事が見つかりません",
+      "zh-TW": "沒有找到相關專欄"
+    },
+    "没有找到相关番剧": {
+      "en": "No anime found",
+      "ja": "アニメが見つかりません",
+      "zh-TW": "沒有找到相關番劇"
+    },
+    "没有找到相关影视": {
+      "en": "No films or shows found",
+      "ja": "映画・ドラマが見つかりません",
+      "zh-TW": "沒有找到相關影視"
+    },
+    "{score} 分": {
+      "en": "{score} / 10",
+      "ja": "{score} 点",
+      "zh-TW": "{score} 分"
+    },
+    "到 B 站观看": {
+      "en": "Watch on Bilibili",
+      "ja": "Bilibili で見る",
+      "zh-TW": "到 B 站觀看"
+    },
+    "搜索视频、直播、用户和专栏": {
+      "en": "Search videos, live, users and articles",
+      "ja": "動画・配信・ユーザー・記事を検索",
+      "zh-TW": "搜尋影片、直播、使用者和專欄"
+    },
+    "开播后可以在这里聊天": {
+      "en": "You can chat here once the stream starts",
+      "ja": "配信が始まるとここでチャットできます",
+      "zh-TW": "開播後可以在這裡聊天"
+    },
+    "还没有人说话": {
+      "en": "No one has said anything yet",
+      "ja": "まだ誰も発言していません",
+      "zh-TW": "還沒有人說話"
+    },
+    "正在进入聊天…": {
+      "en": "Joining the chat…",
+      "ja": "チャットに参加中…",
+      "zh-TW": "正在進入聊天…"
+    },
+    "看最新消息": {
+      "en": "Latest messages",
+      "ja": "最新のメッセージへ",
+      "zh-TW": "看最新訊息"
+    },
+    "{name} 进来了": {
+      "en": "{name} joined",
+      "ja": "{name} さんが来ました",
+      "zh-TW": "{name} 進來了"
+    },
+    "房管": {
+      "en": "Mod",
+      "ja": "モデレーター",
+      "zh-TW": "房管"
+    },
+    "{name} 送出 {gift} × {count}": {
+      "en": "{name} sent {gift} × {count}",
+      "ja": "{name} さんが {gift} × {count} を贈りました",
+      "zh-TW": "{name} 送出 {gift} × {count}"
+    },
+    "{name} 开通了 {gift}": {
+      "en": "{name} joined as {gift}",
+      "ja": "{name} さんが {gift} になりました",
+      "zh-TW": "{name} 開通了 {gift}"
+    },
+    "隐藏进场和礼物": {
+      "en": "Hide arrivals and gifts",
+      "ja": "入室とギフトを隠す",
+      "zh-TW": "隱藏進場和禮物"
+    },
+    "显示进场和礼物": {
+      "en": "Show arrivals and gifts",
+      "ja": "入室とギフトを表示",
+      "zh-TW": "顯示進場和禮物"
+    },
+    "发条弹幕": {
+      "en": "Send a comment",
+      "ja": "コメントを送る",
+      "zh-TW": "發則彈幕"
+    },
+    "登录后可以发弹幕": {
+      "en": "Sign in to comment",
+      "ja": "ログインするとコメントできます",
+      "zh-TW": "登入後可以發彈幕"
+    },
+    "没有能打开网页的应用": {
+      "en": "No app can open web pages",
+      "ja": "ウェブページを開けるアプリがありません",
+      "zh-TW": "沒有能開啟網頁的應用程式"
+    },
+    "没能打开浏览器": {
+      "en": "Could not open the browser",
+      "ja": "ブラウザを開けませんでした",
+      "zh-TW": "沒能開啟瀏覽器"
+    },
+    "{count} 人气": {
+      "en": "{count} popularity",
+      "ja": "人気 {count}",
+      "zh-TW": "{count} 人氣"
+    },
+    "直播中": {
+      "en": "Live",
+      "ja": "配信中",
+      "zh-TW": "直播中"
+    },
+    "未开播": {
+      "en": "Offline",
+      "ja": "配信していません",
+      "zh-TW": "未開播"
+    },
+    "不感兴趣": {
+      "en": "Not interested",
+      "ja": "興味なし",
+      "zh-TW": "不感興趣"
+    },
+    "进入直播间": {
+      "en": "Enter live room",
+      "ja": "配信ルームに入る",
+      "zh-TW": "進入直播間"
+    },
+    "以后不再推荐这位主播": {
+      "en": "This streamer will no longer be recommended",
+      "ja": "この配信者は今後おすすめしません",
+      "zh-TW": "以後不再推薦這位主播"
+    },
+    "这里现在没人直播": {
+      "en": "No one is live here right now",
+      "ja": "今は誰も配信していません",
+      "zh-TW": "這裡現在沒人直播"
+    },
+    "我关注的正在直播": {
+      "en": "Live from people you follow",
+      "ja": "フォロー中の配信",
+      "zh-TW": "我關注的正在直播"
+    },
+    "登录后看看关注的人谁在直播": {
+      "en": "Sign in to see who you follow is live",
+      "ja": "ログインするとフォロー中の配信が見られます",
+      "zh-TW": "登入後看看關注的人誰在直播"
+    },
+    "关注的主播现在都没开播": {
+      "en": "No one you follow is live right now",
+      "ja": "フォロー中の配信者は今配信していません",
+      "zh-TW": "關注的主播現在都沒開播"
+    },
+    "主播还没开播": {
+      "en": "The stream has not started yet",
+      "ja": "配信はまだ始まっていません",
+      "zh-TW": "主播還沒開播"
+    },
+    "正在重新连接…": {
+      "en": "Reconnecting…",
+      "ja": "再接続中…",
+      "zh-TW": "正在重新連線…"
+    },
+    "举报直播间": {
+      "en": "Report live room",
+      "ja": "配信ルームを通報",
+      "zh-TW": "檢舉直播間"
+    },
+    "线路 {number}": {
+      "en": "Line {number}",
+      "ja": "回線 {number}",
+      "zh-TW": "線路 {number}"
+    },
+    "换线路": {
+      "en": "Switch line",
+      "ja": "回線を切り替え",
+      "zh-TW": "換線路"
+    },
+    "这个清晰度你的账号看不了": {
+      "en": "Your account cannot use this quality",
+      "ja": "このアカウントではこの画質を選べません",
+      "zh-TW": "這個畫質你的帳號看不了"
+    },
+    "登录后才能看更清晰的画面": {
+      "en": "Sign in for higher quality",
+      "ja": "ログインすると高画質で見られます",
+      "zh-TW": "登入後才能看更清晰的畫面"
+    },
+    "补充说明（可以不填）": {
+      "en": "More details (optional)",
+      "ja": "補足説明（任意）",
+      "zh-TW": "補充說明（可以不填）"
+    },
+    "去网页举报": {
+      "en": "Report on the website",
+      "ja": "ウェブで通報",
+      "zh-TW": "去網頁檢舉"
+    },
+    "举报已提交": {
+      "en": "Report submitted",
+      "ja": "通報を送信しました",
+      "zh-TW": "檢舉已送出"
+    },
+    "提交": {
+      "en": "Submit",
+      "ja": "送信",
+      "zh-TW": "送出"
+    },
+    "聊天": {
+      "en": "Chat",
+      "ja": "チャット",
+      "zh-TW": "聊天"
+    },
+    "主播": {
+      "en": "Streamer",
+      "ja": "配信者",
+      "zh-TW": "主播"
+    },
+    "榜单": {
+      "en": "Rankings",
+      "ja": "ランキング",
+      "zh-TW": "榜單"
+    },
+    "刚刚开播": {
+      "en": "Just started",
+      "ja": "配信開始直後",
+      "zh-TW": "剛剛開播"
+    },
+    "已播 {hours} 小时 {minutes} 分": {
+      "en": "Live for {hours} h {minutes} min",
+      "ja": "配信 {hours} 時間 {minutes} 分",
+      "zh-TW": "已播 {hours} 小時 {minutes} 分"
+    },
+    "已播 {minutes} 分钟": {
+      "en": "Live for {minutes} min",
+      "ja": "配信 {minutes} 分",
+      "zh-TW": "已播 {minutes} 分鐘"
+    },
+    "轮播中": {
+      "en": "Replaying",
+      "ja": "録画を再生中",
+      "zh-TW": "輪播中"
+    },
+    "主播的视频": {
+      "en": "Videos from the streamer",
+      "ja": "配信者の動画",
+      "zh-TW": "主播的影片"
+    },
+    "查看全部": {
+      "en": "See all",
+      "ja": "すべて見る",
+      "zh-TW": "檢視全部"
+    },
+    "公告": {
+      "en": "Notice",
+      "ja": "お知らせ",
+      "zh-TW": "公告"
+    },
+    "标签": {
+      "en": "Tags",
+      "ja": "タグ",
+      "zh-TW": "標籤"
+    },
+    "高能榜": {
+      "en": "Top fans",
+      "ja": "ファンランキング",
+      "zh-TW": "高能榜"
+    },
+    "大航海": {
+      "en": "Captains",
+      "ja": "大航海",
+      "zh-TW": "大航海"
+    },
+    "榜上还没有人": {
+      "en": "No one is on the list yet",
+      "ja": "まだ誰もいません",
+      "zh-TW": "榜上還沒有人"
+    },
+    "总督": {
+      "en": "Governor",
+      "ja": "総督",
+      "zh-TW": "總督"
+    },
+    "提督": {
+      "en": "Admiral",
+      "ja": "提督",
+      "zh-TW": "提督"
+    },
+    "舰长": {
+      "en": "Captain",
+      "ja": "艦長",
+      "zh-TW": "艦長"
+    },
+    "回到直播间": {
+      "en": "Back to live room",
+      "ja": "配信ルームに戻る",
+      "zh-TW": "回到直播間"
+    },
+    "关闭直播": {
+      "en": "Close live stream",
+      "ja": "配信を閉じる",
+      "zh-TW": "關閉直播"
+    },
+    "这个直播间被封禁了": {
+      "en": "This live room has been banned",
+      "ja": "この配信ルームは停止されています",
+      "zh-TW": "這個直播間被封禁了"
+    },
+    "这个直播间要输密码，请到 B 站看": {
+      "en": "This room needs a password. Watch it on Bilibili",
+      "ja": "この配信はパスワードが必要です。Bilibili で見てください",
+      "zh-TW": "這個直播間要輸入密碼，請到 B 站看"
+    },
+    "直播断开了，没能重新连上": {
+      "en": "The stream dropped and could not reconnect",
+      "ja": "配信が切れ、再接続できませんでした",
+      "zh-TW": "直播斷開了，沒能重新連上"
+    },
+    "网络不稳定，请稍后重试": {
+      "en": "The network is unstable. Try again later",
+      "ja": "ネットワークが不安定です。しばらくしてからお試しください",
+      "zh-TW": "網路不穩定，請稍後重試"
+    },
+    "视频时长": {
+      "en": "Video length",
+      "ja": "動画の長さ",
+      "zh-TW": "影片時長"
+    },
+    "直播": {
+      "en": "Live",
+      "ja": "配信",
+      "zh-TW": "直播"
+    },
+    "推荐": {
+      "en": "Recommended",
+      "ja": "おすすめ",
+      "zh-TW": "推薦"
+    },
+    "番剧": {
+      "en": "Anime",
+      "ja": "アニメ",
+      "zh-TW": "番劇"
+    },
+    "影视": {
+      "en": "Films & shows",
+      "ja": "映画・ドラマ",
+      "zh-TW": "影視"
+    },
+    "综合": {
+      "en": "Best match",
+      "ja": "総合",
+      "zh-TW": "綜合"
+    },
+    "最多弹幕": {
+      "en": "Most comments",
+      "ja": "コメント数順",
+      "zh-TW": "最多彈幕"
+    },
+    "人气最高": {
+      "en": "Most popular",
+      "ja": "人気順",
+      "zh-TW": "人氣最高"
+    },
+    "最新开播": {
+      "en": "Recently started",
+      "ja": "配信開始順",
+      "zh-TW": "最新開播"
+    },
+    "粉丝最多": {
+      "en": "Most followers",
+      "ja": "フォロワー順",
+      "zh-TW": "粉絲最多"
+    },
+    "最多阅读": {
+      "en": "Most read",
+      "ja": "閲覧数順",
+      "zh-TW": "最多閱讀"
+    },
+    "最多喜欢": {
+      "en": "Most liked",
+      "ja": "いいね順",
+      "zh-TW": "最多喜歡"
+    },
+    "全部时长": {
+      "en": "Any length",
+      "ja": "すべての長さ",
+      "zh-TW": "全部時長"
+    },
+    "10 分钟以下": {
+      "en": "Under 10 min",
+      "ja": "10 分未満",
+      "zh-TW": "10 分鐘以下"
+    },
+    "10–30 分钟": {
+      "en": "10–30 min",
+      "ja": "10〜30 分",
+      "zh-TW": "10–30 分鐘"
+    },
+    "30–60 分钟": {
+      "en": "30–60 min",
+      "ja": "30〜60 分",
+      "zh-TW": "30–60 分鐘"
+    },
+    "60 分钟以上": {
+      "en": "Over 60 min",
+      "ja": "60 分以上",
+      "zh-TW": "60 分鐘以上"
+    },
+    "最多能发 {count} 个字": {
+      "en": {
+        "one": "Up to {count} character",
+        "other": "Up to {count} characters"
+      },
+      "ja": "最大 {count} 文字まで",
+      "zh-TW": "最多能發 {count} 個字"
+    },
+    "{count} 条新消息": {
+      "en": {
+        "one": "{count} new message",
+        "other": "{count} new messages"
+      },
+      "ja": "新着メッセージ {count} 件",
+      "zh-TW": "{count} 則新訊息"
+    },
+    "桌面歌词外观": {
+      "en": "Desktop lyrics look",
+      "ja": "デスクトップ歌詞の見た目",
+      "zh-TW": "桌面歌詞外觀"
+    },
+    "悬浮歌词外观": {
+      "en": "Floating lyrics look",
+      "ja": "フローティング歌詞の見た目",
+      "zh-TW": "懸浮歌詞外觀"
+    },
+    "歌词外观": {
+      "en": "Lyrics look",
+      "ja": "歌詞の見た目",
+      "zh-TW": "歌詞外觀"
+    },
+    "颜色、描边、背景、字体、大小和位置": {
+      "en": "Colors, outline, background, font, size and position",
+      "ja": "色、縁取り、背景、フォント、大きさ、位置",
+      "zh-TW": "顏色、描邊、背景、字型、大小和位置"
+    },
+    "没锁定时拖动歌词窗口就能移动，双击播放或暂停。": {
+      "en": "While unlocked, drag the lyrics window to move it. Double-click to play or pause.",
+      "ja": "ロックしていないときはドラッグで移動、ダブルクリックで再生・一時停止できます。",
+      "zh-TW": "沒鎖定時拖動歌詞視窗就能移動，按兩下播放或暫停。"
+    },
+    "现成配色": {
+      "en": "Ready-made looks",
+      "ja": "配色セット",
+      "zh-TW": "現成配色"
+    },
+    "唱到的字": {
+      "en": "Sung words",
+      "ja": "歌った部分",
+      "zh-TW": "唱到的字"
+    },
+    "没唱到的字": {
+      "en": "Words not sung yet",
+      "ja": "まだの部分",
+      "zh-TW": "沒唱到的字"
+    },
+    "歌名和第二行也用这个颜色": {
+      "en": "Also used for the song title and second line",
+      "ja": "曲名と 2 行目にも使います",
+      "zh-TW": "歌名和第二行也用這個顏色"
+    },
+    "第二行也用这个颜色": {
+      "en": "Also used for the second line",
+      "ja": "2 行目にも使います",
+      "zh-TW": "第二行也用這個顏色"
+    },
+    "描边颜色": {
+      "en": "Outline color",
+      "ja": "縁取りの色",
+      "zh-TW": "描邊顏色"
+    },
+    "阴影颜色": {
+      "en": "Shadow color",
+      "ja": "影の色",
+      "zh-TW": "陰影顏色"
+    },
+    "背景颜色": {
+      "en": "Background color",
+      "ja": "背景の色",
+      "zh-TW": "背景顏色"
+    },
+    "背景浓度": {
+      "en": "Background strength",
+      "ja": "背景の濃さ",
+      "zh-TW": "背景濃度"
+    },
+    "圆角": {
+      "en": "Rounded corners",
+      "ja": "角の丸み",
+      "zh-TW": "圓角"
+    },
+    "字体粗细": {
+      "en": "Font weight",
+      "ja": "文字の太さ",
+      "zh-TW": "字型粗細"
+    },
+    "能分多细要看字体和系统版本": {
+      "en": "How many steps you see depends on the font and system version",
+      "ja": "何段階になるかはフォントとシステムの版によります",
+      "zh-TW": "能分多細要看字型和系統版本"
+    },
+    "电脑上没有选中的字体时，用默认字体代替": {
+      "en": "If the chosen font is not on this computer, the default one is used",
+      "ja": "選んだフォントがこのパソコンにないときは標準のフォントを使います",
+      "zh-TW": "電腦上沒有選中的字型時，用預設字型代替"
+    },
+    "跟随软件": {
+      "en": "Same as app",
+      "ja": "アプリに合わせる",
+      "zh-TW": "跟隨軟體"
+    },
+    "黑体": {
+      "en": "Sans serif",
+      "ja": "ゴシック体",
+      "zh-TW": "黑體"
+    },
+    "宋体": {
+      "en": "Serif",
+      "ja": "明朝体",
+      "zh-TW": "宋體"
+    },
+    "楷体": {
+      "en": "Kai script",
+      "ja": "楷書体",
+      "zh-TW": "楷體"
+    },
+    "对齐": {
+      "en": "Alignment",
+      "ja": "揃え",
+      "zh-TW": "對齊"
+    },
+    "靠左": {
+      "en": "Left",
+      "ja": "左",
+      "zh-TW": "靠左"
+    },
+    "居中": {
+      "en": "Center",
+      "ja": "中央",
+      "zh-TW": "置中"
+    },
+    "靠右": {
+      "en": "Right",
+      "ja": "右",
+      "zh-TW": "靠右"
+    },
+    "窗口": {
+      "en": "Window",
+      "ja": "ウィンドウ",
+      "zh-TW": "視窗"
+    },
+    "最大宽度": {
+      "en": "Maximum width",
+      "ja": "最大の幅",
+      "zh-TW": "最大寬度"
+    },
+    "更长的歌词会换行": {
+      "en": "Longer lines wrap",
+      "ja": "長い歌詞は折り返します",
+      "zh-TW": "更長的歌詞會換行"
+    },
+    "整体不透明度": {
+      "en": "Overall opacity",
+      "ja": "全体の不透明度",
+      "zh-TW": "整體不透明度"
+    },
+    "回到默认位置": {
+      "en": "Move back to the default spot",
+      "ja": "最初の位置に戻す",
+      "zh-TW": "回到預設位置"
+    },
+    "歌词窗口找不到了，点这里放回来": {
+      "en": "Tap here if you cannot find the lyrics window",
+      "ja": "歌詞ウィンドウが見つからないときはここから戻せます",
+      "zh-TW": "歌詞視窗找不到了，點這裡放回來"
+    },
+    "恢复默认外观": {
+      "en": "Restore default look",
+      "ja": "見た目を最初に戻す",
+      "zh-TW": "恢復預設外觀"
+    },
+    "歌词效果预览": {
+      "en": "Lyrics preview",
+      "ja": "歌詞のプレビュー",
+      "zh-TW": "歌詞效果預覽"
+    },
+    "歌名 · 歌手": {
+      "en": "Song · Artist",
+      "ja": "曲名 · アーティスト",
+      "zh-TW": "歌名 · 歌手"
+    },
+    "这一句": {
+      "en": "This line ",
+      "ja": "この歌詞は",
+      "zh-TW": "這一句"
+    },
+    "正好唱到这里": {
+      "en": "is sung up to here",
+      "ja": "ここまで歌いました",
+      "zh-TW": "正好唱到這裡"
+    },
+    "这里是翻译或者下一句": {
+      "en": "Translation or next line goes here",
+      "ja": "ここに翻訳か次の歌詞",
+      "zh-TW": "這裡是翻譯或者下一句"
+    },
+    "这里是下一句": {
+      "en": "Next line goes here",
+      "ja": "ここに次の歌詞",
+      "zh-TW": "這裡是下一句"
+    },
+    "唱到": {
+      "en": "Sung ",
+      "ja": "ここ",
+      "zh-TW": "唱到"
+    },
+    "这里": {
+      "en": "so far",
+      "ja": "まで",
+      "zh-TW": "這裡"
+    },
+    "明亮": {
+      "en": "Bright",
+      "ja": "明るさ",
+      "zh-TW": "明亮"
+    },
+    "颜色代码": {
+      "en": "Color code",
+      "ja": "カラーコード",
+      "zh-TW": "顏色代碼"
+    },
+    "渐变到": {
+      "en": "Fade to",
+      "ja": "グラデーション先",
+      "zh-TW": "漸變到"
+    },
+    "去掉渐变": {
+      "en": "Remove gradient",
+      "ja": "グラデーションをやめる",
+      "zh-TW": "去掉漸變"
+    },
+    "加渐变": {
+      "en": "Add gradient",
+      "ja": "グラデーション",
+      "zh-TW": "加漸變"
+    },
+    "樱粉": {
+      "en": "Cherry",
+      "ja": "桜",
+      "zh-TW": "櫻粉"
+    },
+    "紫蓝": {
+      "en": "Violet",
+      "ja": "すみれ",
+      "zh-TW": "紫藍"
+    },
+    "白字描边": {
+      "en": "Outlined",
+      "ja": "縁取り白",
+      "zh-TW": "白字描邊"
+    },
+    "霓虹": {
+      "en": "Neon",
+      "ja": "ネオン",
+      "zh-TW": "霓虹"
+    },
+    "鎏金": {
+      "en": "Gold",
+      "ja": "ゴールド",
+      "zh-TW": "鎏金"
+    },
+    "薄荷": {
+      "en": "Mint",
+      "ja": "ミント",
+      "zh-TW": "薄荷"
+    },
+    "没有": {
+      "en": "None",
+      "ja": "なし",
+      "zh-TW": "沒有"
+    },
+    "文字": {
+      "en": "Text",
+      "ja": "文字",
+      "zh-TW": "文字"
+    },
+    "宽度": {
+      "en": "Width",
+      "ja": "幅",
+      "zh-TW": "寬度"
+    },
+    "频谱": {
+      "en": "Spectrum",
+      "ja": "スペクトラム",
+      "zh-TW": "頻譜"
+    },
+    "频谱设置…": {
+      "en": "Spectrum settings…",
+      "ja": "スペクトラムの設定…",
+      "zh-TW": "頻譜設定…"
+    },
+    "播放页": {
+      "en": "Player page",
+      "ja": "再生画面",
+      "zh-TW": "播放頁"
+    },
+    "播放页封面周围跟着音乐跳动的一圈": {
+      "en": "A ring around the cover that moves with the music",
+      "ja": "カバーの周りで音楽に合わせて動く輪",
+      "zh-TW": "播放頁封面周圍跟著音樂跳動的一圈"
+    },
+    "显示环形频谱": {
+      "en": "Show the ring spectrum",
+      "ja": "円形スペクトラムを表示",
+      "zh-TW": "顯示環形頻譜"
+    },
+    "在播放页的封面周围，跟着音乐跳动。": {
+      "en": "Moves with the music around the cover on the player page.",
+      "ja": "再生画面のカバーの周りで、音楽に合わせて動きます。",
+      "zh-TW": "在播放頁的封面周圍，跟著音樂跳動。"
+    },
+    "系统设置了减少动画，频谱不会显示。": {
+      "en": "Your system is set to reduce animations, so the spectrum is hidden.",
+      "ja": "システムでアニメーションを減らす設定のため、表示されません。",
+      "zh-TW": "系統設定了減少動畫，頻譜不會顯示。"
+    },
+    "性能模式开着，频谱不会显示。可以在「性能与动态歌词」里关掉性能模式。": {
+      "en": "Performance mode is on, so the spectrum is hidden. You can turn it off under “Performance & dynamic lyrics”.",
+      "ja": "パフォーマンスモードがオンのため表示されません。「パフォーマンスと動的歌詞」でオフにできます。",
+      "zh-TW": "效能模式開著，頻譜不會顯示。可以在「效能與動態歌詞」裡關掉效能模式。"
+    },
+    "系统开了省电，或者关掉了动画，频谱现在不会显示。": {
+      "en": "Battery saver is on or animations are off in system settings, so the spectrum is hidden for now.",
+      "ja": "省電力モードがオン、またはアニメーションがオフのため、いまは表示されません。",
+      "zh-TW": "系統開了省電，或者關掉了動畫，頻譜現在不會顯示。"
+    },
+    "样子": {
+      "en": "Look",
+      "ja": "見た目",
+      "zh-TW": "樣子"
+    },
+    "样式": {
+      "en": "Style",
+      "ja": "スタイル",
+      "zh-TW": "樣式"
+    },
+    "条形": {
+      "en": "Bars",
+      "ja": "バー",
+      "zh-TW": "條形"
+    },
+    "波浪": {
+      "en": "Wave",
+      "ja": "波",
+      "zh-TW": "波浪"
+    },
+    "圆点": {
+      "en": "Dots",
+      "ja": "ドット",
+      "zh-TW": "圓點"
+    },
+    "跟随封面": {
+      "en": "Match the cover",
+      "ja": "カバーに合わせる",
+      "zh-TW": "跟隨封面"
+    },
+    "玫瑰": {
+      "en": "Rose",
+      "ja": "ローズ",
+      "zh-TW": "玫瑰"
+    },
+    "赛博": {
+      "en": "Cyber",
+      "ja": "サイバー",
+      "zh-TW": "賽博"
+    },
+    "极光": {
+      "en": "Aurora",
+      "ja": "オーロラ",
+      "zh-TW": "極光"
+    },
+    "低音的颜色": {
+      "en": "Bass color",
+      "ja": "低音の色",
+      "zh-TW": "低音的顏色"
+    },
+    "高音的颜色": {
+      "en": "Treble color",
+      "ja": "高音の色",
+      "zh-TW": "高音的顏色"
+    },
+    "条数": {
+      "en": "Number of bars",
+      "ja": "本数",
+      "zh-TW": "條數"
+    },
+    "柔光": {
+      "en": "Soft glow",
+      "ja": "やわらかい光",
+      "zh-TW": "柔光"
+    },
+    "最高点": {
+      "en": "Peak marks",
+      "ja": "ピーク表示",
+      "zh-TW": "最高點"
+    },
+    "在刚才跳到的最高处停一下再落下": {
+      "en": "Hold at the highest point for a moment, then fall",
+      "ja": "いちばん高い所で少し止まってから落ちます",
+      "zh-TW": "在剛才跳到的最高處停一下再落下"
+    },
+    "动作": {
+      "en": "Motion",
+      "ja": "動き",
+      "zh-TW": "動作"
+    },
+    "幅度": {
+      "en": "Height",
+      "ja": "振れ幅",
+      "zh-TW": "幅度"
+    },
+    "柔和程度": {
+      "en": "Smoothness",
+      "ja": "なめらかさ",
+      "zh-TW": "柔和程度"
+    },
+    "越小越灵敏，越大落得越慢": {
+      "en": "Lower reacts faster, higher falls more slowly",
+      "ja": "小さいほど敏感、大きいほどゆっくり落ちます",
+      "zh-TW": "越小越靈敏，越大落得越慢"
+    },
+    "鼓点": {
+      "en": "Beat",
+      "ja": "ビート",
+      "zh-TW": "鼓點"
+    },
+    "鼓点来时整圈一起跳一下": {
+      "en": "The whole ring jumps on each beat",
+      "ja": "ビートに合わせて輪全体が跳ねます",
+      "zh-TW": "鼓點來時整圈一起跳一下"
+    },
+    "慢慢旋转": {
+      "en": "Turn slowly",
+      "ja": "ゆっくり回転",
+      "zh-TW": "慢慢旋轉"
+    },
+    "在线歌曲也跟着真实的声音": {
+      "en": "Use the real sound for online songs too",
+      "ja": "オンラインの曲でも実際の音に合わせる",
+      "zh-TW": "線上歌曲也跟著真實的聲音"
+    },
+    "没有缓存的歌会多下载一遍，多用一份流量；关掉后改成柔和的起伏": {
+      "en": "Songs that are not cached are downloaded a second time, using extra data. When off, a gentle motion is shown instead",
+      "ja": "キャッシュのない曲はもう一度ダウンロードするため通信量が増えます。オフにすると、ゆるやかな動きになります",
+      "zh-TW": "沒有快取的歌會多下載一遍，多用一份流量；關掉後改成柔和的起伏"
+    },
+    "统计": {
+      "en": "Statistics",
+      "ja": "統計",
+      "zh-TW": "統計"
+    },
+    "听歌和看视频": {
+      "en": "Listening and watching",
+      "ja": "音楽と動画",
+      "zh-TW": "聽歌和看影片"
+    },
+    "听歌和看视频花了多少时间，只存在这台电脑上。": {
+      "en": "How much time you spend listening and watching. Kept only on this computer.",
+      "ja": "音楽と動画に使った時間です。このパソコンにだけ保存されます。",
+      "zh-TW": "聽歌和看影片花了多少時間，只存在這台電腦上。"
+    },
+    "记录": {
+      "en": "Recording",
+      "ja": "記録",
+      "zh-TW": "記錄"
+    },
+    "记录听歌和看视频": {
+      "en": "Record listening and watching",
+      "ja": "音楽と動画を記録する",
+      "zh-TW": "記錄聽歌和看影片"
+    },
+    "只存在这台手机上，不会上传": {
+      "en": "Kept only on this phone, never uploaded",
+      "ja": "このスマホにだけ保存され、送信されません",
+      "zh-TW": "只存在這支手機上，不會上傳"
+    },
+    "只存在这台电脑上，不会上传": {
+      "en": "Kept only on this computer, never uploaded",
+      "ja": "このパソコンにだけ保存され、送信されません",
+      "zh-TW": "只存在這台電腦上，不會上傳"
+    },
+    "只存在这台手机上，在「我的」里的「统计」查看和清空": {
+      "en": "Kept only on this phone. See or clear it under “Statistics” on the Mine page",
+      "ja": "このスマホにだけ保存されます。「マイページ」の「統計」で確認・消去できます",
+      "zh-TW": "只存在這支手機上，在「我的」裡的「統計」查看和清空"
+    },
+    "清空统计记录": {
+      "en": "Clear statistics",
+      "ja": "統計の記録を消去",
+      "zh-TW": "清空統計記錄"
+    },
+    "清空统计记录？": {
+      "en": "Clear statistics?",
+      "ja": "統計の記録を消去しますか？",
+      "zh-TW": "清空統計記錄？"
+    },
+    "这台手机上记下的听歌和看视频时长都会删掉，不能恢复。播放历史、收藏和歌单不受影响。": {
+      "en": "All listening and watching time recorded on this phone will be deleted for good. Your history, favorites and playlists stay.",
+      "ja": "このスマホに記録された音楽と動画の時間がすべて消え、元に戻せません。再生履歴、お気に入り、プレイリストはそのままです。",
+      "zh-TW": "這支手機上記下的聽歌和看影片時長都會刪掉，不能恢復。播放歷史、收藏和歌單不受影響。"
+    },
+    "这台电脑上记下的听歌和看视频时长都会删掉，不能恢复。播放历史、收藏和歌单不受影响。": {
+      "en": "All listening and watching time recorded on this computer will be deleted for good. Your history, favorites and playlists stay.",
+      "ja": "このパソコンに記録された音楽と動画の時間がすべて消え、元に戻せません。再生履歴、お気に入り、プレイリストはそのままです。",
+      "zh-TW": "這台電腦上記下的聽歌和看影片時長都會刪掉，不能恢復。播放歷史、收藏和歌單不受影響。"
+    },
+    "这段时间没有听歌记录": {
+      "en": "No listening recorded in this period",
+      "ja": "この期間に聴いた記録はありません",
+      "zh-TW": "這段時間沒有聽歌記錄"
+    },
+    "这段时间没有看视频记录": {
+      "en": "No watching recorded in this period",
+      "ja": "この期間に見た記録はありません",
+      "zh-TW": "這段時間沒有看影片記錄"
+    },
+    "放上十几秒就会开始记，过一会儿再来看。": {
+      "en": "Recording starts after about ten seconds of playback. Check back in a while.",
+      "ja": "10 秒ほど再生すると記録が始まります。しばらくしてから見てください。",
+      "zh-TW": "放上十幾秒就會開始記，過一會兒再來看。"
+    },
+    "记录已经关掉了，在下面打开后才会开始记。": {
+      "en": "Recording is off. Turn it on below to start.",
+      "ja": "記録はオフです。下でオンにすると始まります。",
+      "zh-TW": "記錄已經關掉了，在下面打開後才會開始記。"
+    },
+    "从 {date} 开始记录。": {
+      "en": "Recording since {date}. ",
+      "ja": "{date} から記録しています。",
+      "zh-TW": "從 {date} 開始記錄。"
+    },
+    "更早听过的 {count} 首歌没有时间和时长，没有算进来。": {
+      "en": {
+        "one": "{count} song played earlier has no time or length and is not counted. ",
+        "other": "{count} songs played earlier have no time or length and are not counted. "
+      },
+      "ja": "それ以前に聴いた {count} 曲は日時と長さがわからないため、含まれていません。",
+      "zh-TW": "更早聽過的 {count} 首歌沒有時間和時長，沒有算進來。"
+    },
+    "更早看过的 {count} 个视频按看到的位置估算。": {
+      "en": {
+        "one": "{count} video watched earlier is estimated from where you stopped. ",
+        "other": "{count} videos watched earlier are estimated from where you stopped. "
+      },
+      "ja": "それ以前に見た {count} 本の動画は、見た位置から推定しています。",
+      "zh-TW": "更早看過的 {count} 部影片按看到的位置估算。"
+    },
+    "暂停和拖动不算时长，倍速按真实时间算。": {
+      "en": "Pausing and seeking do not count; at other speeds, real time is counted.",
+      "ja": "一時停止とシークは含まれず、倍速は実際の時間で数えます。",
+      "zh-TW": "暫停和拖動不算時長，倍速按真實時間算。"
+    },
+    "不到 1 分钟": {
+      "en": "Under 1 min",
+      "ja": "1 分未満",
+      "zh-TW": "不到 1 分鐘"
+    },
+    "{count} 分钟": {
+      "en": "{count} min",
+      "ja": "{count} 分",
+      "zh-TW": "{count} 分鐘"
+    },
+    "{count} 小时": {
+      "en": "{count} h",
+      "ja": "{count} 時間",
+      "zh-TW": "{count} 小時"
+    },
+    "{hours} 小时 {minutes} 分": {
+      "en": "{hours} h {minutes} min",
+      "ja": "{hours} 時間 {minutes} 分",
+      "zh-TW": "{hours} 小時 {minutes} 分"
+    },
+    "周": {
+      "en": "Week",
+      "ja": "週",
+      "zh-TW": "週"
+    },
+    "年": {
+      "en": "Year",
+      "ja": "年",
+      "zh-TW": "年"
+    },
+    "本周": {
+      "en": "This week",
+      "ja": "今週",
+      "zh-TW": "本週"
+    },
+    "往前": {
+      "en": "Earlier",
+      "ja": "前へ",
+      "zh-TW": "往前"
+    },
+    "往后": {
+      "en": "Later",
+      "ja": "次へ",
+      "zh-TW": "往後"
+    },
+    "半夜 12 点": {
+      "en": "12 AM",
+      "ja": "午前 0 時",
+      "zh-TW": "半夜 12 點"
+    },
+    "凌晨 {hour} 点": {
+      "en": "{hour} AM",
+      "ja": "午前 {hour} 時",
+      "zh-TW": "凌晨 {hour} 點"
+    },
+    "上午 {hour} 点": {
+      "en": "{hour} AM",
+      "ja": "午前 {hour} 時",
+      "zh-TW": "上午 {hour} 點"
+    },
+    "中午 12 点": {
+      "en": "12 PM",
+      "ja": "正午",
+      "zh-TW": "中午 12 點"
+    },
+    "下午 {hour} 点": {
+      "en": "{hour} PM",
+      "ja": "午後 {hour} 時",
+      "zh-TW": "下午 {hour} 點"
+    },
+    "晚上 {hour} 点": {
+      "en": "{hour} PM",
+      "ja": "午後 {hour} 時",
+      "zh-TW": "晚上 {hour} 點"
+    },
+    "比上周同期多了 {time}": {
+      "en": "{time} more than this point last week",
+      "ja": "先週の同じ時期より {time} 多い",
+      "zh-TW": "比上週同期多了 {time}"
+    },
+    "比上周同期少了 {time}": {
+      "en": "{time} less than this point last week",
+      "ja": "先週の同じ時期より {time} 少ない",
+      "zh-TW": "比上週同期少了 {time}"
+    },
+    "比前一周多了 {time}": {
+      "en": "{time} more than the week before",
+      "ja": "前の週より {time} 多い",
+      "zh-TW": "比前一週多了 {time}"
+    },
+    "比前一周少了 {time}": {
+      "en": "{time} less than the week before",
+      "ja": "前の週より {time} 少ない",
+      "zh-TW": "比前一週少了 {time}"
+    },
+    "比上个月同期多了 {time}": {
+      "en": "{time} more than this point last month",
+      "ja": "先月の同じ時期より {time} 多い",
+      "zh-TW": "比上個月同期多了 {time}"
+    },
+    "比上个月同期少了 {time}": {
+      "en": "{time} less than this point last month",
+      "ja": "先月の同じ時期より {time} 少ない",
+      "zh-TW": "比上個月同期少了 {time}"
+    },
+    "比前一个月多了 {time}": {
+      "en": "{time} more than the month before",
+      "ja": "前の月より {time} 多い",
+      "zh-TW": "比前一個月多了 {time}"
+    },
+    "比前一个月少了 {time}": {
+      "en": "{time} less than the month before",
+      "ja": "前の月より {time} 少ない",
+      "zh-TW": "比前一個月少了 {time}"
+    },
+    "比去年同期多了 {time}": {
+      "en": "{time} more than this point last year",
+      "ja": "昨年の同じ時期より {time} 多い",
+      "zh-TW": "比去年同期多了 {time}"
+    },
+    "比去年同期少了 {time}": {
+      "en": "{time} less than this point last year",
+      "ja": "昨年の同じ時期より {time} 少ない",
+      "zh-TW": "比去年同期少了 {time}"
+    },
+    "比前一年多了 {time}": {
+      "en": "{time} more than the year before",
+      "ja": "前の年より {time} 多い",
+      "zh-TW": "比前一年多了 {time}"
+    },
+    "比前一年少了 {time}": {
+      "en": "{time} less than the year before",
+      "ja": "前の年より {time} 少ない",
+      "zh-TW": "比前一年少了 {time}"
+    },
+    "最常在{time}听歌": {
+      "en": "You listen most around {time}",
+      "ja": "いちばんよく聴くのは{time}ごろ",
+      "zh-TW": "最常在{time}聽歌"
+    },
+    "最常在{time}看视频": {
+      "en": "You watch most around {time}",
+      "ja": "いちばんよく見るのは{time}ごろ",
+      "zh-TW": "最常在{time}看影片"
+    },
+    "《{title}》放得最多，一共 {count} 遍": {
+      "en": {
+        "one": "“{title}” was your most played, {count} time",
+        "other": "“{title}” was your most played, {count} times"
+      },
+      "ja": "いちばん聴いたのは「{title}」、{count} 回",
+      "zh-TW": "《{title}》放得最多，一共 {count} 遍"
+    },
+    "《{title}》看得最久，用了 {time}": {
+      "en": "You spent the most time on “{title}”: {time}",
+      "ja": "いちばん長く見たのは「{title}」、{time}",
+      "zh-TW": "《{title}》看得最久，用了 {time}"
+    },
+    "有 {percent}% 的时间在听 {name}": {
+      "en": "{percent}% of the time was {name}",
+      "ja": "{percent}% の時間は {name}",
+      "zh-TW": "有 {percent}% 的時間在聽 {name}"
+    },
+    "有 {percent}% 的时间在看 {name}": {
+      "en": "{percent}% of the time was on {name}",
+      "ja": "{percent}% の時間は {name} の動画",
+      "zh-TW": "有 {percent}% 的時間在看 {name}"
+    },
+    "周末听得比平时多": {
+      "en": "You listen more on weekends",
+      "ja": "週末のほうがよく聴いています",
+      "zh-TW": "週末聽得比平時多"
+    },
+    "周末看得比平时多": {
+      "en": "You watch more on weekends",
+      "ja": "週末のほうがよく見ています",
+      "zh-TW": "週末看得比平時多"
+    },
+    "周末反而听得少": {
+      "en": "You listen less on weekends",
+      "ja": "週末はあまり聴いていません",
+      "zh-TW": "週末反而聽得少"
+    },
+    "周末反而看得少": {
+      "en": "You watch less on weekends",
+      "ja": "週末はあまり見ていません",
+      "zh-TW": "週末反而看得少"
+    },
+    "{date}听得最久，有 {time}": {
+      "en": "{date} was your longest day: {time}",
+      "ja": "いちばん長く聴いたのは {date}、{time}",
+      "zh-TW": "{date}聽得最久，有 {time}"
+    },
+    "{date}看得最久，有 {time}": {
+      "en": "{date} was your longest day: {time}",
+      "ja": "いちばん長く見たのは {date}、{time}",
+      "zh-TW": "{date}看得最久，有 {time}"
+    },
+    "最多：{name}，{time}": {
+      "en": "Most: {name}, {time}",
+      "ja": "最多：{name}、{time}",
+      "zh-TW": "最多：{name}，{time}"
+    },
+    "一共听了": {
+      "en": "Total listening",
+      "ja": "聴いた時間",
+      "zh-TW": "一共聽了"
+    },
+    "一共看了": {
+      "en": "Total watching",
+      "ja": "見た時間",
+      "zh-TW": "一共看了"
+    },
+    "每月": {
+      "en": "By month",
+      "ja": "月ごと",
+      "zh-TW": "每月"
+    },
+    "每年": {
+      "en": "By year",
+      "ja": "年ごと",
+      "zh-TW": "每年"
+    },
+    "时长的柱状图，一共 {time}": {
+      "en": "Bar chart of time spent, {time} in total",
+      "ja": "時間の棒グラフ、合計 {time}",
+      "zh-TW": "時長的長條圖，一共 {time}"
+    },
+    "一天里的什么时候": {
+      "en": "Time of day",
+      "ja": "時間帯",
+      "zh-TW": "一天裡的什麼時候"
+    },
+    "各个钟点的时长，最多的是{time}": {
+      "en": "Time spent by hour, most around {time}",
+      "ja": "時刻ごとの時間、最多は{time}",
+      "zh-TW": "各個鐘點的時長，最多的是{time}"
+    },
+    "UP 主": {
+      "en": "Creators",
+      "ja": "投稿者",
+      "zh-TW": "UP 主"
+    },
+    "听歌的天数": {
+      "en": "Days listened",
+      "ja": "聴いた日数",
+      "zh-TW": "聽歌的天數"
+    },
+    "看视频的天数": {
+      "en": "Days watched",
+      "ja": "見た日数",
+      "zh-TW": "看影片的天數"
+    },
+    "最长连续天数": {
+      "en": "Longest streak",
+      "ja": "最長連続日数",
+      "zh-TW": "最長連續天數"
+    },
+    "听完率": {
+      "en": "Finished",
+      "ja": "最後まで聴いた割合",
+      "zh-TW": "聽完率"
+    },
+    "看完率": {
+      "en": "Finished",
+      "ja": "最後まで見た割合",
+      "zh-TW": "看完率"
+    },
+    "平均每天听": {
+      "en": "Daily average",
+      "ja": "1 日平均",
+      "zh-TW": "平均每天聽"
+    },
+    "平均每天看": {
+      "en": "Daily average",
+      "ja": "1 日平均",
+      "zh-TW": "平均每天看"
+    },
+    "看得最多": {
+      "en": "Most watched",
+      "ja": "よく見た",
+      "zh-TW": "看得最多"
+    },
+    "有些歌查不到专辑，没有算进来。": {
+      "en": "Songs without a known album are not counted.",
+      "ja": "アルバムがわからない曲は含まれていません。",
+      "zh-TW": "有些歌查不到專輯，沒有算進來。"
+    },
+    "看更多": {
+      "en": "Show more",
+      "ja": "もっと見る",
+      "zh-TW": "看更多"
+    },
+    "{count} 遍": {
+      "en": {
+        "one": "{count} play",
+        "other": "{count} plays"
+      },
+      "ja": "{count} 回",
+      "zh-TW": "{count} 遍"
+    },
+    "来源": {
+      "en": "Source",
+      "ja": "再生元",
+      "zh-TW": "來源"
+    },
+    "内置插件": {
+      "en": "Built-in plugin",
+      "ja": "内蔵プラグイン",
+      "zh-TW": "內建外掛"
+    },
+    "图片没有做出来，请再试一次": {
+      "en": "Could not make the image. Please try again",
+      "ja": "画像を作れませんでした。もう一度お試しください",
+      "zh-TW": "圖片沒有做出來，請再試一次"
+    },
+    "分享统计": {
+      "en": "Share statistics",
+      "ja": "統計を共有",
+      "zh-TW": "分享統計"
+    },
+    "保存成图片": {
+      "en": "Save as image",
+      "ja": "画像として保存",
+      "zh-TW": "存成圖片"
+    },
+    "图片已保存：{path}": {
+      "en": "Image saved: {path}",
+      "ja": "画像を保存しました：{path}",
+      "zh-TW": "圖片已儲存：{path}"
+    },
+    "图片没有保存成功，换个文件夹再试一次。": {
+      "en": "The image was not saved. Try another folder.",
+      "ja": "画像を保存できませんでした。別のフォルダーでお試しください。",
+      "zh-TW": "圖片沒有儲存成功，換個資料夾再試一次。"
+    },
+    "我的听歌统计": {
+      "en": "My listening",
+      "ja": "私の再生記録",
+      "zh-TW": "我的聽歌統計"
+    },
+    "我的看视频统计": {
+      "en": "My watching",
+      "ja": "私の視聴記録",
+      "zh-TW": "我的看影片統計"
+    },
+    "按周": {
+      "en": "Week",
+      "ja": "週",
+      "zh-TW": "按週"
+    },
+    "按月": {
+      "en": "Month",
+      "ja": "月",
+      "zh-TW": "按月"
+    },
+    "按年": {
+      "en": "Year",
+      "ja": "年",
+      "zh-TW": "按年"
+    },
+    "新分类的名字": {
+      "en": "New category name",
+      "ja": "新しいカテゴリの名前",
+      "zh-TW": "新分類的名字"
+    },
+    "单独一类": {
+      "en": "On its own",
+      "ja": "独立したカテゴリ",
+      "zh-TW": "單獨一類"
+    },
+    "放在「{name}」下面": {
+      "en": "Under “{name}”",
+      "ja": "「{name}」の下",
+      "zh-TW": "放在「{name}」下面"
+    },
+    "今天还能新建 {count} 个。": {
+      "en": {
+        "one": "You can create {count} more today.",
+        "other": "You can create {count} more today."
+      },
+      "ja": "今日はあと{count}件作成できます。",
+      "zh-TW": "今天還能新建 {count} 個。"
+    },
+    "今天新建的分类已经到上限了，明天再来": {
+      "en": "You have reached today’s limit for new categories. Try again tomorrow",
+      "ja": "今日作成できるカテゴリの上限に達しました。明日またお試しください",
+      "zh-TW": "今天新建的分類已經到上限了，明天再來"
+    },
+    "新分类「{name}」等待审核": {
+      "en": "New category “{name}” is awaiting review",
+      "ja": "新しいカテゴリ「{name}」は審査待ちです",
+      "zh-TW": "新分類「{name}」等待審核"
+    },
+    "新分类「{name}」没有通过": {
+      "en": "New category “{name}” was not approved",
+      "ja": "新しいカテゴリ「{name}」は承認されませんでした",
+      "zh-TW": "新分類「{name}」沒有通過"
+    },
+    "新分类「{name}」没有通过：{reason}": {
+      "en": "New category “{name}” was not approved: {reason}",
+      "ja": "新しいカテゴリ「{name}」は承認されませんでした：{reason}",
+      "zh-TW": "新分類「{name}」沒有通過：{reason}"
+    },
+    "新建分类": {
+      "en": "New category",
+      "ja": "カテゴリを作成",
+      "zh-TW": "新建分類"
+    },
+    "审核前先放在「其他」，通过后自动归过去。": {
+      "en": "It stays under “Other” until the category is approved, then moves over by itself.",
+      "ja": "承認されるまでは「その他」に入り、承認後に自動で移ります。",
+      "zh-TW": "審核前先放在「其他」，通過後自動歸過去。"
+    },
+    "审核通过后自动归过去，之前算不分类。": {
+      "en": "It stays uncategorized until the category is approved, then moves over by itself.",
+      "ja": "承認されるまでは分類なしで、承認後に自動で移ります。",
+      "zh-TW": "審核通過後自動歸過去，之前算不分類。"
+    },
+    "分类：{name}": {
+      "en": "Category: {name}",
+      "ja": "カテゴリ：{name}",
+      "zh-TW": "分類：{name}"
+    },
+    "分类": {
+      "en": "Category",
+      "ja": "カテゴリ",
+      "zh-TW": "分類"
+    },
+    "不分类": {
+      "en": "None",
+      "ja": "分類しない",
+      "zh-TW": "不分類"
+    },
+    "改分类": {
+      "en": "Change category",
+      "ja": "カテゴリを変更",
+      "zh-TW": "改分類"
+    },
+    "云存储的缩略图": {
+      "en": "Cloud storage thumbnails",
+      "ja": "クラウドストレージのサムネイル",
+      "zh-TW": "雲端儲存的縮圖"
+    },
+    "再看到时会重新加载": {
+      "en": "They load again when needed",
+      "ja": "次に表示するときに再読み込みします",
+      "zh-TW": "再看到時會重新載入"
+    },
+    "分类名要 1 到 12 个字": {
+      "en": "Category names must be 1 to 12 characters",
+      "ja": "カテゴリ名は1〜12文字にしてください",
+      "zh-TW": "分類名要 1 到 12 個字"
+    },
+    "分类名只能用文字、数字和常用符号": {
+      "en": "Category names can only use letters, numbers, and common symbols",
+      "ja": "カテゴリ名には文字、数字、一般的な記号だけ使えます",
+      "zh-TW": "分類名只能用文字、數字和常用符號"
+    },
+    "这个分类没有通过审核，请换一个名字或选现有的": {
+      "en": "This category was not approved. Use another name or pick an existing one",
+      "ja": "このカテゴリは承認されませんでした。別の名前にするか、既存のものを選んでください",
+      "zh-TW": "這個分類沒有通過審核，請換一個名字或選現有的"
+    },
+    "这个大类下面不能新建小类": {
+      "en": "You can’t add a category under this one",
+      "ja": "この大カテゴリの下には作成できません",
+      "zh-TW": "這個大類下面不能新建小類"
+    },
+    "已经有这个大类了，请在它下面选一个小类": {
+      "en": "That category already exists. Pick one under it",
+      "ja": "この大カテゴリは既にあります。その下から選んでください",
+      "zh-TW": "已經有這個大類了，請在它下面選一個小類"
+    },
+    "没有这个分类": {
+      "en": "This category does not exist",
+      "ja": "このカテゴリはありません",
+      "zh-TW": "沒有這個分類"
+    },
+    "你新建的分类通过了": {
+      "en": "Your new category was approved",
+      "ja": "作成したカテゴリが承認されました",
+      "zh-TW": "你新建的分類通過了"
+    },
+    "你新建的分类没有通过": {
+      "en": "Your new category was not approved",
+      "ja": "作成したカテゴリは承認されませんでした",
+      "zh-TW": "你新建的分類沒有通過"
+    },
+    "1 级账号一条弹幕最多 20 个字": {
+      "en": "Level 1 accounts can send up to 20 characters per danmaku",
+      "ja": "レベル1のアカウントは弾幕1件につき20文字までです",
+      "zh-TW": "1 級帳號一條彈幕最多 20 個字"
+    },
+    "不看这个 UP 主": {
+      "en": "Hide this uploader",
+      "ja": "この投稿者を表示しない",
+      "zh-TW": "不看這個 UP 主"
+    },
+    "不看这条": {
+      "en": "Hide this comment",
+      "ja": "このコメントを表示しない",
+      "zh-TW": "不看這則"
+    },
+    "不能给自己发私信": {
+      "en": "You can't message yourself",
+      "ja": "自分にはメッセージを送れません",
+      "zh-TW": "不能給自己發私訊"
+    },
+    "不再显示这条评论，可以在播放设置里清空记录": {
+      "en": "Comment hidden. You can clear this list in Playback settings.",
+      "ja": "このコメントを表示しません。再生設定で記録を消去できます。",
+      "zh-TW": "不再顯示這則評論，可以在播放設定裡清空記錄"
+    },
+    "不再显示这条评论，可以在视频设置里清空记录": {
+      "en": "Comment hidden. You can clear this list in Video settings.",
+      "ja": "このコメントを表示しません。動画設定で記録を消去できます。",
+      "zh-TW": "不再顯示這則評論，可以在影片設定裡清空記錄"
+    },
+    "查看动图": {
+      "en": "View animated image",
+      "ja": "アニメ画像を見る",
+      "zh-TW": "查看動圖"
+    },
+    "查看更早的消息": {
+      "en": "Show earlier messages",
+      "ja": "以前のメッセージを見る",
+      "zh-TW": "查看更早的訊息"
+    },
+    "查看前面的回复": {
+      "en": "Show earlier replies",
+      "ja": "前の返信を見る",
+      "zh-TW": "查看前面的回覆"
+    },
+    "查看私信": {
+      "en": "view messages",
+      "ja": "メッセージの表示",
+      "zh-TW": "查看私訊"
+    },
+    "查看主页": {
+      "en": "View profile",
+      "ja": "プロフィールを見る",
+      "zh-TW": "查看主頁"
+    },
+    "查询权限": {
+      "en": "check permission",
+      "ja": "権限の確認",
+      "zh-TW": "查詢權限"
+    },
+    "撤回了一条消息": {
+      "en": "Message unsent",
+      "ja": "メッセージを取り消しました",
+      "zh-TW": "收回了一則訊息"
+    },
+    "撤回这条消息？": {
+      "en": "Unsend this message?",
+      "ja": "このメッセージを取り消しますか？",
+      "zh-TW": "收回這則訊息？"
+    },
+    "出现时的不透明度": {
+      "en": "Opacity at start",
+      "ja": "表示開始時の不透明度",
+      "zh-TW": "出現時的不透明度"
+    },
+    "从这条开始看": {
+      "en": "View from this reply",
+      "ja": "この返信から見る",
+      "zh-TW": "從這則開始看"
+    },
+    "大会员渐变色": {
+      "en": "Premium gradient",
+      "ja": "大会員グラデーション",
+      "zh-TW": "大會員漸層色"
+    },
+    "登录后查看私信": {
+      "en": "Sign in to see your messages",
+      "ja": "ログインするとメッセージを見られます",
+      "zh-TW": "登入後查看私訊"
+    },
+    "动图": {
+      "en": "GIF",
+      "ja": "動画像",
+      "zh-TW": "動圖"
+    },
+    "动图太大了，最多 {size} MB": {
+      "en": "This animated image is too large. The limit is {size} MB.",
+      "ja": "アニメ画像が大きすぎます。上限は {size} MB です。",
+      "zh-TW": "動圖太大了，最多 {size} MB"
+    },
+    "动图只能发 GIF 格式的": {
+      "en": "Animated images must be GIF files",
+      "ja": "アニメ画像は GIF 形式のみ送れます",
+      "zh-TW": "動圖只能發 GIF 格式的"
+    },
+    "动图只有 B 站大会员能发，这张没有加进来": {
+      "en": "Only Bilibili premium members can post animated images, so this one wasn't added",
+      "ja": "アニメ画像を投稿できるのはBilibiliの大会員だけなので、この画像は追加されませんでした",
+      "zh-TW": "動圖只有 B 站大會員能發，這張沒有加進來"
+    },
+    "对方的隐私设置不允许发私信": {
+      "en": "This person's privacy settings don't allow messages",
+      "ja": "相手のプライバシー設定によりメッセージを送れません",
+      "zh-TW": "對方的隱私設定不允許發私訊"
+    },
+    "对方回复或关注你之前，只能发 1 条消息": {
+      "en": "You can send only 1 message until they reply or follow you",
+      "ja": "相手が返信するかフォローするまで、送れるメッセージは1件だけです",
+      "zh-TW": "對方回覆或關注你之前，只能發 1 則訊息"
+    },
+    "对方会看到你撤回了一条消息。": {
+      "en": "They will see that you unsent a message.",
+      "ja": "相手には、メッセージを取り消したことが表示されます。",
+      "zh-TW": "對方會看到你收回了一則訊息。"
+    },
+    "发出去超过 2 分钟，不能撤回了": {
+      "en": "Messages can't be unsent after 2 minutes",
+      "ja": "送信から2分を過ぎたため取り消せません",
+      "zh-TW": "發出去超過 2 分鐘，不能收回了"
+    },
+    "发得太多了，24 小时后再发": {
+      "en": "You've sent too many messages. Try again in 24 hours.",
+      "ja": "送信が多すぎます。24時間後にもう一度お試しください。",
+      "zh-TW": "發得太多了，24 小時後再發"
+    },
+    "发得太快了，歇几秒再发": {
+      "en": "You're sending too fast. Wait a few seconds.",
+      "ja": "送信が速すぎます。数秒待ってください。",
+      "zh-TW": "發得太快了，歇幾秒再發"
+    },
+    "发送图片": {
+      "en": "send the image",
+      "ja": "画像の送信",
+      "zh-TW": "傳送圖片"
+    },
+    "发弹幕": {
+      "en": "Send danmaku",
+      "ja": "弾幕を送る",
+      "zh-TW": "發彈幕"
+    },
+    "发图片": {
+      "en": "Send an image",
+      "ja": "画像を送る",
+      "zh-TW": "發圖片"
+    },
+    "改原文": {
+      "en": "Edit source",
+      "ja": "原文を編集",
+      "zh-TW": "改原文"
+    },
+    "高级弹幕": {
+      "en": "Advanced danmaku",
+      "ja": "高度な弾幕",
+      "zh-TW": "進階彈幕"
+    },
+    "高级弹幕…": {
+      "en": "Advanced…",
+      "ja": "高度な弾幕…",
+      "zh-TW": "進階彈幕…"
+    },
+    "格式不对，看不懂这段内容": {
+      "en": "This isn't in the right format",
+      "ja": "形式が正しくないため読み取れません",
+      "zh-TW": "格式不對，看不懂這段內容"
+    },
+    "购买这个视频以后才能发弹幕": {
+      "en": "Buy this video to send danmaku",
+      "ja": "この動画を購入すると弾幕を送れます",
+      "zh-TW": "購買這部影片以後才能發彈幕"
+    },
+    "还没聊过，打个招呼吧": {
+      "en": "No messages yet. Say hello!",
+      "ja": "まだやり取りがありません。あいさつしてみましょう",
+      "zh-TW": "還沒聊過，打個招呼吧"
+    },
+    "还没有隐藏过视频、UP 主或评论": {
+      "en": "No hidden videos, uploaders or comments",
+      "ja": "非表示にした動画・投稿者・コメントはありません",
+      "zh-TW": "還沒有隱藏過影片、UP 主或評論"
+    },
+    "还没有在这个视频发高级弹幕的权限": {
+      "en": "You don't have permission to send advanced danmaku on this video yet",
+      "ja": "この動画で高度な弾幕を送る権限がまだありません",
+      "zh-TW": "還沒有在這部影片發進階彈幕的權限"
+    },
+    "和 UP 主、朋友聊天": {
+      "en": "Chat with uploaders and friends",
+      "ja": "投稿者や友達とチャット",
+      "zh-TW": "和 UP 主、朋友聊天"
+    },
+    "花 {count} 个硬币申请": {
+      "en": {
+        "one": "Spend {count} coin",
+        "other": "Spend {count} coins"
+      },
+      "ja": "硬貨{count}枚で申請",
+      "zh-TW": "花 {count} 個硬幣申請"
+    },
+    "画一条路径": {
+      "en": "Draw a path",
+      "ja": "経路を描く",
+      "zh-TW": "畫一條路徑"
+    },
+    "加图片": {
+      "en": "Add images",
+      "ja": "画像を追加",
+      "zh-TW": "加圖片"
+    },
+    "渐变彩色弹幕只有大会员能发": {
+      "en": "Only premium members can send gradient danmaku",
+      "ja": "グラデーション弾幕を送れるのは大会員だけです",
+      "zh-TW": "漸層彩色彈幕只有大會員能發"
+    },
+    "今天发的弹幕太多了，明天再来": {
+      "en": "You've sent too many danmaku today. Come back tomorrow.",
+      "ja": "今日は弾幕を送りすぎました。明日またどうぞ。",
+      "zh-TW": "今天發的彈幕太多了，明天再來"
+    },
+    "举报得太频繁了，过一会儿再试": {
+      "en": "Too many reports. Try again later.",
+      "ja": "報告が多すぎます。しばらくしてからお試しください。",
+      "zh-TW": "檢舉得太頻繁了，過一會兒再試"
+    },
+    "举报 {name} 的评论": {
+      "en": "Report {name}'s comment",
+      "ja": "{name} さんのコメントを報告",
+      "zh-TW": "檢舉 {name} 的評論"
+    },
+    "立体旋转": {
+      "en": "3D rotation",
+      "ja": "立体回転",
+      "zh-TW": "立體旋轉"
+    },
+    "没查到能不能发高级弹幕：{reason}": {
+      "en": "Couldn't check your permission: {reason}",
+      "ja": "権限を確認できませんでした：{reason}",
+      "zh-TW": "沒查到能不能發進階彈幕：{reason}"
+    },
+    "没加载出来，再点一次试试": {
+      "en": "Couldn't load. Tap again to retry.",
+      "ja": "読み込めませんでした。もう一度押してください。",
+      "zh-TW": "沒載入出來，再點一次試試"
+    },
+    "没有能打开网页的软件": {
+      "en": "No app can open web pages",
+      "ja": "ウェブページを開けるアプリがありません",
+      "zh-TW": "沒有能開啟網頁的軟體"
+    },
+    "没找到这条回复，可能已经被删了，从头开始显示": {
+      "en": "Couldn't find that reply. It may have been deleted. Showing from the start.",
+      "ja": "その返信が見つかりません。削除された可能性があります。最初から表示します。",
+      "zh-TW": "沒找到這則回覆，可能已經被刪了，從頭開始顯示"
+    },
+    "免打扰": {
+      "en": "Mute",
+      "ja": "通知オフ",
+      "zh-TW": "免打擾"
+    },
+    "取消免打扰": {
+      "en": "Unmute",
+      "ja": "通知オン",
+      "zh-TW": "取消免打擾"
+    },
+    "取消置顶": {
+      "en": "Unpin",
+      "ja": "固定を解除",
+      "zh-TW": "取消置頂"
+    },
+    "描边": {
+      "en": "Outline",
+      "ja": "縁取り",
+      "zh-TW": "描邊"
+    },
+    "明暗": {
+      "en": "Brightness",
+      "ja": "明るさ",
+      "zh-TW": "明暗"
+    },
+    "默认": {
+      "en": "Default",
+      "ja": "標準",
+      "zh-TW": "預設"
+    },
+    "你的账号不能用这种样式，换成滚动、白色、标准字号试试": {
+      "en": "Your account can't use this style. Try scrolling, white, standard size.",
+      "ja": "このアカウントではこのスタイルを使えません。流れる・白・標準サイズをお試しください。",
+      "zh-TW": "你的帳號不能用這種樣式，換成滾動、白色、標準字號試試"
+    },
+    "你的 B 站账号被封禁，暂时不能发": {
+      "en": "Your Bilibili account is banned, so you can't send right now",
+      "ja": "Bilibiliアカウントが停止中のため送れません",
+      "zh-TW": "你的 B 站帳號被封禁，暫時不能發"
+    },
+    "你已经拉黑了对方，先解除再发": {
+      "en": "You've blocked this person. Unblock them first.",
+      "ja": "相手をブロックしています。先に解除してください。",
+      "zh-TW": "你已經封鎖了對方，先解除再發"
+    },
+    "平面旋转": {
+      "en": "Rotation",
+      "ja": "平面回転",
+      "zh-TW": "平面旋轉"
+    },
+    "评论已发送，但 B 站没有收下图片": {
+      "en": "Comment posted, but Bilibili didn't accept the images",
+      "ja": "コメントを投稿しましたが、画像は受け付けられませんでした",
+      "zh-TW": "評論已發送，但 B 站沒有收下圖片"
+    },
+    "起": {
+      "en": "A",
+      "ja": "始",
+      "zh-TW": "起"
+    },
+    "终": {
+      "en": "B",
+      "ja": "終",
+      "zh-TW": "終"
+    },
+    "起点横向": {
+      "en": "Start: horizontal",
+      "ja": "始点の横位置",
+      "zh-TW": "起點橫向"
+    },
+    "起点纵向": {
+      "en": "Start: vertical",
+      "ja": "始点の縦位置",
+      "zh-TW": "起點縱向"
+    },
+    "终点横向": {
+      "en": "End: horizontal",
+      "ja": "終点の横位置",
+      "zh-TW": "終點橫向"
+    },
+    "终点纵向": {
+      "en": "End: vertical",
+      "ja": "終点の縦位置",
+      "zh-TW": "終點縱向"
+    },
+    "清空「不感兴趣」记录": {
+      "en": "Clear hidden items",
+      "ja": "「興味がない」の記録を消去",
+      "zh-TW": "清空「不感興趣」記錄"
+    },
+    "清空后，之前隐藏的视频、UP 主和评论会重新显示。": {
+      "en": "Videos, uploaders and comments you hid will show up again.",
+      "ja": "非表示にした動画・投稿者・コメントが再び表示されます。",
+      "zh-TW": "清空後，之前隱藏的影片、UP 主和評論會重新顯示。"
+    },
+    "请先登录 B 站账号": {
+      "en": "Please sign in to Bilibili first",
+      "ja": "先にBilibiliへログインしてください",
+      "zh-TW": "請先登入 B 站帳號"
+    },
+    "去掉路径": {
+      "en": "Remove path",
+      "ja": "経路を消す",
+      "zh-TW": "去掉路徑"
+    },
+    "去掉这张图片": {
+      "en": "Remove this image",
+      "ja": "この画像を外す",
+      "zh-TW": "去掉這張圖片"
+    },
+    "色号": {
+      "en": "Color code",
+      "ja": "カラーコード",
+      "zh-TW": "色號"
+    },
+    "上传图片": {
+      "en": "upload the image",
+      "ja": "画像のアップロード",
+      "zh-TW": "上傳圖片"
+    },
+    "申请": {
+      "en": "Request",
+      "ja": "申請",
+      "zh-TW": "申請"
+    },
+    "申请发送高级弹幕权限": {
+      "en": "Request advanced danmaku permission",
+      "ja": "高度な弾幕の権限を申請",
+      "zh-TW": "申請發送進階彈幕權限"
+    },
+    "申请没成功：{reason}": {
+      "en": "Request failed: {reason}",
+      "ja": "申請できませんでした：{reason}",
+      "zh-TW": "申請沒成功：{reason}"
+    },
+    "申请权限": {
+      "en": "Request",
+      "ja": "権限を申請",
+      "zh-TW": "申請權限"
+    },
+    "申请要花你 B 站账号里的 {count} 个硬币，只对这个视频有效，要等 UP 主同意才能发。UP 主不同意时退不退硬币由 B 站决定。": {
+      "en": {
+        "one": "This costs {count} coin from your Bilibili account and only covers this video. The uploader has to approve before you can send. If they decline, whether you get the coin back is up to Bilibili.",
+        "other": "This costs {count} coins from your Bilibili account and only covers this video. The uploader has to approve before you can send. If they decline, whether you get the coins back is up to Bilibili."
+      },
+      "ja": "申請にはBilibiliアカウントの硬貨{count}枚が必要で、この動画だけに有効です。投稿者が承認すると送れます。承認されなかった場合に硬貨が戻るかどうかはBilibiliの判断になります。",
+      "zh-TW": "申請要花你 B 站帳號裡的 {count} 個硬幣，只對這部影片有效，要等 UP 主同意才能發。UP 主不同意時退不退硬幣由 B 站決定。"
+    },
+    "视频还没通过审核，暂时不能发弹幕": {
+      "en": "This video is still under review, so danmaku can't be sent yet",
+      "ja": "動画が審査中のため、まだ弾幕を送れません",
+      "zh-TW": "影片還沒通過審核，暫時不能發彈幕"
+    },
+    "说明太短或太长了，改一改再试": {
+      "en": "The description is too short or too long. Edit it and try again.",
+      "ja": "説明が短すぎるか長すぎます。直してからお試しください。",
+      "zh-TW": "說明太短或太長了，改一改再試"
+    },
+    "说说是什么问题": {
+      "en": "Tell us what's wrong",
+      "ja": "どのような問題か書いてください",
+      "zh-TW": "說說是什麼問題"
+    },
+    "私信在你的 B 站账号里": {
+      "en": "Messages are in your Bilibili account",
+      "ja": "メッセージはBilibiliアカウントにあります",
+      "zh-TW": "私訊在你的 B 站帳號裡"
+    },
+    "弹幕里有 B 站不让发的内容，改一改再发": {
+      "en": "Your danmaku contains something Bilibili doesn't allow. Edit it and try again.",
+      "ja": "弾幕にBilibiliで禁止されている内容が含まれています。直してから送ってください。",
+      "zh-TW": "彈幕裡有 B 站不讓發的內容，改一改再發"
+    },
+    "弹幕太长了，最多 {count} 个字": {
+      "en": {
+        "one": "Too long. The limit is {count} character.",
+        "other": "Too long. The limit is {count} characters."
+      },
+      "ja": "弾幕が長すぎます。{count}文字までです。",
+      "zh-TW": "彈幕太長了，最多 {count} 個字"
+    },
+    "弹幕样式": {
+      "en": "Danmaku style",
+      "ja": "弾幕のスタイル",
+      "zh-TW": "彈幕樣式"
+    },
+    "填参数": {
+      "en": "Settings",
+      "ja": "項目を設定",
+      "zh-TW": "填參數"
+    },
+    "停在原地": {
+      "en": "Stay in place",
+      "ja": "動かさない",
+      "zh-TW": "停在原地"
+    },
+    "[图片]": {
+      "en": "[Image]",
+      "ja": "[画像]",
+      "zh-TW": "[圖片]"
+    },
+    "图片没有传上去，请再试一次": {
+      "en": "The image wasn't uploaded. Please try again.",
+      "ja": "画像をアップロードできませんでした。もう一度お試しください。",
+      "zh-TW": "圖片沒有傳上去，請再試一次"
+    },
+    "图片太大了，一张最多 {size} MB": {
+      "en": "This image is too large. The limit is {size} MB.",
+      "ja": "画像が大きすぎます。1枚 {size} MB までです。",
+      "zh-TW": "圖片太大了，一張最多 {size} MB"
+    },
+    "网络不通": {
+      "en": "no connection",
+      "ja": "接続できません",
+      "zh-TW": "網路不通"
+    },
+    "先等多久再动": {
+      "en": "Wait before moving",
+      "ja": "動き出すまで",
+      "zh-TW": "先等多久再動"
+    },
+    "显示多久": {
+      "en": "Time on screen",
+      "ja": "表示時間",
+      "zh-TW": "顯示多久"
+    },
+    "移动多久": {
+      "en": "Moving time",
+      "ja": "移動時間",
+      "zh-TW": "移動多久"
+    },
+    "显示高级弹幕": {
+      "en": "Show advanced danmaku",
+      "ja": "高度な弾幕を表示",
+      "zh-TW": "顯示進階彈幕"
+    },
+    "消失时的不透明度": {
+      "en": "Opacity at end",
+      "ja": "表示終了時の不透明度",
+      "zh-TW": "消失時的不透明度"
+    },
+    "消息太长了，删掉一些再发": {
+      "en": "This message is too long. Shorten it and try again.",
+      "ja": "メッセージが長すぎます。短くしてから送ってください。",
+      "zh-TW": "訊息太長了，刪掉一些再發"
+    },
+    "选一个会话开始聊天": {
+      "en": "Choose a conversation to start chatting",
+      "ja": "会話を選んでチャットを始めましょう",
+      "zh-TW": "選一個對話開始聊天"
+    },
+    "颜色 {name}": {
+      "en": "Color {name}",
+      "ja": "色 {name}",
+      "zh-TW": "顏色 {name}"
+    },
+    "要写成 #66CCFF 这样": {
+      "en": "Use a format like #66CCFF",
+      "ja": "#66CCFF のように入力してください",
+      "zh-TW": "要寫成 #66CCFF 這樣"
+    },
+    "要 UP 主同意才能在这个视频发高级弹幕。现在可以先编好、看预览。": {
+      "en": "The uploader has to approve advanced danmaku on this video. You can edit and preview for now.",
+      "ja": "この動画で高度な弾幕を送るには投稿者の承認が必要です。編集とプレビューは今すぐできます。",
+      "zh-TW": "要 UP 主同意才能在這部影片發進階彈幕。現在可以先編好、看預覽。"
+    },
+    "一条评论最多 {count} 张图片": {
+      "en": {
+        "one": "A comment can have up to {count} image",
+        "other": "A comment can have up to {count} images"
+      },
+      "ja": "1件のコメントに付けられる画像は{count}枚までです",
+      "zh-TW": "一則評論最多 {count} 張圖片"
+    },
+    "依次是：起点横、起点纵、透明度、停留秒数、文字、平面旋转、立体旋转、终点横、终点纵、移动毫秒、等待毫秒、描边、字体、匀速、路径": {
+      "en": "In order: start X, start Y, opacity, seconds on screen, text, rotation, 3D rotation, end X, end Y, moving ms, waiting ms, outline, font, even speed, path",
+      "ja": "順番：始点の横、始点の縦、透明度、表示秒数、文字、平面回転、立体回転、終点の横、終点の縦、移動ミリ秒、待機ミリ秒、縁取り、フォント、等速、経路",
+      "zh-TW": "依序是：起點橫、起點縱、透明度、停留秒數、文字、平面旋轉、立體旋轉、終點橫、終點縱、移動毫秒、等待毫秒、描邊、字體、等速、路徑"
+    },
+    "以后不再显示这个视频": {
+      "en": "This video won't be shown again",
+      "ja": "この動画は今後表示されません",
+      "zh-TW": "以後不再顯示這部影片"
+    },
+    "以后不再显示 {name} 的视频": {
+      "en": "Videos from {name} won't be shown again",
+      "ja": "{name} の動画は今後表示されません",
+      "zh-TW": "以後不再顯示 {name} 的影片"
+    },
+    "已经举报": {
+      "en": "Reported",
+      "ja": "報告しました",
+      "zh-TW": "已經檢舉"
+    },
+    "已经举报过这条评论了": {
+      "en": "You've already reported this comment",
+      "ja": "このコメントは報告済みです",
+      "zh-TW": "已經檢舉過這則評論了"
+    },
+    "已经申请，等 UP 主同意": {
+      "en": "Requested. Waiting for the uploader to approve.",
+      "ja": "申請しました。投稿者の承認をお待ちください。",
+      "zh-TW": "已經申請，等 UP 主同意"
+    },
+    "已经申请过了，等 UP 主同意": {
+      "en": "Already requested. Waiting for the uploader to approve.",
+      "ja": "申請済みです。投稿者の承認をお待ちください。",
+      "zh-TW": "已經申請過了，等 UP 主同意"
+    },
+    "已经申请过了，等 UP 主同意后就能发。现在可以先编好、看预览。": {
+      "en": "Already requested. You can send once the uploader approves. You can edit and preview for now.",
+      "ja": "申請済みです。投稿者が承認すると送れます。編集とプレビューは今すぐできます。",
+      "zh-TW": "已經申請過了，等 UP 主同意後就能發。現在可以先編好、看預覽。"
+    },
+    "已经有权限了": {
+      "en": "You already have permission",
+      "ja": "すでに権限があります",
+      "zh-TW": "已經有權限了"
+    },
+    "已隐藏 {videos} 个视频、{ups} 个 UP 主、{comments} 条评论": {
+      "en": "Hidden: videos {videos}, uploaders {ups}, comments {comments}",
+      "ja": "非表示：動画{videos}本、投稿者{ups}人、コメント{comments}件",
+      "zh-TW": "已隱藏 {videos} 部影片、{ups} 個 UP 主、{comments} 則評論"
+    },
+    "硬币不够": {
+      "en": "Not enough coins",
+      "ja": "硬貨が足りません",
+      "zh-TW": "硬幣不夠"
+    },
+    "在画面上按住划一笔，弹幕就沿着这条线走": {
+      "en": "Draw a line on the video. The danmaku will follow it.",
+      "ja": "画面上で線を描くと、弾幕がその線に沿って動きます",
+      "zh-TW": "在畫面上按住畫一筆，彈幕就沿著這條線走"
+    },
+    "在画面上拖「起」和「终」两个点，决定从哪走到哪": {
+      "en": "Drag points A and B on the video to set where it starts and ends",
+      "ja": "画面上の「始」と「終」を動かして、どこからどこまで動くか決めます",
+      "zh-TW": "在畫面上拖「起」和「終」兩個點，決定從哪走到哪"
+    },
+    "在网页里看": {
+      "en": "View on the web",
+      "ja": "ウェブで見る",
+      "zh-TW": "在網頁裡看"
+    },
+    "在这里写弹幕": {
+      "en": "Type here",
+      "ja": "ここに弾幕を入力",
+      "zh-TW": "在這裡寫彈幕"
+    },
+    "暂不支持的消息": {
+      "en": "Unsupported message",
+      "ja": "未対応のメッセージ",
+      "zh-TW": "暫不支援的訊息"
+    },
+    "暂不支持的消息，点这里去网页看": {
+      "en": "Unsupported message. Open it on the web.",
+      "ja": "未対応のメッセージです。ここを押すとウェブで見られます",
+      "zh-TW": "暫不支援的訊息，點這裡去網頁看"
+    },
+    "这个时间点不能发弹幕": {
+      "en": "Danmaku can't be sent at this point in the video",
+      "ja": "この時点では弾幕を送れません",
+      "zh-TW": "這個時間點不能發彈幕"
+    },
+    "这个视频关闭了弹幕": {
+      "en": "Danmaku is turned off for this video",
+      "ja": "この動画では弾幕がオフになっています",
+      "zh-TW": "這部影片關閉了彈幕"
+    },
+    "这个视频申请不用花硬币，要等 UP 主同意才能发。": {
+      "en": "Requesting is free for this video. The uploader has to approve before you can send.",
+      "ja": "この動画の申請に硬貨は不要です。投稿者が承認すると送れます。",
+      "zh-TW": "這部影片申請不用花硬幣，要等 UP 主同意才能發。"
+    },
+    "这个文件不是图片，或者格式不支持": {
+      "en": "This file isn't an image, or its format isn't supported",
+      "ja": "画像ではないか、未対応の形式です",
+      "zh-TW": "這個檔案不是圖片，或者格式不支援"
+    },
+    "这是 B 站大会员专属的弹幕颜色，你现在登录的账号还不是大会员。": {
+      "en": "This color is for Bilibili premium members. The account you're signed in to isn't one.",
+      "ja": "これはBilibiliの大会員専用の色です。ログイン中のアカウントは大会員ではありません。",
+      "zh-TW": "這是 B 站大會員專屬的彈幕顏色，你現在登入的帳號還不是大會員。"
+    },
+    "这台设备上没有能选图片的软件": {
+      "en": "No app on this device can pick images",
+      "ja": "この端末に画像を選べるアプリがありません",
+      "zh-TW": "這台裝置上沒有能選圖片的軟體"
+    },
+    "这条评论已经不在了": {
+      "en": "This comment no longer exists",
+      "ja": "このコメントはもうありません",
+      "zh-TW": "這則評論已經不在了"
+    },
+    "这条消息已经撤回了": {
+      "en": "This message was already unsent",
+      "ja": "このメッセージはすでに取り消されています",
+      "zh-TW": "這則訊息已經收回了"
+    },
+    "这张图片读不出来，换一张试试": {
+      "en": "Couldn't read this image. Try another one.",
+      "ja": "この画像を読み込めません。別の画像をお試しください。",
+      "zh-TW": "這張圖片讀不出來，換一張試試"
+    },
+    "这种消息暂时发不了": {
+      "en": "This kind of message can't be sent right now",
+      "ja": "この種類のメッセージは今は送れません",
+      "zh-TW": "這種訊息暫時發不了"
+    },
+    "正在查你能不能在这个视频发高级弹幕…": {
+      "en": "Checking whether you can send advanced danmaku on this video…",
+      "ja": "この動画で高度な弾幕を送れるか確認中…",
+      "zh-TW": "正在查你能不能在這部影片發進階彈幕…"
+    },
+    "正在上传图片 {index}/{count}": {
+      "en": "Uploading image {index}/{count}",
+      "ja": "画像をアップロード中 {index}/{count}",
+      "zh-TW": "正在上傳圖片 {index}/{count}"
+    },
+    "正在提交…": {
+      "en": "Submitting…",
+      "ja": "送信中…",
+      "zh-TW": "正在提交…"
+    },
+    "只能发 JPG、PNG、GIF 图片": {
+      "en": "Only JPG, PNG and GIF images can be sent",
+      "ja": "送れる画像は JPG、PNG、GIF のみです",
+      "zh-TW": "只能發 JPG、PNG、GIF 圖片"
+    },
+    "自定义颜色": {
+      "en": "Custom color",
+      "ja": "色を指定",
+      "zh-TW": "自訂顏色"
+    },
+    "自动回复": {
+      "en": "Auto reply",
+      "ja": "自動返信",
+      "zh-TW": "自動回覆"
+    },
+    "B 站私信": {
+      "en": "Bilibili messages",
+      "ja": "Bilibiliのメッセージ",
+      "zh-TW": "B 站私訊"
+    },
+    "B 站账号等级不够，还不能发彩色弹幕，换成白色试试": {
+      "en": "Your Bilibili level is too low for colored danmaku. Try white.",
+      "ja": "Bilibiliのレベルが足りず、色付き弾幕を送れません。白でお試しください。",
+      "zh-TW": "B 站帳號等級不夠，還不能發彩色彈幕，換成白色試試"
+    },
+    "B 站账号等级不够，还不能发底部弹幕，换成滚动试试": {
+      "en": "Your Bilibili level is too low for bottom danmaku. Try scrolling.",
+      "ja": "Bilibiliのレベルが足りず、下固定の弾幕を送れません。流れる弾幕でお試しください。",
+      "zh-TW": "B 站帳號等級不夠，還不能發底部彈幕，換成滾動試試"
+    },
+    "B 站账号等级不够，还不能发顶部弹幕，换成滚动试试": {
+      "en": "Your Bilibili level is too low for top danmaku. Try scrolling.",
+      "ja": "Bilibiliのレベルが足りず、上固定の弾幕を送れません。流れる弾幕でお試しください。",
+      "zh-TW": "B 站帳號等級不夠，還不能發頂部彈幕，換成滾動試試"
+    },
+    "B 站账号等级不够，还不能发弹幕": {
+      "en": "Your Bilibili level is too low to send danmaku",
+      "ja": "Bilibiliのレベルが足りず、まだ弾幕を送れません",
+      "zh-TW": "B 站帳號等級不夠，還不能發彈幕"
+    },
+    "B 站账号要先绑定手机号才能发私信": {
+      "en": "Add a phone number to your Bilibili account to send messages",
+      "ja": "メッセージを送るには、Bilibiliアカウントに電話番号を登録してください",
+      "zh-TW": "B 站帳號要先綁定手機號碼才能發私訊"
+    },
+    "UP 主没有开放高级弹幕申请": {
+      "en": "The uploader isn't accepting requests for advanced danmaku",
+      "ja": "投稿者は高度な弾幕の申請を受け付けていません",
+      "zh-TW": "UP 主沒有開放進階彈幕申請"
+    },
+    "UP 主没有开放高级弹幕申请，这里只能编辑和看预览。": {
+      "en": "The uploader isn't accepting requests for advanced danmaku. You can only edit and preview here.",
+      "ja": "投稿者は高度な弾幕の申請を受け付けていません。ここでは編集とプレビューだけできます。",
+      "zh-TW": "UP 主沒有開放進階彈幕申請，這裡只能編輯和看預覽。"
+    },
+    "垃圾广告": {
+      "en": "Spam or ads",
+      "ja": "広告・スパム",
+      "zh-TW": "垃圾廣告"
+    },
+    "色情": {
+      "en": "Pornography",
+      "ja": "ポルノ",
+      "zh-TW": "色情"
+    },
+    "低俗": {
+      "en": "Vulgar",
+      "ja": "下品",
+      "zh-TW": "低俗"
+    },
+    "人身攻击": {
+      "en": "Personal attack",
+      "ja": "個人攻撃",
+      "zh-TW": "人身攻擊"
+    },
+    "引战": {
+      "en": "Provoking fights",
+      "ja": "荒らし・煽り",
+      "zh-TW": "引戰"
+    },
+    "剧透": {
+      "en": "Spoiler",
+      "ja": "ネタバレ",
+      "zh-TW": "劇透"
+    },
+    "刷屏": {
+      "en": "Flooding",
+      "ja": "連投",
+      "zh-TW": "洗版"
+    },
+    "内容不相关": {
+      "en": "Off-topic",
+      "ja": "関係のない内容",
+      "zh-TW": "內容不相關"
+    },
+    "赌博诈骗": {
+      "en": "Gambling or fraud",
+      "ja": "賭博・詐欺",
+      "zh-TW": "賭博詐騙"
+    },
+    "传播不实信息": {
+      "en": "Misinformation",
+      "ja": "虚偽の情報",
+      "zh-TW": "傳播不實資訊"
+    },
+    "侵犯隐私": {
+      "en": "Privacy violation",
+      "ja": "プライバシー侵害",
+      "zh-TW": "侵犯隱私"
+    },
+    "青少年不良信息": {
+      "en": "Harmful to minors",
+      "ja": "青少年に有害",
+      "zh-TW": "青少年不良資訊"
+    },
+    "鲜艳": {
+      "en": "Saturation",
+      "ja": "鮮やかさ",
+      "zh-TW": "鮮豔"
+    },
+    "色相": {
+      "en": "Hue",
+      "ja": "色相",
+      "zh-TW": "色相"
+    },
+    "颜色": {
+      "en": "Color",
+      "ja": "色",
+      "zh-TW": "顏色"
+    },
+    "打不开麦克风，检查一下有没有接好、有没有允许使用": {
+      "en": "Can't open the microphone. Check that it's connected and allowed.",
+      "ja": "マイクを開けません。接続と使用許可を確認してください",
+      "zh-TW": "打不開麥克風，檢查一下有沒有接好、有沒有允許使用"
+    },
+    "录不到这台电脑放的声音，可以改用麦克风": {
+      "en": "Can't record what this computer is playing. Try the microphone instead.",
+      "ja": "このパソコンで再生中の音を録音できません。マイクをお試しください",
+      "zh-TW": "錄不到這台電腦放的聲音，可以改用麥克風"
+    },
+    "录音中断了，再试一次": {
+      "en": "Recording was interrupted. Try again.",
+      "ja": "録音が中断されました。もう一度お試しください",
+      "zh-TW": "錄音中斷了，再試一次"
+    },
+    "没听到声音，检查一下麦克风": {
+      "en": "No sound heard. Check your microphone.",
+      "ja": "音が聞こえません。マイクを確認してください",
+      "zh-TW": "沒聽到聲音，檢查一下麥克風"
+    },
+    "这台电脑现在没有在放声音": {
+      "en": "This computer isn't playing any sound right now",
+      "ja": "このパソコンでは今、音が再生されていません",
+      "zh-TW": "這台電腦現在沒有在放聲音"
+    },
+    "连不上识别服务，检查一下网络": {
+      "en": "Can't reach the recognition service. Check your connection.",
+      "ja": "認識サービスに接続できません。ネットワークを確認してください",
+      "zh-TW": "連不上辨識服務，檢查一下網路"
+    },
+    "识别服务没有回应，再试一次": {
+      "en": "The recognition service didn't respond. Try again.",
+      "ja": "認識サービスから応答がありません。もう一度お試しください",
+      "zh-TW": "辨識服務沒有回應，再試一次"
+    },
+    "识别得太频繁了，过一分钟再试": {
+      "en": "Too many requests. Try again in a minute.",
+      "ja": "リクエストが多すぎます。1 分後にお試しください",
+      "zh-TW": "辨識得太頻繁了，過一分鐘再試"
+    },
+    "识别服务出错了（{code}）": {
+      "en": "The recognition service returned an error ({code})",
+      "ja": "認識サービスでエラーが発生しました（{code}）",
+      "zh-TW": "辨識服務出錯了（{code}）"
+    },
+    "听歌识曲": {
+      "en": "Identify a song",
+      "ja": "曲を認識",
+      "zh-TW": "聽歌識曲"
+    },
+    "没有找到能直接放的，可以自己搜搜看": {
+      "en": "Couldn't find a playable version. Try searching for it.",
+      "ja": "再生できる曲が見つかりません。検索してみてください",
+      "zh-TW": "沒有找到能直接放的，可以自己搜搜看"
+    },
+    "复制歌名": {
+      "en": "Copy song name",
+      "ja": "曲名をコピー",
+      "zh-TW": "複製歌名"
+    },
+    "从列表里删掉": {
+      "en": "Remove from list",
+      "ja": "リストから削除",
+      "zh-TW": "從清單裡刪掉"
+    },
+    "这台电脑放的声音": {
+      "en": "This computer's audio",
+      "ja": "パソコンの音声",
+      "zh-TW": "這台電腦放的聲音"
+    },
+    "麦克风": {
+      "en": "Microphone",
+      "ja": "マイク",
+      "zh-TW": "麥克風"
+    },
+    "认出过的歌": {
+      "en": "Identified songs",
+      "ja": "認識した曲",
+      "zh-TW": "認出過的歌"
+    },
+    "由 Shazam 识别。只把声纹发过去查歌名，录音不保存，也不上传；声纹还原不出原来的声音。": {
+      "en": "Recognition by Shazam. Only an audio fingerprint is sent to look up the song. Recordings are never saved or uploaded, and a fingerprint can't be turned back into sound.",
+      "ja": "Shazam による認識です。曲名を調べるために送るのは音の特徴データだけで、録音は保存もアップロードもしません。特徴データから元の音は復元できません。",
+      "zh-TW": "由 Shazam 辨識。只把聲紋傳過去查歌名，錄音不儲存，也不上傳；聲紋還原不出原來的聲音。"
+    },
+    "点一下，听听这是什么歌": {
+      "en": "Tap to find out what's playing",
+      "ja": "タップして曲を調べる",
+      "zh-TW": "點一下，聽聽這是什麼歌"
+    },
+    "浏览器和其他软件放的也能认": {
+      "en": "Works with browsers and other apps too",
+      "ja": "ブラウザや他のアプリの音も認識できます",
+      "zh-TW": "瀏覽器和其他軟體放的也能認"
+    },
+    "离声音近一点更容易认出来": {
+      "en": "Move closer to the sound for better results",
+      "ja": "音源に近づけると認識しやすくなります",
+      "zh-TW": "離聲音近一點更容易認出來"
+    },
+    "在等声音…": {
+      "en": "Waiting for sound…",
+      "ja": "音を待っています…",
+      "zh-TW": "在等聲音…"
+    },
+    "先让电脑放出声音来": {
+      "en": "Play something on this computer first",
+      "ja": "先にパソコンで音を再生してください",
+      "zh-TW": "先讓電腦放出聲音來"
+    },
+    "正在听…": {
+      "en": "Listening…",
+      "ja": "聞き取り中…",
+      "zh-TW": "正在聽…"
+    },
+    "一般几秒就好，最多 12 秒": {
+      "en": "Usually takes a few seconds, 12 at most",
+      "ja": "通常は数秒、最長 12 秒です",
+      "zh-TW": "一般幾秒就好，最多 12 秒"
+    },
+    "认出来了": {
+      "en": "Got it",
+      "ja": "見つかりました",
+      "zh-TW": "認出來了"
+    },
+    "没认出来": {
+      "en": "No match",
+      "ja": "見つかりませんでした",
+      "zh-TW": "沒認出來"
+    },
+    "换一段旋律清楚的地方再试；翻唱和现场版不一定认得出": {
+      "en": "Try again at a part with a clear melody. Covers and live versions may not be recognized.",
+      "ja": "メロディーがはっきりした部分でもう一度お試しください。カバーやライブ版は認識できないことがあります",
+      "zh-TW": "換一段旋律清楚的地方再試；翻唱和現場版不一定認得出"
+    },
+    "点一下再试": {
+      "en": "Tap to try again",
+      "ja": "タップしてもう一度",
+      "zh-TW": "點一下再試"
+    },
+    "停止": {
+      "en": "Stop",
+      "ja": "停止",
+      "zh-TW": "停止"
+    },
+    "开始听": {
+      "en": "Start listening",
+      "ja": "聞き取りを開始",
+      "zh-TW": "開始聽"
+    },
+    "撤销": {
+      "en": "Undo",
+      "ja": "元に戻す",
+      "zh-TW": "復原"
+    },
+    "已清空": {
+      "en": "Cleared",
+      "ja": "クリアしました",
+      "zh-TW": "已清空"
+    },
+    "识曲结果": {
+      "en": "Song results",
+      "ja": "曲の認識結果",
+      "zh-TW": "識曲結果"
+    },
+    "正在听手机放的声音": {
+      "en": "Listening to this phone's audio",
+      "ja": "スマホの音声を聞き取り中",
+      "zh-TW": "正在聽手機放的聲音"
+    },
+    "认出来会发通知": {
+      "en": "You'll get a notification with the result",
+      "ja": "認識できたら通知します",
+      "zh-TW": "認出來會發通知"
+    },
+    "打不开麦克风，可能有别的软件正在用": {
+      "en": "Can't open the microphone. Another app may be using it.",
+      "ja": "マイクを開けません。他のアプリが使用中の可能性があります",
+      "zh-TW": "打不開麥克風，可能有別的軟體正在用"
+    },
+    "录不到手机放的声音，可以改用麦克风": {
+      "en": "Can't record this phone's audio. Try the microphone instead.",
+      "ja": "スマホの音声を録音できません。マイクをお試しください",
+      "zh-TW": "錄不到手機放的聲音，可以改用麥克風"
+    },
+    "没听到声音。没有在放，或者放声音的软件不让录，可以改用麦克风": {
+      "en": "No sound heard. Nothing is playing, or the app playing it doesn't allow recording. Try the microphone instead.",
+      "ja": "音が聞こえません。再生されていないか、再生中のアプリが録音を許可していません。マイクをお試しください",
+      "zh-TW": "沒聽到聲音。沒有在放，或者放聲音的軟體不讓錄，可以改用麥克風"
+    },
+    "要允许使用麦克风，才能听歌识曲": {
+      "en": "Allow microphone access to identify songs",
+      "ja": "曲を認識するにはマイクの使用を許可してください",
+      "zh-TW": "要允許使用麥克風，才能聽歌識曲"
+    },
+    "没有找到能直接放的，这是搜到的": {
+      "en": "Couldn't find a playable version. Here's what the search found.",
+      "ja": "再生できる曲が見つかりません。検索結果はこちらです",
+      "zh-TW": "沒有找到能直接放的，這是搜到的"
+    },
+    "手机放的声音": {
+      "en": "Phone audio",
+      "ja": "スマホの音声",
+      "zh-TW": "手機放的聲音"
+    },
+    "清空认出过的歌？": {
+      "en": "Clear identified songs?",
+      "ja": "認識した曲を消去しますか？",
+      "zh-TW": "清空認出過的歌？"
+    },
+    "接下来系统会问要不要录屏，这里只用到声音，不看画面": {
+      "en": "The system will ask to record the screen. Only the sound is used, never the picture.",
+      "ja": "画面録画の許可を求められますが、使うのは音声だけで、画面は見ません",
+      "zh-TW": "接下來系統會問要不要錄影，這裡只用到聲音，不看畫面"
+    },
+    "可以切到别的软件去放，认出来会发通知": {
+      "en": "You can switch to another app and play it there. You'll get a notification with the result.",
+      "ja": "他のアプリに切り替えて再生してもかまいません。認識できたら通知します",
+      "zh-TW": "可以切到別的軟體去放，認出來會發通知"
+    },
+    "正在准备播放": {
+      "en": "Getting ready to play",
+      "ja": "再生の準備をしています",
+      "zh-TW": "正在準備播放"
+    },
+    "小组件和快捷开关": {
+      "en": "Widgets and quick settings",
+      "ja": "ウィジェットとクイック設定",
+      "zh-TW": "小組件和快捷開關"
+    },
+    "桌面上的播放器和歌词，控制中心里的开关": {
+      "en": "Player and lyrics on the home screen, tiles in quick settings",
+      "ja": "ホーム画面のプレーヤーと歌詞、クイック設定のタイル",
+      "zh-TW": "桌面上的播放器和歌詞，控制中心裡的開關"
+    },
+    "桌面小组件": {
+      "en": "Home screen widgets",
+      "ja": "ホーム画面ウィジェット",
+      "zh-TW": "桌面小組件"
+    },
+    "放到桌面后，长按可以拉大或缩小。": {
+      "en": "Once a widget is on the home screen, touch and hold it to resize it.",
+      "ja": "ホーム画面に置いたあと、長押しするとサイズを変えられます。",
+      "zh-TW": "放到桌面後，長按可以拉大或縮小。"
+    },
+    "长按桌面空白处，在小组件里找到 NekoPlayer，拖到桌面上。": {
+      "en": "Touch and hold an empty spot on the home screen, find NekoPlayer under widgets, and drag one out.",
+      "ja": "ホーム画面の空いている場所を長押しし、ウィジェットから NekoPlayer を探して置いてください。",
+      "zh-TW": "長按桌面空白處，在小組件裡找到 NekoPlayer，拖到桌面上。"
+    },
+    "控制中心开关": {
+      "en": "Quick settings tiles",
+      "ja": "クイック設定のタイル",
+      "zh-TW": "控制中心開關"
+    },
+    "下拉通知栏，点编辑（铅笔），把下面的开关拖进去。": {
+      "en": "Pull down the notification shade, tap edit (the pencil), and drag these tiles in.",
+      "ja": "通知パネルを下ろして編集（鉛筆）をタップし、下のタイルを追加してください。",
+      "zh-TW": "下拉通知欄，點編輯（鉛筆），把下面的開關拖進去。"
+    },
+    "软件没开着，也能接着上次的放": {
+      "en": "Picks up where you left off, even if the app is closed",
+      "ja": "アプリを閉じていても、前回の続きから再生します",
+      "zh-TW": "軟體沒開著，也能接著上次的放"
+    },
+    "开关盖在别的软件上的歌词": {
+      "en": "Turns the lyrics shown over other apps on or off",
+      "ja": "ほかのアプリの上に出る歌詞を切り替えます",
+      "zh-TW": "開關蓋在別的軟體上的歌詞"
+    },
+    "选几分钟后停止播放": {
+      "en": "Choose how many minutes until playback stops",
+      "ja": "何分後に再生を止めるか選びます",
+      "zh-TW": "選幾分鐘後停止播放"
+    },
+    "打开软件，马上开始听": {
+      "en": "Opens the app and starts listening right away",
+      "ja": "アプリを開いて、すぐに聞き取りを始めます",
+      "zh-TW": "打開軟體，馬上開始聽"
+    },
+    "已经在控制中心里了": {
+      "en": "Already in quick settings",
+      "ja": "すでにクイック設定にあります",
+      "zh-TW": "已經在控制中心裡了"
+    },
+    "点一下开始听": {
+      "en": "Tap to listen",
+      "ja": "タップして聞き取り",
+      "zh-TW": "點一下開始聽"
+    },
+    "还没有放过歌": {
+      "en": "Nothing played yet",
+      "ja": "まだ何も再生していません",
+      "zh-TW": "還沒有放過歌"
+    },
+    "今天听了": {
+      "en": "Listened today",
+      "ja": "今日聴いた時間",
+      "zh-TW": "今天聽了"
+    },
+    "最近听得最多：{title}": {
+      "en": "Most played: {title}",
+      "ja": "よく聴いた曲：{title}",
+      "zh-TW": "最近聽得最多：{title}"
+    },
+    "最近 7 天还没听过歌": {
+      "en": "No music in the last 7 days",
+      "ja": "この 7 日間はまだ聴いていません",
+      "zh-TW": "最近 7 天還沒聽過歌"
+    },
+    "开启热更新？": {
+      "en": "Turn on quick fixes?",
+      "ja": "ホットアップデートをオンにしますか？",
+      "zh-TW": "開啟熱更新？"
+    },
+    "修好小问题时，会在后台下载几 MB 的补丁，下次打开软件就生效，不用重新安装。以后可以在「关于」页更改。": {
+      "en": "Small fixes are downloaded in the background (a few MB) and take effect the next time you open the app, with nothing to reinstall. You can change this later on the About page.",
+      "ja": "小さな修正は数 MB のパッチとしてバックグラウンドでダウンロードされ、次にアプリを開いたときに反映されます。再インストールは不要です。あとで「このアプリについて」で変更できます。",
+      "zh-TW": "修好小問題時，會在背景下載幾 MB 的補丁，下次開啟軟體就生效，不用重新安裝。以後可以在「關於」頁更改。"
+    },
+    "暂不开启": {
+      "en": "Not now",
+      "ja": "今はしない",
+      "zh-TW": "暫不開啟"
+    },
+    "开启（推荐）": {
+      "en": "Turn on (recommended)",
+      "ja": "オンにする（おすすめ）",
+      "zh-TW": "開啟（推薦）"
+    },
+    "热更新": {
+      "en": "Quick fixes",
+      "ja": "ホットアップデート",
+      "zh-TW": "熱更新"
+    },
+    "小修复在后台下载，下次打开时生效，不用重新安装": {
+      "en": "Small fixes download in the background and take effect the next time you open the app",
+      "ja": "小さな修正をバックグラウンドでダウンロードし、次に開いたときに反映します。再インストールは不要です",
+      "zh-TW": "小修復在背景下載，下次開啟時生效，不用重新安裝"
+    },
+    "修复版 {version} 已下载，下次打开软件时生效": {
+      "en": "Fix {version} is downloaded and takes effect the next time you open the app",
+      "ja": "修正版 {version} をダウンロードしました。次にアプリを開いたときに反映されます",
+      "zh-TW": "修復版 {version} 已下載，下次開啟軟體時生效"
+    },
+    "立即重启": {
+      "en": "Restart now",
+      "ja": "今すぐ再起動",
+      "zh-TW": "立即重新啟動"
+    },
+    "已更新到 {version}": {
+      "en": "Updated to {version}",
+      "ja": "{version} に更新しました",
+      "zh-TW": "已更新到 {version}"
+    },
+    "修复版 {version} 没能正常启动，已换回 {installed}": {
+      "en": "Fix {version} could not start properly, so the app went back to {installed}",
+      "ja": "修正版 {version} が正常に起動しなかったため、{installed} に戻しました",
+      "zh-TW": "修復版 {version} 沒能正常啟動，已換回 {installed}"
+    },
+    "没能自动重启，请关掉软件再打开。": {
+      "en": "Could not restart automatically. Please close the app and open it again.",
+      "ja": "自動で再起動できませんでした。アプリを閉じてから開き直してください。",
+      "zh-TW": "沒能自動重新啟動，請關掉軟體再開啟。"
+    },
+    "修复版已下载，下次打开软件时生效，点按立即重启": {
+      "en": "The fix is downloaded and takes effect next time. Tap to restart now",
+      "ja": "修正版をダウンロードしました。次に開いたときに反映されます。タップするとすぐに再起動します",
+      "zh-TW": "修復版已下載，下次開啟軟體時生效，點按立即重新啟動"
+    },
+    "正在下载修复版 {version}…": {
+      "en": "Downloading fix {version}…",
+      "ja": "修正版 {version} をダウンロード中…",
+      "zh-TW": "正在下載修復版 {version}…"
+    },
+    "安卓 5.0 以上才能用": {
+      "en": "Needs Android 5.0 or later",
+      "ja": "Android 5.0以降が必要です",
+      "zh-TW": "Android 5.0 以上才能用"
+    },
+    "这种处理器（32 位 x86）要安卓 7.0 以上才能用": {
+      "en": "On this processor (32-bit x86), Android 7.0 or later is needed",
+      "ja": "このプロセッサ（32ビットx86）ではAndroid 7.0以降が必要です",
+      "zh-TW": "這種處理器（32 位元 x86）要 Android 7.0 以上才能用"
+    },
+    "这台设备的处理器用不了": {
+      "en": "This device's processor isn't supported",
+      "ja": "この端末のプロセッサでは使えません",
+      "zh-TW": "這台裝置的處理器無法使用"
+    },
+    "生成字幕和歌词": {
+      "en": "Generate subtitles and lyrics",
+      "ja": "字幕と歌詞の生成",
+      "zh-TW": "產生字幕和歌詞"
+    },
+    "换成了流量，先停下了": {
+      "en": "Stopped because you switched to mobile data",
+      "ja": "モバイル通信に切り替わったため停止しました",
+      "zh-TW": "換成了行動網路，先停下了"
+    },
+    "存储空间不够了": {
+      "en": "Not enough storage",
+      "ja": "空き容量が足りません",
+      "zh-TW": "儲存空間不夠了"
+    },
+    "没有下载成功，请检查网络后再试": {
+      "en": "Download failed. Check your connection and try again",
+      "ja": "ダウンロードできませんでした。通信状況を確認してもう一度お試しください",
+      "zh-TW": "下載沒有成功，請檢查網路後再試"
+    },
+    "正在生成字幕和歌词": {
+      "en": "Generating subtitles and lyrics",
+      "ja": "字幕と歌詞を生成中",
+      "zh-TW": "正在產生字幕和歌詞"
+    },
+    "字幕和歌词生成好了": {
+      "en": "Subtitles and lyrics are ready",
+      "ja": "字幕と歌詞ができました",
+      "zh-TW": "字幕和歌詞產生好了"
+    },
+    "字幕和歌词生成好了，可能有错": {
+      "en": "Subtitles and lyrics are ready. They may contain mistakes",
+      "ja": "字幕と歌詞ができました。間違いがあるかもしれません",
+      "zh-TW": "字幕和歌詞產生好了，可能有錯"
+    },
+    "没听到人声，可能是纯音乐": {
+      "en": "No voice heard. It may be instrumental",
+      "ja": "歌声や話し声が聞き取れませんでした。インストかもしれません",
+      "zh-TW": "沒聽到人聲，可能是純音樂"
+    },
+    "可用内存不够，关掉一些软件再试": {
+      "en": "Not enough memory. Close some apps and try again",
+      "ja": "メモリが足りません。ほかのアプリを閉じてお試しください",
+      "zh-TW": "可用記憶體不夠，關掉一些軟體再試"
+    },
+    "这台设备用不了这个扩展": {
+      "en": "This extension doesn't work on this device",
+      "ja": "この端末ではこの拡張機能を使えません",
+      "zh-TW": "這台裝置無法使用這個擴充功能"
+    },
+    "没能取到声音，请检查网络后再试": {
+      "en": "Couldn't get the audio. Check your connection and try again",
+      "ja": "音声を取得できませんでした。通信状況を確認してもう一度お試しください",
+      "zh-TW": "沒能取得聲音，請檢查網路後再試"
+    },
+    "没有生成成功，请再试一次": {
+      "en": "Couldn't generate. Please try again",
+      "ja": "生成できませんでした。もう一度お試しください",
+      "zh-TW": "沒有產生成功，請再試一次"
+    },
+    "我修正过的字幕": {
+      "en": "My corrected subtitles",
+      "ja": "自分で直した字幕",
+      "zh-TW": "我修正過的字幕"
+    },
+    "{name} 修正过的字幕": {
+      "en": "Subtitles corrected by {name}",
+      "ja": "{name}さんが直した字幕",
+      "zh-TW": "{name} 修正過的字幕"
+    },
+    "自动生成，可能有错": {
+      "en": "Auto-generated, may contain mistakes",
+      "ja": "自動生成（間違いがあるかもしれません）",
+      "zh-TW": "自動產生，可能有錯"
+    },
+    "自动生成": {
+      "en": "Auto-generated",
+      "ja": "自動生成",
+      "zh-TW": "自動產生"
+    },
+    "删除生成的歌词": {
+      "en": "Delete generated lyrics",
+      "ja": "生成した歌詞を削除",
+      "zh-TW": "刪除產生的歌詞"
+    },
+    "生成歌词": {
+      "en": "Generate lyrics",
+      "ja": "歌詞を生成",
+      "zh-TW": "產生歌詞"
+    },
+    "生成字幕": {
+      "en": "Generate subtitles",
+      "ja": "字幕を生成",
+      "zh-TW": "產生字幕"
+    },
+    "正在生成 {percent}%": {
+      "en": "Generating {percent}%",
+      "ja": "生成中 {percent}%",
+      "zh-TW": "正在產生 {percent}%"
+    },
+    "扩展下载完就开始生成": {
+      "en": "Starts once the extension is downloaded",
+      "ja": "拡張機能のダウンロードが終わると始まります",
+      "zh-TW": "擴充功能下載完就開始產生"
+    },
+    "排队中，前面的做完就开始": {
+      "en": "Waiting for the one before it",
+      "ja": "順番待ち。前のが終わると始まります",
+      "zh-TW": "排隊中，前面的做完就開始"
+    },
+    "{state}（点一下取消）": {
+      "en": "{state} (tap to cancel)",
+      "ja": "{state}（タップでキャンセル）",
+      "zh-TW": "{state}（點一下取消）"
+    },
+    "纯音乐，请欣赏": {
+      "en": "Instrumental, enjoy",
+      "ja": "インストゥルメンタル",
+      "zh-TW": "純音樂，請欣賞"
+    },
+    "扩展功能": {
+      "en": "Extensions",
+      "ja": "拡張機能",
+      "zh-TW": "擴充功能"
+    },
+    "按需下载的附加功能": {
+      "en": "Extra features you download when needed",
+      "ja": "必要なときにダウンロードする追加機能",
+      "zh-TW": "按需下載的附加功能"
+    },
+    "大小约 {size}": {
+      "en": "About {size}",
+      "ja": "約{size}",
+      "zh-TW": "大小約 {size}"
+    },
+    "用不了": {
+      "en": "Not supported",
+      "ja": "使えません",
+      "zh-TW": "無法使用"
+    },
+    "未下载": {
+      "en": "Not downloaded",
+      "ja": "未ダウンロード",
+      "zh-TW": "未下載"
+    },
+    "可以使用": {
+      "en": "Ready to use",
+      "ja": "使えます",
+      "zh-TW": "可以使用"
+    },
+    "用流量下载？": {
+      "en": "Download using mobile data?",
+      "ja": "モバイル通信でダウンロードしますか？",
+      "zh-TW": "用行動網路下載？"
+    },
+    "需要下载扩展": {
+      "en": "Extension needed",
+      "ja": "拡張機能が必要です",
+      "zh-TW": "需要下載擴充功能"
+    },
+    "现在没有连 Wi-Fi，下载会用流量。": {
+      "en": "You're not on Wi-Fi, so this will use mobile data.",
+      "ja": "Wi-Fiにつながっていないため、モバイル通信を使います。",
+      "zh-TW": "現在沒有連 Wi-Fi，下載會用行動網路流量。"
+    },
+    "生成歌词（实验）": {
+      "en": "Generate lyrics (experimental)",
+      "ja": "歌詞を生成（実験的）",
+      "zh-TW": "產生歌詞（實驗）"
+    },
+    "唱歌比说话难认，错字会比较多，可以自己改": {
+      "en": "Singing is harder to recognize than speech, so expect more mistakes. You can correct them yourself.",
+      "ja": "歌は話し声より聞き取りにくく、間違いが多めです。自分で直せます",
+      "zh-TW": "唱歌比說話難辨識，錯字會比較多，可以自己改"
+    },
+    "约 {size} MB": {
+      "en": "About {size} MB",
+      "ja": "約 {size} MB",
+      "zh-TW": "約 {size} MB"
+    },
+    "可用内存不多": {
+      "en": "Low on memory",
+      "ja": "空きメモリが少なめです",
+      "zh-TW": "可用記憶體不多"
+    },
+    "仍然生成": {
+      "en": "Generate anyway",
+      "ja": "このまま生成",
+      "zh-TW": "仍要產生"
+    },
+    "剩余空间不多": {
+      "en": "Low on disk space",
+      "ja": "空き容量が少なめです",
+      "zh-TW": "剩餘空間不多"
+    },
+    "仍然下载": {
+      "en": "Download anyway",
+      "ja": "このままダウンロード",
+      "zh-TW": "仍要下載"
+    },
+    "生成字幕要先下载扩展": {
+      "en": "Generating subtitles needs an extension",
+      "ja": "字幕の生成には拡張機能が必要です",
+      "zh-TW": "產生字幕要先下載擴充功能"
+    },
+    "生成歌词要先下载扩展": {
+      "en": "Generating lyrics needs an extension",
+      "ja": "歌詞の生成には拡張機能が必要です",
+      "zh-TW": "產生歌詞要先下載擴充功能"
+    },
+    "下好后自动开始生成，声音不会上传。不想要了可以在设置的「扩展功能」里删掉。": {
+      "en": "It starts by itself once downloaded, and no audio is uploaded. You can delete it later under Extensions in Settings.",
+      "ja": "ダウンロードが終わると自動で始まります。音声はアップロードしません。不要になったら設定の「拡張機能」で削除できます。",
+      "zh-TW": "下載好後自動開始產生，聲音不會上傳。不想要了可以在設定的「擴充功能」裡刪掉。"
+    },
+    "正在下载扩展 {percent}": {
+      "en": "Downloading extension {percent}",
+      "ja": "拡張機能をダウンロード中 {percent}",
+      "zh-TW": "正在下載擴充功能 {percent}"
+    },
+    "正在核对扩展…": {
+      "en": "Checking extension…",
+      "ja": "拡張機能を確認中…",
+      "zh-TW": "正在核對擴充功能…"
+    },
+    "扩展还没下完": {
+      "en": "Extension not fully downloaded",
+      "ja": "拡張機能のダウンロードが未完了です",
+      "zh-TW": "擴充功能還沒下載完"
+    },
+    "正在生成 {percent}": {
+      "en": "Generating {percent}",
+      "ja": "生成中 {percent}",
+      "zh-TW": "正在產生 {percent}"
+    },
+    "「{title}」的字幕生成好了": {
+      "en": "Subtitles for “{title}” are ready",
+      "ja": "「{title}」の字幕ができました",
+      "zh-TW": "「{title}」的字幕產生好了"
+    },
+    "「{title}」的歌词生成好了": {
+      "en": "Lyrics for “{title}” are ready",
+      "ja": "「{title}」の歌詞ができました",
+      "zh-TW": "「{title}」的歌詞產生好了"
+    },
+    "没取到完整的声音，检查网络后再试": {
+      "en": "Couldn’t get the full audio. Check your network and try again",
+      "ja": "音声を最後まで取得できませんでした。ネットワークを確認してもう一度お試しください",
+      "zh-TW": "沒取到完整的聲音，檢查網路後再試"
+    },
+    "没能生成，这台电脑可能用不了这个功能": {
+      "en": "Couldn’t generate. This computer may not support it",
+      "ja": "生成できませんでした。このパソコンでは使えないかもしれません",
+      "zh-TW": "沒能產生，這台電腦可能用不了這個功能"
+    },
+    "扩展没有下载成功，可以在设置的「扩展功能」里重试": {
+      "en": "The extension didn’t download. Retry under Extensions in Settings",
+      "ja": "拡張機能をダウンロードできませんでした。設定の「拡張機能」でやり直せます",
+      "zh-TW": "擴充功能沒有下載成功，可以在設定的「擴充功能」裡重試"
+    },
+    "扩展": {
+      "en": "Extensions",
+      "ja": "拡張",
+      "zh-TW": "擴充"
+    },
+    "需要时再下载，不用了可以删掉腾出空间。已经生成的字幕和歌词会留着。": {
+      "en": "Download when needed and delete to free up space. Subtitles and lyrics already made are kept.",
+      "ja": "必要なときにダウンロードし、不要になったら削除して容量を空けられます。作成済みの字幕と歌詞は残ります。",
+      "zh-TW": "需要時再下載，不用了可以刪掉騰出空間。已經產生的字幕和歌詞會留著。"
+    },
+    "以后要用时得重新下载。已经生成的字幕和歌词会留着。": {
+      "en": "You’ll need to download it again to use it. Subtitles and lyrics already made are kept.",
+      "ja": "また使うときは再度ダウンロードが必要です。作成済みの字幕と歌詞は残ります。",
+      "zh-TW": "以後要用時得重新下載。已經產生的字幕和歌詞會留著。"
+    },
+    "这台电脑用不了：没有适合它的识别程序": {
+      "en": "Not available on this computer: there is no speech engine for it",
+      "ja": "このパソコンでは使えません：対応する認識プログラムがありません",
+      "zh-TW": "這台電腦用不了：沒有適合它的辨識程式"
+    },
+    "正在下载 {done} / {total} MB": {
+      "en": "Downloading {done} / {total} MB",
+      "ja": "ダウンロード中 {done} / {total} MB",
+      "zh-TW": "正在下載 {done} / {total} MB"
+    },
+    "已暂停 {done} / {total} MB": {
+      "en": "Paused {done} / {total} MB",
+      "ja": "一時停止中 {done} / {total} MB",
+      "zh-TW": "已暫停 {done} / {total} MB"
+    },
+    "正在核对…": {
+      "en": "Checking…",
+      "ja": "確認中…",
+      "zh-TW": "正在核對…"
+    },
+    "写不进磁盘，看看空间够不够": {
+      "en": "Couldn’t write to disk. Check the free space",
+      "ja": "ディスクに書き込めません。空き容量を確認してください",
+      "zh-TW": "寫不進磁碟，看看空間夠不夠"
+    },
+    "下载的文件不对，已经删掉，请重试": {
+      "en": "The downloaded file was wrong and has been deleted. Please retry",
+      "ja": "ダウンロードしたファイルが正しくないため削除しました。もう一度お試しください",
+      "zh-TW": "下載的檔案不對，已經刪掉，請重試"
+    },
+    "没有下载成功，检查网络后再试": {
+      "en": "Download failed. Check your network and try again",
+      "ja": "ダウンロードできませんでした。ネットワークを確認してもう一度お試しください",
+      "zh-TW": "沒有下載成功，檢查網路後再試"
+    },
+    "还没有生成过": {
+      "en": "Nothing generated yet",
+      "ja": "まだ生成していません",
+      "zh-TW": "還沒有產生過"
+    },
+    "删掉这份": {
+      "en": "Delete this version",
+      "ja": "これを削除",
+      "zh-TW": "刪掉這份"
+    },
+    "这首应该是纯音乐。": {
+      "en": "This looks like an instrumental.",
+      "ja": "この曲はインストのようです。",
+      "zh-TW": "這首應該是純音樂。"
+    },
+    "取消生成": {
+      "en": "Stop generating",
+      "ja": "生成をやめる",
+      "zh-TW": "取消產生"
+    },
+    "在设置的「扩展功能」里删除": {
+      "en": "Delete under Extensions in Settings",
+      "ja": "設定の「拡張機能」で削除できます",
+      "zh-TW": "在設定的「擴充功能」裡刪除"
+    },
+    "标准版": {
+      "en": "Standard",
+      "ja": "標準版",
+      "zh-TW": "標準版"
+    },
+    "高精度版": {
+      "en": "High accuracy",
+      "ja": "高精度版",
+      "zh-TW": "高精度版"
+    },
+    "千问版": {
+      "en": "Qwen",
+      "ja": "Qwen版",
+      "zh-TW": "千問版"
+    },
+    "又小又快，适合看视频": {
+      "en": "Small and fast, good for videos",
+      "ja": "小さくて速い。動画向き",
+      "zh-TW": "又小又快，適合看影片"
+    },
+    "唱歌听得最准": {
+      "en": "Best at hearing sung lyrics",
+      "ja": "歌の聞き取りが最も正確",
+      "zh-TW": "唱歌聽得最準"
+    },
+    "会的语言最多，嘈杂的声音听得更清": {
+      "en": "Knows the most languages and copes better with noise",
+      "ja": "対応言語が最も多く、騒がしい音にも強い",
+      "zh-TW": "會的語言最多，嘈雜的聲音聽得更清楚"
+    },
+    "模型": {
+      "en": "Model",
+      "ja": "モデル",
+      "zh-TW": "模型"
+    },
+    "说话": {
+      "en": "Speech",
+      "ja": "会話",
+      "zh-TW": "說話"
+    },
+    "唱歌": {
+      "en": "Singing",
+      "ja": "歌",
+      "zh-TW": "唱歌"
+    },
+    "准": {
+      "en": "Accurate",
+      "ja": "正確",
+      "zh-TW": "準"
+    },
+    "错字较多": {
+      "en": "More mistakes",
+      "ja": "誤字が多め",
+      "zh-TW": "錯字較多"
+    },
+    "错字少": {
+      "en": "Few mistakes",
+      "ja": "誤字が少ない",
+      "zh-TW": "錯字少"
+    },
+    "用时": {
+      "en": "Time",
+      "ja": "時間",
+      "zh-TW": "用時"
+    },
+    "内存": {
+      "en": "Memory",
+      "ja": "メモリ",
+      "zh-TW": "記憶體"
+    },
+    "适合": {
+      "en": "Suits",
+      "ja": "おすすめ",
+      "zh-TW": "適合"
+    },
+    "普通话、粤语、英语、日语、韩语": {
+      "en": "Mandarin, Cantonese, English, Japanese, Korean",
+      "ja": "中国語（普通話）、広東語、英語、日本語、韓国語",
+      "zh-TW": "普通話、粵語、英語、日語、韓語"
+    },
+    "中文（含方言）、英语、日语": {
+      "en": "Chinese (including dialects), English, Japanese",
+      "ja": "中国語（方言を含む）、英語、日本語",
+      "zh-TW": "中文（含方言）、英語、日語"
+    },
+    "30 种语言，含粤语、韩语": {
+      "en": "30 languages, including Cantonese and Korean",
+      "ja": "30言語（広東語、韓国語を含む）",
+      "zh-TW": "30 種語言，含粵語、韓語"
+    },
+    "3 分钟的歌约 10 秒": {
+      "en": "About 10 seconds for a 3-minute song",
+      "ja": "3分の曲で約10秒",
+      "zh-TW": "3 分鐘的歌約 10 秒"
+    },
+    "3 分钟的歌约 1 分钟": {
+      "en": "About 1 minute for a 3-minute song",
+      "ja": "3分の曲で約1分",
+      "zh-TW": "3 分鐘的歌約 1 分鐘"
+    },
+    "运行时约 {size} GB": {
+      "en": "About {size} GB while running",
+      "ja": "実行中 約{size} GB",
+      "zh-TW": "執行時約 {size} GB"
+    },
+    "所有设备": {
+      "en": "Any device",
+      "ja": "すべての端末",
+      "zh-TW": "所有裝置"
+    },
+    "电脑，或运行内存 {size} GB 以上的手机": {
+      "en": "Computers, or phones with {size} GB of RAM or more",
+      "ja": "パソコン、またはRAM {size} GB以上のスマートフォン",
+      "zh-TW": "電腦，或執行記憶體 {size} GB 以上的手機"
+    },
+    "视频没有字幕、歌曲没有歌词时，在本机听声音生成，不上传声音。模型不用了可以删掉腾出空间，已经生成的字幕和歌词会留着。": {
+      "en": "When a video has no subtitles or a song has no lyrics, they are made on this device by listening to the sound. Nothing is uploaded. Delete a model you no longer need to free up space; subtitles and lyrics already made are kept.",
+      "ja": "動画に字幕がない、曲に歌詞がないとき、この端末で音を聞き取って作ります。音声は送信しません。使わないモデルは削除して容量を空けられます。作成済みの字幕と歌詞は残ります。",
+      "zh-TW": "影片沒有字幕、歌曲沒有歌詞時，在本機聽聲音產生，不上傳聲音。模型不用了可以刪掉騰出空間，已經產生的字幕和歌詞會留著。"
+    },
+    "用哪个模型": {
+      "en": "Which model to use",
+      "ja": "使うモデル",
+      "zh-TW": "用哪個模型"
+    },
+    "下载了别的模型以后，可以在这里换。": {
+      "en": "After downloading another model, you can switch here.",
+      "ja": "別のモデルをダウンロードすると、ここで切り替えられます。",
+      "zh-TW": "下載了別的模型以後，可以在這裡換。"
+    },
+    "视频字幕用": {
+      "en": "For video subtitles",
+      "ja": "動画の字幕",
+      "zh-TW": "影片字幕用"
+    },
+    "歌词用": {
+      "en": "For lyrics",
+      "ja": "歌詞",
+      "zh-TW": "歌詞用"
+    },
+    "别的模型要靠它确定每句的时间，删掉后它们也用不了。": {
+      "en": "The other models rely on it to time each line, so they stop working too.",
+      "ja": "ほかのモデルは各行の時間を決めるのにこれを使うため、削除するとそれらも使えなくなります。",
+      "zh-TW": "別的模型要靠它確定每句的時間，刪掉後它們也用不了。"
+    },
+    "需要同时下载标准版，用来确定每句的时间。": {
+      "en": "The standard model is downloaded too. It is used to time each line.",
+      "ja": "標準版も一緒にダウンロードします。各行の時間を決めるのに使います。",
+      "zh-TW": "需要同時下載標準版，用來確定每句的時間。"
+    },
+    "约 {size} GB": {
+      "en": "About {size} GB",
+      "ja": "約{size} GB",
+      "zh-TW": "約 {size} GB"
+    },
+    "生成时要用{size}内存，现在剩得不多，可能会卡。可以先关掉一些软件。": {
+      "en": "This needs memory: {size}. Not much is free right now, so things may slow down. Try closing some apps first.",
+      "ja": "生成には{size}のメモリが必要です。今は空きが少ないため、動作が重くなることがあります。先にほかのアプリを閉じてみてください。",
+      "zh-TW": "產生時要用{size}記憶體，現在剩得不多，可能會卡。可以先關掉一些軟體。"
+    },
+    "下载和解压要空出{size}，现在可能不够。": {
+      "en": "Free space needed to download and unpack: {size}. There may not be enough right now.",
+      "ja": "ダウンロードと展開には{size}の空きが必要です。今は足りないかもしれません。",
+      "zh-TW": "下載和解壓要空出{size}，現在可能不夠。"
+    },
+    "这个文件里的声音打不开": {
+      "en": "The sound in this file could not be opened",
+      "ja": "このファイルの音声を開けませんでした",
+      "zh-TW": "這個檔案裡的聲音打不開"
+    },
+    "识别模型（{name}）": {
+      "en": "Speech model ({name})",
+      "ja": "認識モデル（{name}）",
+      "zh-TW": "識別模型（{name}）"
+    },
+    "可用内存不够，关掉一些软件再试，或者在「扩展功能」里换成标准版": {
+      "en": "Not enough free memory. Close some apps and try again, or switch to the standard model in Extensions",
+      "ja": "空きメモリが足りません。ほかのアプリを閉じてやり直すか、「拡張機能」で標準版に切り替えてください",
+      "zh-TW": "可用記憶體不夠，關掉一些軟體再試，或者在「擴充功能」裡換成標準版"
+    },
+    "剩余空间不够 {size}，先清理一些再下载": {
+      "en": "Less than {size} of free space. Clear some space, then download",
+      "ja": "空き容量が{size}に足りません。空きを増やしてからダウンロードしてください",
+      "zh-TW": "剩餘空間不夠 {size}，先清理一些再下載"
+    },
+    "现在没有连 Wi-Fi，下载要用掉约 {size} 流量。": {
+      "en": "You are not on Wi-Fi. The download will use about {size} of mobile data.",
+      "ja": "Wi-Fiに接続していません。ダウンロードで約{size}の通信量を使います。",
+      "zh-TW": "現在沒有連 Wi-Fi，下載要用掉約 {size} 流量。"
+    },
+    "生成字幕要先下载扩展，约 {size}。下载完会自动开始生成。": {
+      "en": "Making subtitles needs an extension of about {size}. It starts on its own once downloaded.",
+      "ja": "字幕の生成には拡張機能（約{size}）が必要です。ダウンロードが終わると自動で始まります。",
+      "zh-TW": "產生字幕要先下載擴充功能，約 {size}。下載完會自動開始產生。"
+    },
+    "生成歌词要先下载扩展，约 {size}。下载完会自动开始生成。": {
+      "en": "Making lyrics needs an extension of about {size}. It starts on its own once downloaded.",
+      "ja": "歌詞の生成には拡張機能（約{size}）が必要です。ダウンロードが終わると自動で始まります。",
+      "zh-TW": "產生歌詞要先下載擴充功能，約 {size}。下載完會自動開始產生。"
+    },
+    "语音识别使用 SenseVoice（FunAudioLLM / 阿里巴巴通义实验室，FunASR 模型许可协议 1.1）、Fun-ASR-Nano（FunAudioLLM / 阿里巴巴通义实验室，Apache-2.0）、Qwen3-ASR（阿里云，Apache-2.0）、sherpa-onnx（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。": {
+      "en": "Speech recognition uses SenseVoice (FunAudioLLM / Alibaba Tongyi Lab, FunASR Model License 1.1), Fun-ASR-Nano (FunAudioLLM / Alibaba Tongyi Lab, Apache-2.0), Qwen3-ASR (Alibaba Cloud, Apache-2.0), sherpa-onnx (Apache-2.0), ONNX Runtime (MIT) and Silero VAD (MIT).",
+      "ja": "音声認識には SenseVoice（FunAudioLLM / アリババ Tongyi Lab、FunASR モデルライセンス 1.1）、Fun-ASR-Nano（FunAudioLLM / アリババ Tongyi Lab、Apache-2.0）、Qwen3-ASR（Alibaba Cloud、Apache-2.0）、sherpa-onnx（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）を使用しています。",
+      "zh-TW": "語音識別使用 SenseVoice（FunAudioLLM / 阿里巴巴通義實驗室，FunASR 模型授權條款 1.1）、Fun-ASR-Nano（FunAudioLLM / 阿里巴巴通義實驗室，Apache-2.0）、Qwen3-ASR（阿里雲，Apache-2.0）、sherpa-onnx（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。"
+    },
+    "有字幕就存成 SRT 文件，没有就跳过": {
+      "en": "Saved as SRT files if the video has subtitles, skipped if not",
+      "ja": "字幕があればSRTファイルで保存し、なければ飛ばします",
+      "zh-TW": "有字幕就存成 SRT 檔案，沒有就跳過"
+    },
+    "存成 ASS 文件，多数播放器会当字幕自动加载": {
+      "en": "Saved as an ASS file, which most players load as subtitles",
+      "ja": "ASSファイルで保存。多くのプレーヤーが字幕として自動で読み込みます",
+      "zh-TW": "存成 ASS 檔案，多數播放器會當字幕自動載入"
+    },
+    "下载视频时一起下载字幕": {
+      "en": "Download subtitles with videos",
+      "ja": "動画と一緒に字幕をダウンロード",
+      "zh-TW": "下載影片時一起下載字幕"
+    },
+    "字幕没有下载成功，可以播放时在字幕菜单里保存": {
+      "en": "The subtitles did not download. You can save them from the subtitle menu while watching",
+      "ja": "字幕をダウンロードできませんでした。再生中に字幕メニューから保存できます",
+      "zh-TW": "字幕沒有下載成功，可以播放時在字幕選單裡儲存"
+    },
+    "这个视频没有字幕": {
+      "en": "This video has no subtitles",
+      "ja": "この動画には字幕がありません",
+      "zh-TW": "這個影片沒有字幕"
+    },
+    "保存字幕": {
+      "en": "Save subtitles",
+      "ja": "字幕を保存",
+      "zh-TW": "儲存字幕"
+    },
+    "字幕已保存：{name}": {
+      "en": "Subtitles saved: {name}",
+      "ja": "字幕を保存しました：{name}",
+      "zh-TW": "字幕已儲存：{name}"
+    },
+    "没取到字幕，检查网络后再试": {
+      "en": "Could not get the subtitles. Check the network and try again",
+      "ja": "字幕を取得できませんでした。ネットワークを確認してやり直してください",
+      "zh-TW": "沒取到字幕，檢查網路後再試"
+    },
+    "字幕没有保存成功，请再试一次": {
+      "en": "The subtitles were not saved. Please try again",
+      "ja": "字幕を保存できませんでした。もう一度お試しください",
+      "zh-TW": "字幕沒有儲存成功，請再試一次"
+    },
+    "搜索设置": {
+      "en": "Search settings",
+      "ja": "設定を検索",
+      "zh-TW": "搜尋設定"
+    },
+    "没有找到相关的设置": {
+      "en": "No matching settings",
+      "ja": "該当する設定はありません",
+      "zh-TW": "沒有找到相關的設定"
+    },
+    "外观与桌面": {
+      "en": "Appearance and desktop",
+      "ja": "外観とデスクトップ",
+      "zh-TW": "外觀與桌面"
+    },
+    "音源与扩展": {
+      "en": "Sources and extensions",
+      "ja": "音源と拡張機能",
+      "zh-TW": "音源與擴充功能"
+    },
+    "关于与更新": {
+      "en": "About and updates",
+      "ja": "情報と更新",
+      "zh-TW": "關於與更新"
+    },
+    "歌单太大了，发不了": {
+      "en": "This playlist is too large to send",
+      "ja": "プレイリストが大きすぎて送信できません",
+      "zh-TW": "歌單太大了，發不了"
+    },
+    "没有选图片": {
+      "en": "No image selected",
+      "ja": "画像が選択されていません",
+      "zh-TW": "沒有選圖片"
+    },
+    "歌单里没有别人能放的歌": {
+      "en": "This playlist has no songs that others can play",
+      "ja": "このプレイリストには他の人が再生できる曲がありません",
+      "zh-TW": "歌單裡沒有別人能放的歌"
+    },
+    "引用的消息已经撤回了": {
+      "en": "The quoted message has been recalled",
+      "ja": "引用したメッセージは取り消されました",
+      "zh-TW": "引用的訊息已經收回了"
+    },
+    "图片太大，最多 3 MB": {
+      "en": "The image is too large. The limit is 3 MB",
+      "ja": "画像が大きすぎます。上限は 3 MB です",
+      "zh-TW": "圖片太大，最多 3 MB"
+    },
+    "这条动态已经删除，或者看不到了": {
+      "en": "This post was deleted or is no longer visible to you",
+      "ja": "この投稿は削除されたか、表示できなくなりました",
+      "zh-TW": "這則動態已經刪除，或者看不到了"
+    },
+    "这条回复已经删除了": {
+      "en": "This reply has been deleted",
+      "ja": "この返信は削除されました",
+      "zh-TW": "這則回覆已經刪除了"
+    },
+    "举报的内容不对": {
+      "en": "This content cannot be reported",
+      "ja": "この内容は通報できません",
+      "zh-TW": "檢舉的內容不對"
+    },
+    "本机的歌别人放不了，换一首吧": {
+      "en": "Others cannot play songs stored on your device. Choose another one",
+      "ja": "この端末内の曲は他の人が再生できません。別の曲を選んでください",
+      "zh-TW": "本機的歌別人放不了，換一首吧"
+    },
+    "写点什么再发吧": {
+      "en": "Write something before posting",
+      "ja": "何か書いてから投稿してください",
+      "zh-TW": "寫點什麼再發吧"
+    },
+    "只能删除自己的动态": {
+      "en": "You can only delete your own posts",
+      "ja": "削除できるのは自分の投稿だけです",
+      "zh-TW": "只能刪除自己的動態"
+    },
+    "无法回复该用户": {
+      "en": "You cannot reply to this user",
+      "ja": "このユーザーには返信できません",
+      "zh-TW": "無法回覆該使用者"
+    },
+    "只能删除自己的回复": {
+      "en": "You can only delete your own replies",
+      "ja": "削除できるのは自分の返信だけです",
+      "zh-TW": "只能刪除自己的回覆"
+    },
+    "已经删掉了": {
+      "en": "Already deleted",
+      "ja": "すでに削除されています",
+      "zh-TW": "已經刪掉了"
+    },
+    "没有收到图片": {
+      "en": "No image was received",
+      "ja": "画像を受信できませんでした",
+      "zh-TW": "沒有收到圖片"
+    },
+    "图片只能是 JPG 或 PNG": {
+      "en": "Images must be JPG or PNG",
+      "ja": "画像は JPG または PNG のみ使えます",
+      "zh-TW": "圖片只能是 JPG 或 PNG"
+    },
+    "图片打不开，或者尺寸不对": {
+      "en": "The image cannot be opened or its size is not supported",
+      "ja": "画像を開けないか、サイズが対応していません",
+      "zh-TW": "圖片打不開，或者尺寸不對"
+    },
+    "现在不能发图片，请稍后再试": {
+      "en": "Images cannot be sent right now. Try again later",
+      "ja": "現在は画像を送信できません。後でもう一度お試しください",
+      "zh-TW": "現在不能發圖片，請稍後再試"
+    },
+    "图片不对，请重新选择": {
+      "en": "There is a problem with the image. Choose it again",
+      "ja": "画像に問題があります。選び直してください",
+      "zh-TW": "圖片不對，請重新選擇"
+    },
+    "图片已经失效，请重新选择": {
+      "en": "The image has expired. Choose it again",
+      "ja": "画像の有効期限が切れました。選び直してください",
+      "zh-TW": "圖片已經失效，請重新選擇"
+    },
+    "你被禁言了，现在不能发内容": {
+      "en": "You are muted and cannot post right now",
+      "ja": "投稿が制限されているため、現在は投稿できません",
+      "zh-TW": "你被禁言了，現在不能發內容"
+    },
+    "内容里有不能发的词，请改一下": {
+      "en": "Your text contains words that are not allowed. Please edit it",
+      "ja": "使用できない言葉が含まれています。修正してください",
+      "zh-TW": "內容裡有不能發的詞，請改一下"
+    },
+    "新注册的账号前 3 天不能发网址": {
+      "en": "New accounts cannot post links for the first 3 days",
+      "ja": "新規アカウントは最初の 3 日間、URL を投稿できません",
+      "zh-TW": "新註冊的帳號前 3 天不能發網址"
+    },
+    "新注册的账号前 3 天每天能发的不多，明天再来": {
+      "en": "New accounts have a low daily posting limit for the first 3 days. Try again tomorrow",
+      "ja": "新規アカウントは最初の 3 日間、1 日の投稿数が少なめです。明日もう一度お試しください",
+      "zh-TW": "新註冊的帳號前 3 天每天能發的不多，明天再來"
+    },
+    "请选择举报原因": {
+      "en": "Choose a reason for the report",
+      "ja": "通報の理由を選んでください",
+      "zh-TW": "請選擇檢舉原因"
+    },
+    "不能举报自己": {
+      "en": "You cannot report yourself",
+      "ja": "自分自身は通報できません",
+      "zh-TW": "不能檢舉自己"
+    },
+    "说明过长": {
+      "en": "Description is too long",
+      "ja": "説明が長すぎます",
+      "zh-TW": "說明過長"
+    },
+    "说明包含无效字符": {
+      "en": "Description contains invalid characters",
+      "ja": "説明に使用できない文字が含まれています",
+      "zh-TW": "說明包含無效字元"
+    },
+    "说明格式无效": {
+      "en": "Invalid description format",
+      "ja": "説明の形式が無効です",
+      "zh-TW": "說明格式無效"
+    },
+    "缺少说明": {
+      "en": "Description is missing",
+      "ja": "説明がありません",
+      "zh-TW": "缺少說明"
+    },
+    "原因过长": {
+      "en": "Reason is too long",
+      "ja": "理由が長すぎます",
+      "zh-TW": "原因過長"
+    },
+    "原因包含无效字符": {
+      "en": "Reason contains invalid characters",
+      "ja": "理由に使用できない文字が含まれています",
+      "zh-TW": "原因包含無效字元"
+    },
+    "原因格式无效": {
+      "en": "Invalid reason format",
+      "ja": "理由の形式が無効です",
+      "zh-TW": "原因格式無效"
+    },
+    "缺少原因": {
+      "en": "Reason is missing",
+      "ja": "理由がありません",
+      "zh-TW": "缺少原因"
+    },
+    "内容过长": {
+      "en": "Text is too long",
+      "ja": "内容が長すぎます",
+      "zh-TW": "內容過長"
+    },
+    "内容包含无效字符": {
+      "en": "Text contains invalid characters",
+      "ja": "内容に使用できない文字が含まれています",
+      "zh-TW": "內容包含無效字元"
+    },
+    "内容格式无效": {
+      "en": "Invalid text format",
+      "ja": "内容の形式が無効です",
+      "zh-TW": "內容格式無效"
+    },
+    "缺少内容": {
+      "en": "Text is missing",
+      "ja": "内容がありません",
+      "zh-TW": "缺少內容"
+    },
+    "歌单名过长": {
+      "en": "Playlist name is too long",
+      "ja": "プレイリスト名が長すぎます",
+      "zh-TW": "歌單名過長"
+    },
+    "歌单名包含无效字符": {
+      "en": "Playlist name contains invalid characters",
+      "ja": "プレイリスト名に使用できない文字が含まれています",
+      "zh-TW": "歌單名包含無效字元"
+    },
+    "歌单名格式无效": {
+      "en": "Invalid playlist name format",
+      "ja": "プレイリスト名の形式が無効です",
+      "zh-TW": "歌單名格式無效"
+    },
+    "缺少歌单名": {
+      "en": "Playlist name is missing",
+      "ja": "プレイリスト名がありません",
+      "zh-TW": "缺少歌單名"
+    },
+    "歌单说明过长": {
+      "en": "Playlist description is too long",
+      "ja": "プレイリストの説明が長すぎます",
+      "zh-TW": "歌單說明過長"
+    },
+    "歌单说明包含无效字符": {
+      "en": "Playlist description contains invalid characters",
+      "ja": "プレイリストの説明に使用できない文字が含まれています",
+      "zh-TW": "歌單說明包含無效字元"
+    },
+    "歌单说明格式无效": {
+      "en": "Invalid playlist description format",
+      "ja": "プレイリストの説明の形式が無効です",
+      "zh-TW": "歌單說明格式無效"
+    },
+    "缺少歌单说明": {
+      "en": "Playlist description is missing",
+      "ja": "プレイリストの説明がありません",
+      "zh-TW": "缺少歌單說明"
+    },
+    "Ctrl+回车发布": {
+      "en": "Ctrl+Enter to post",
+      "ja": "Ctrl+Enterで投稿",
+      "zh-TW": "Ctrl+Enter 發佈"
+    },
+    "[歌单] {name}": {
+      "en": "[Playlist] {name}",
+      "ja": "[プレイリスト] {name}",
+      "zh-TW": "[歌單] {name}"
+    },
+    "{count} 个赞": {
+      "en": {
+        "one": "{count} like",
+        "other": "{count} likes"
+      },
+      "ja": "いいね {count}件",
+      "zh-TW": "{count} 個讚"
+    },
+    "{count} 人听过": {
+      "en": {
+        "one": "{count} listener",
+        "other": "{count} listeners"
+      },
+      "ja": "{count}人が再生",
+      "zh-TW": "{count} 人聽過"
+    },
+    "{count} 人赞过": {
+      "en": {
+        "one": "{count} person liked this",
+        "other": "{count} people liked this"
+      },
+      "ja": "{count}人がいいねしました",
+      "zh-TW": "{count} 人按過讚"
+    },
+    "{name} 关注了你": {
+      "en": "{name} followed you",
+      "ja": "{name}さんにフォローされました",
+      "zh-TW": "{name} 追蹤了你"
+    },
+    "{name} 回复了你": {
+      "en": "{name} replied to you",
+      "ja": "{name}さんから返信がありました",
+      "zh-TW": "{name} 回覆了你"
+    },
+    "{name} 回复了你的歌曲评论": {
+      "en": "{name} replied to your song comment",
+      "ja": "{name}さんが曲へのコメントに返信しました",
+      "zh-TW": "{name} 回覆了你的歌曲評論"
+    },
+    "{name} 赞了你的动态": {
+      "en": "{name} liked your post",
+      "ja": "{name}さんが投稿にいいねしました",
+      "zh-TW": "{name} 對你的動態按讚"
+    },
+    "{name} 赞了你的歌曲评论": {
+      "en": "{name} liked your song comment",
+      "ja": "{name}さんが曲へのコメントにいいねしました",
+      "zh-TW": "{name} 對你的歌曲評論按讚"
+    },
+    "一次最多 {count} 张图片，多的没有加进来": {
+      "en": "You can add up to {count} images. The rest were left out.",
+      "ja": "画像は{count}枚までです。残りは追加されませんでした。",
+      "zh-TW": "一次最多 {count} 張圖片，多的沒有加進來"
+    },
+    "不回复这一条了": {
+      "en": "Stop replying to this",
+      "ja": "この返信をやめる",
+      "zh-TW": "不回覆這一則了"
+    },
+    "不带这首歌": {
+      "en": "Remove song",
+      "ja": "この曲を外す",
+      "zh-TW": "不附上這首歌"
+    },
+    "不引用了": {
+      "en": "Remove quote",
+      "ja": "引用をやめる",
+      "zh-TW": "不引用了"
+    },
+    "你举报的内容处理好了": {
+      "en": "Your report has been handled",
+      "ja": "通報した内容への対応が終わりました",
+      "zh-TW": "你檢舉的內容處理好了"
+    },
+    "你的内容被管理员删除了": {
+      "en": "A moderator removed your content",
+      "ja": "管理者があなたの投稿を削除しました",
+      "zh-TW": "你的內容被管理員刪除了"
+    },
+    "写回复…": {
+      "en": "Write a reply…",
+      "ja": "返信を書く…",
+      "zh-TW": "寫回覆…"
+    },
+    "写点什么…": {
+      "en": "Write something…",
+      "ja": "何か書いてみましょう…",
+      "zh-TW": "寫點什麼…"
+    },
+    "出现在别人的发现页里": {
+      "en": "Show me in Discover",
+      "ja": "他の人の「見つける」に表示する",
+      "zh-TW": "出現在別人的發現頁裡"
+    },
+    "删除这条动态？": {
+      "en": "Delete this post?",
+      "ja": "この投稿を削除しますか？",
+      "zh-TW": "刪除這則動態？"
+    },
+    "删除这条回复？": {
+      "en": "Delete this reply?",
+      "ja": "この返信を削除しますか？",
+      "zh-TW": "刪除這則回覆？"
+    },
+    "到 {time} 解除": {
+      "en": "Ends {time}",
+      "ja": "{time}に解除",
+      "zh-TW": "到 {time} 解除"
+    },
+    "动态已删除": {
+      "en": "Post deleted",
+      "ja": "投稿を削除しました",
+      "zh-TW": "動態已刪除"
+    },
+    "动态已发布": {
+      "en": "Posted",
+      "ja": "投稿しました",
+      "zh-TW": "動態已發佈"
+    },
+    "动态详情": {
+      "en": "Post",
+      "ja": "投稿",
+      "zh-TW": "動態詳情"
+    },
+    "原因：{reason}": {
+      "en": "Reason: {reason}",
+      "ja": "理由：{reason}",
+      "zh-TW": "原因：{reason}"
+    },
+    "发动态": {
+      "en": "New post",
+      "ja": "投稿する",
+      "zh-TW": "發動態"
+    },
+    "发哪个歌单？": {
+      "en": "Which playlist?",
+      "ja": "どのプレイリストを送りますか？",
+      "zh-TW": "傳哪個歌單？"
+    },
+    "发图片、歌单或歌曲": {
+      "en": "Send images, a playlist or a song",
+      "ja": "画像・プレイリスト・曲を送る",
+      "zh-TW": "傳圖片、歌單或歌曲"
+    },
+    "发布": {
+      "en": "Post",
+      "ja": "投稿",
+      "zh-TW": "發佈"
+    },
+    "发歌单": {
+      "en": "Send playlist",
+      "ja": "プレイリストを送る",
+      "zh-TW": "傳歌單"
+    },
+    "取消点赞": {
+      "en": "Unlike",
+      "ja": "いいねを取り消す",
+      "zh-TW": "取消按讚"
+    },
+    "回复已删除": {
+      "en": "Reply deleted",
+      "ja": "返信は削除されました",
+      "zh-TW": "回覆已刪除"
+    },
+    "图片还没传完，稍等一下。": {
+      "en": "Images are still uploading. Give it a moment.",
+      "ja": "画像をアップロード中です。少しお待ちください。",
+      "zh-TW": "圖片還沒傳完，稍等一下。"
+    },
+    "复制文字": {
+      "en": "Copy text",
+      "ja": "テキストをコピー",
+      "zh-TW": "複製文字"
+    },
+    "大家最近在听": {
+      "en": "What people are playing",
+      "ja": "みんなが最近聴いている曲",
+      "zh-TW": "大家最近在聽"
+    },
+    "带上正在播放的歌": {
+      "en": "Attach current song",
+      "ja": "再生中の曲を付ける",
+      "zh-TW": "附上正在播放的歌"
+    },
+    "引用": {
+      "en": "Quote",
+      "ja": "引用",
+      "zh-TW": "引用"
+    },
+    "引用 {name}": {
+      "en": "Quoting {name}",
+      "ja": "{name}さんを引用",
+      "zh-TW": "引用 {name}"
+    },
+    "最近在听 {title}": {
+      "en": "Recently played {title}",
+      "ja": "最近聴いた曲：{title}",
+      "zh-TW": "最近在聽 {title}"
+    },
+    "最近活跃的人": {
+      "en": "Recently active",
+      "ja": "最近アクティブな人",
+      "zh-TW": "最近活躍的人"
+    },
+    "有人赞了你、回复你或者关注你时，会显示在这里。": {
+      "en": "Likes, replies and new followers will show up here.",
+      "ja": "いいね、返信、新しいフォロワーがここに表示されます。",
+      "zh-TW": "有人按讚、回覆或追蹤你時，會顯示在這裡。"
+    },
+    "正在上传": {
+      "en": "Uploading",
+      "ja": "アップロード中",
+      "zh-TW": "正在上傳"
+    },
+    "没传成，重试": {
+      "en": "Failed. Retry",
+      "ja": "失敗。再試行",
+      "zh-TW": "沒傳成，重試"
+    },
+    "没有别人能放的歌": {
+      "en": "No songs others can play",
+      "ja": "他の人が再生できる曲がありません",
+      "zh-TW": "沒有別人能播放的歌"
+    },
+    "没看过": {
+      "en": "Unread",
+      "ja": "未読",
+      "zh-TW": "未讀"
+    },
+    "点赞的人": {
+      "en": "Liked by",
+      "ja": "いいねした人",
+      "zh-TW": "按讚的人"
+    },
+    "热门歌单": {
+      "en": "Popular playlists",
+      "ja": "人気のプレイリスト",
+      "zh-TW": "熱門歌單"
+    },
+    "现在没有在放歌。": {
+      "en": "Nothing is playing right now.",
+      "ja": "再生中の曲がありません。",
+      "zh-TW": "現在沒有在放歌。"
+    },
+    "禁言解除了，可以发内容了": {
+      "en": "You can post again",
+      "ja": "制限が解除され、投稿できるようになりました",
+      "zh-TW": "禁言解除了，可以發內容了"
+    },
+    "等大家听歌、公开歌单、发动态以后，这里就会有推荐。你可以先在上面搜索认识的人。": {
+      "en": "Recommendations appear here once people play songs, share playlists and post. For now, search above for people you know.",
+      "ja": "みんなが曲を聴いたり、プレイリストを公開したり、投稿したりすると、おすすめが表示されます。まずは上で知り合いを検索してみましょう。",
+      "zh-TW": "等大家聽歌、公開歌單、發動態以後，這裡就會有推薦。你可以先在上面搜尋認識的人。"
+    },
+    "补充说明（可选）": {
+      "en": "Details (optional)",
+      "ja": "詳細（任意）",
+      "zh-TW": "補充說明（可選）"
+    },
+    "还没有动态": {
+      "en": "No posts yet",
+      "ja": "投稿はまだありません",
+      "zh-TW": "還沒有動態"
+    },
+    "还没有通知": {
+      "en": "No notifications yet",
+      "ja": "通知はまだありません",
+      "zh-TW": "還沒有通知"
+    },
+    "这个文件太大了，换一张图片试试。": {
+      "en": "This file is too large. Try another image.",
+      "ja": "ファイルが大きすぎます。別の画像をお試しください。",
+      "zh-TW": "這個檔案太大了，換一張圖片試試。"
+    },
+    "这条动态被人举报了，管理员看过之前只有你自己看得到。": {
+      "en": "This post was reported. Only you can see it until a moderator reviews it.",
+      "ja": "この投稿は通報されました。管理者が確認するまで、あなただけに表示されます。",
+      "zh-TW": "這則動態被檢舉了，管理員看過之前只有你自己看得到。"
+    },
+    "这条回复被人举报了，管理员看过之前只有你自己看得到。": {
+      "en": "This reply was reported. Only you can see it until a moderator reviews it.",
+      "ja": "この返信は通報されました。管理者が確認するまで、あなただけに表示されます。",
+      "zh-TW": "這則回覆被檢舉了，管理員看過之前只有你自己看得到。"
+    },
+    "通知，{count} 条没看": {
+      "en": {
+        "one": "Notifications, {count} unread",
+        "other": "Notifications, {count} unread"
+      },
+      "ja": "通知（未読 {count}件）",
+      "zh-TW": "通知，{count} 則未讀"
+    },
+    "通知": {
+      "en": "Notifications",
+      "ja": "通知",
+      "zh-TW": "通知"
+    },
+    "广告或刷屏": {
+      "en": "Spam or ads",
+      "ja": "広告・スパム",
+      "zh-TW": "廣告或洗版"
+    },
+    "骂人或骚扰": {
+      "en": "Abuse or harassment",
+      "ja": "暴言・嫌がらせ",
+      "zh-TW": "罵人或騷擾"
+    },
+    "违法": {
+      "en": "Illegal content",
+      "ja": "違法な内容",
+      "zh-TW": "違法"
+    },
+    "社区通知": {
+      "en": "Community notifications",
+      "ja": "コミュニティ通知",
+      "zh-TW": "社群通知"
+    },
+    "一共 {count} 条通知没看": {
+      "en": {
+        "one": "{count} unread notification",
+        "other": "{count} unread notifications"
+      },
+      "ja": "未読の通知が {count} 件あります",
+      "zh-TW": "共有 {count} 則通知未讀"
+    },
+    "收到的私信": {
+      "en": "Direct messages you receive",
+      "ja": "届いたダイレクトメッセージ",
+      "zh-TW": "收到的私訊"
+    },
+    "放着歌时，有新私信、点赞或回复会马上提醒；没放歌时大约 15 分钟看一次，省电时系统可能隔更久。部分手机要先允许自启动。": {
+      "en": "While music is playing, you’ll be notified of new messages, likes and replies right away. Otherwise the app checks about every 15 minutes, or less often in battery saver. Some phones require you to allow auto-start first.",
+      "ja": "再生中は、新しいメッセージ、いいね、返信をすぐに通知します。再生していないときは約 15 分ごとに確認し、省電力時はさらに間隔が空くことがあります。機種によっては、先に自動起動を許可する必要があります。",
+      "zh-TW": "播放歌曲時，有新私訊、按讚或回覆會馬上提醒；沒播放時大約每 15 分鐘查看一次，省電時系統可能隔更久。部分手機要先允許自動啟動。"
+    },
+    "软件在后台时，有新私信、点赞或回复会马上提醒。部分手机要先允许自启动。": {
+      "en": "While the app is in the background, you’ll be notified of new messages, likes and replies right away. Some phones require you to allow auto-start first.",
+      "ja": "アプリがバックグラウンドにあるときも、新しいメッセージ、いいね、返信をすぐに通知します。機種によっては、先に自動起動を許可する必要があります。",
+      "zh-TW": "應用程式在背景時，有新私訊、按讚或回覆會馬上提醒。部分手機要先允許自動啟動。"
+    },
+    "后台社区提醒": {
+      "en": "Background community alerts",
+      "ja": "バックグラウンドでのコミュニティ通知",
+      "zh-TW": "背景社群提醒"
+    },
+    "这张图片太大，手机内存放不下": {
+      "en": "This image is too large for this phone’s memory",
+      "ja": "画像が大きすぎて、この端末のメモリに収まりません",
+      "zh-TW": "這張圖片太大，手機記憶體放不下"
+    },
+    "给图片配句话（可选）": {
+      "en": "Add a caption (optional)",
+      "ja": "ひとこと添える（任意）",
+      "zh-TW": "為圖片加句話（選填）"
+    },
+    "看引用的消息": {
+      "en": "Go to quoted message",
+      "ja": "引用元のメッセージを見る",
+      "zh-TW": "查看引用的訊息"
+    },
+    "删除失败": {
+      "en": "Couldn’t delete",
+      "ja": "削除できませんでした",
+      "zh-TW": "刪除失敗"
+    },
+    "回复加载失败": {
+      "en": "Couldn’t load replies",
+      "ja": "返信を読み込めませんでした",
+      "zh-TW": "回覆載入失敗"
+    },
+    "通知加载失败": {
+      "en": "Couldn’t load notifications",
+      "ja": "通知を読み込めませんでした",
+      "zh-TW": "通知載入失敗"
+    },
+    "这条回复已经删了": {
+      "en": "This reply was deleted",
+      "ja": "この返信は削除されました",
+      "zh-TW": "這則回覆已刪除"
+    },
+    "还没有人点赞": {
+      "en": "No likes yet",
+      "ja": "まだいいねはありません",
+      "zh-TW": "還沒有人按讚"
+    },
+    "删掉以后找不回来。": {
+      "en": "This can’t be undone.",
+      "ja": "削除すると元に戻せません。",
+      "zh-TW": "刪除後無法復原。"
+    },
+    "没有定解除的时间": {
+      "en": "No end date",
+      "ja": "解除の時期は決まっていません",
+      "zh-TW": "沒有定解除的時間"
+    },
+    "图片没加载出来": {
+      "en": "Couldn’t load the image",
+      "ja": "画像を読み込めませんでした",
+      "zh-TW": "圖片沒有載入成功"
+    },
+    "和图片一起发的字最多 {count} 个": {
+      "en": "Captions can be up to {count} characters",
+      "ja": "画像に添える文は {count} 文字までです",
+      "zh-TW": "和圖片一起傳的文字最多 {count} 個字"
+    },
+    "点赞、回复和新的关注": {
+      "en": "Likes, replies and new followers",
+      "ja": "いいね、返信、新しいフォロワー",
+      "zh-TW": "按讚、回覆和新的關注"
+    },
+    "登录后才能举报": {
+      "en": "Sign in to report",
+      "ja": "通報するにはログインしてください",
+      "zh-TW": "登入後才能檢舉"
+    },
+    "关注我的人可见": {
+      "en": "Visible to my followers",
+      "ja": "フォロワーに公開",
+      "zh-TW": "關注我的人可見"
+    },
+    "互相关注的人可见": {
+      "en": "Visible to mutual follows",
+      "ja": "相互フォローに公開",
+      "zh-TW": "互相關注的人可見"
+    },
+    "{count} 首在线歌曲，本机的歌不会发出去": {
+      "en": {
+        "one": "{count} online song. Songs on this device won't be sent",
+        "other": "{count} online songs. Songs on this device won't be sent"
+      },
+      "ja": "オンラインの曲 {count}曲（この端末の曲は送信されません）",
+      "zh-TW": "{count} 首線上歌曲，本機的歌不會傳送"
+    },
+    "举报已提交，处理好了会通知你": {
+      "en": "Report sent. We'll let you know when it's been handled.",
+      "ja": "通報を送信しました。対応が終わったらお知らせします。",
+      "zh-TW": "檢舉已送出，處理好了會通知你"
+    },
+    "你还没有歌单。": {
+      "en": "You don't have any playlists yet.",
+      "ja": "プレイリストがまだありません。",
+      "zh-TW": "你還沒有歌單。"
+    },
+    "关掉后，你和你的歌单不会被推荐给别人。别人仍然能搜到你。": {
+      "en": "When off, you and your playlists won't be recommended to others. People can still find you by searching.",
+      "ja": "オフにすると、あなたとあなたのプレイリストは他の人におすすめされません。検索では引き続き見つけられます。",
+      "zh-TW": "關掉後，你和你的歌單不會被推薦給別人。別人仍然能搜尋到你。"
+    },
+    "动态没发出去：{reason}": {
+      "en": "Your post wasn't sent: {reason}",
+      "ja": "投稿できませんでした：{reason}",
+      "zh-TW": "動態沒發出去：{reason}"
+    },
+    "去「发现」关注喜欢的人。他们发的动态、正在听的歌、分享、收藏和评论都会出现在这里。": {
+      "en": "Follow people you like in Discover. Their posts, what they're listening to, shares, favorites and comments will show up here.",
+      "ja": "「見つける」で気になる人をフォローしましょう。投稿、再生中の曲、共有、お気に入り、コメントがここに表示されます。",
+      "zh-TW": "到「發現」追蹤喜歡的人。他們發的動態、正在聽的歌、分享、收藏和評論都會出現在這裡。"
+    },
+    "有什么问题？": {
+      "en": "What's wrong?",
+      "ja": "どのような問題ですか？",
+      "zh-TW": "有什麼問題？"
+    },
+    "有图片没传成，重试或者去掉它才能发布。": {
+      "en": "An image didn't upload. Retry or remove it to post.",
+      "ja": "アップロードできなかった画像があります。再試行するか外すと投稿できます。",
+      "zh-TW": "有圖片沒傳成，重試或移除它才能發佈。"
+    },
+    "有图片没传成，重试或者去掉它才能发送。": {
+      "en": "An image didn't upload. Retry or remove it to send.",
+      "ja": "アップロードできなかった画像があります。再試行するか外すと送信できます。",
+      "zh-TW": "有圖片沒傳成，重試或移除它才能傳送。"
+    },
+    "服务器还没更新，这个功能暂时用不了。": {
+      "en": "The server hasn't been updated yet, so this isn't available.",
+      "ja": "サーバーがまだ更新されていないため、この機能は使えません。",
+      "zh-TW": "伺服器還沒更新，這個功能暫時無法使用。"
+    },
+    "正在放的是本机的歌，别人放不了，不能带上。": {
+      "en": "The current song is a file on this device. Others can't play it, so it can't be attached.",
+      "ja": "再生中の曲はこの端末のファイルです。他の人は再生できないため、付けられません。",
+      "zh-TW": "正在播放的是本機的歌，別人放不了，不能附上。"
+    },
+    "这张图片打不开，换一张试试。": {
+      "en": "Can't open this image. Try another one.",
+      "ja": "この画像を開けません。別の画像をお試しください。",
+      "zh-TW": "這張圖片打不開，換一張試試。"
+    },
+    "汽水音乐": {
+      "en": "Qishui Music",
+      "ja": "Qishui Music",
+      "zh-TW": "汽水音樂"
+    },
+    "咪咕音乐": {
+      "en": "Migu Music",
+      "ja": "Migu Music",
+      "zh-TW": "咪咕音樂"
+    },
+    "今天的 Cit 次数用完了，明天再来": {
+      "en": "Today’s Cit quota is used up. Come back tomorrow",
+      "ja": "今日の Cit の利用回数を使い切りました。明日またお試しください",
+      "zh-TW": "今天的 Cit 次數用完了，明天再來"
+    },
+    "这个平台不能搜索": {
+      "en": "This platform can’t be searched",
+      "ja": "このプラットフォームは検索できません",
+      "zh-TW": "這個平台不能搜尋"
+    },
+    "请输入要搜的内容": {
+      "en": "Enter something to search for",
+      "ja": "検索する内容を入力してください",
+      "zh-TW": "請輸入要搜尋的內容"
     }
   },
   "sourceLocale": "zh-CN",

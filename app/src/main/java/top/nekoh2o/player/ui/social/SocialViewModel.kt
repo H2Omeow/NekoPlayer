@@ -4,6 +4,7 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
@@ -20,31 +21,43 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import top.nekoh2o.player.data.attempt
+import top.nekoh2o.player.data.local.isLocal
+import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.LocalStore
+import top.nekoh2o.player.data.social.MessagePlaylist
+import top.nekoh2o.player.data.social.PictureShrinker
 import top.nekoh2o.player.data.social.PlaylistPublisher
 import top.nekoh2o.player.data.social.SendMessageRequest
+import top.nekoh2o.player.data.social.SendPlaylistRequest
 import top.nekoh2o.player.data.social.ShareOptions
 import top.nekoh2o.player.data.social.ShareRequest
 import top.nekoh2o.player.data.social.SocialConversation
+import top.nekoh2o.player.data.social.SocialDiscoverResp
 import top.nekoh2o.player.data.social.SocialFeedItem
 import top.nekoh2o.player.data.social.SocialListening
 import top.nekoh2o.player.data.social.SocialMessage
 import top.nekoh2o.player.data.social.SocialMessageDeletedEvent
 import top.nekoh2o.player.data.social.SocialMessageEvent
+import top.nekoh2o.player.data.social.SocialNotice
+import top.nekoh2o.player.data.social.SocialNoticeEvent
 import top.nekoh2o.player.data.social.SocialPlaylist
 import top.nekoh2o.player.data.social.SocialPreferences
 import top.nekoh2o.player.data.social.SocialPreferencesResp
 import top.nekoh2o.player.data.social.SocialProfile
 import top.nekoh2o.player.data.social.SocialProgress
+import top.nekoh2o.player.data.social.SocialReaction
+import top.nekoh2o.player.data.social.SocialReply
 import top.nekoh2o.player.data.social.SocialRepository
+import top.nekoh2o.player.data.social.SocialSendResp
 import top.nekoh2o.player.data.social.SocialShare
 import top.nekoh2o.player.data.social.SocialSong
 import top.nekoh2o.player.data.social.SocialSseConnection
 import top.nekoh2o.player.data.social.platformLabel
+import top.nekoh2o.player.social.SocialPush
 import top.nekoh2o.player.ui.components.avatarFrameName
-import java.util.UUID
 
 /** 主页弹窗里的一层：点进去叠一层，返回退一层。没有内容也没有 [error] 就是正在读。 */
 sealed interface SocialPanel {
@@ -74,8 +87,45 @@ sealed interface SocialPanel {
         override val key: Int,
         val playlistId: String,
         val playlist: SocialPlaylist? = null,
+        override val error: String? = null,
+        /** 私信里发来的歌单，不是公开的：从这条消息里读。 */
+        val messageId: String? = null
+    ) : SocialPanel
+
+    /** 一条动态和下面的回复，翻到底接着读。 */
+    data class Item(
+        override val key: Int,
+        val itemId: String,
+        val item: SocialFeedItem? = null,
+        val replies: List<SocialReply> = emptyList(),
+        val cursor: Long = 0,
+        val more: Boolean = true,
+        val loading: Boolean = false,
+        val repliesError: String? = null,
+        /** 正在回复哪一条；null 是直接回复动态。 */
+        val replyTo: SocialReply? = null,
         override val error: String? = null
     ) : SocialPanel
+
+    /** 谁赞了这条动态。 */
+    data class Likers(
+        override val key: Int,
+        val itemId: String,
+        val users: List<SocialProfile>? = null,
+        override val error: String? = null
+    ) : SocialPanel
+
+    /** 通知，新的在前，翻到底接着读。 */
+    data class Notices(
+        override val key: Int,
+        val notices: List<SocialNotice> = emptyList(),
+        val more: Boolean = true,
+        val loading: Boolean = false,
+        override val error: String? = null
+    ) : SocialPanel
+
+    /** 一首歌的评论，从通知里打开。 */
+    data class Comments(override val key: Int, val song: Song, override val error: String? = null) : SocialPanel
 
     /** 自己的隐私设置，内容在 [SocialUiState.preferences]。 */
     data class Privacy(override val key: Int, override val error: String? = null) : SocialPanel
@@ -100,6 +150,20 @@ data class SocialUiState(
     val listening: List<SocialListening> = emptyList(),
     val feedLoading: Boolean = false,
     val feedError: String? = null,
+    /** 后面可能还有更早的动态。 */
+    val feedMore: Boolean = false,
+    val feedLoadingMore: Boolean = false,
+    val feedMoreError: String? = null,
+    /** 刚从服务器得知的点赞和回复数，按动态编号查。 */
+    val reactions: Map<String, SocialReaction> = emptyMap(),
+    val post: PostDraft? = null,
+    val postPictures: List<PickedImage> = emptyList(),
+    val composing: Boolean = false,
+    val noticeUnread: Int = 0,
+    val discover: SocialDiscoverResp? = null,
+    val discoverLoading: Boolean = false,
+    val discoverError: String? = null,
+    val reporting: ReportState? = null,
     val searchResults: List<SocialProfile> = emptyList(),
     val searching: Boolean = false,
     /** 没有搜索结果时要说的话。 */
@@ -108,6 +172,9 @@ data class SocialUiState(
     val messages: List<SocialMessage> = emptyList(),
     val messagesLoading: Boolean = false,
     val chatError: String? = null,
+    /** 等着发到这个聊天里的图片，和正在引用的那条消息。 */
+    val chatPictures: List<PickedImage> = emptyList(),
+    val quoting: SocialMessage? = null,
     val panels: List<SocialPanel> = emptyList(),
     /** 刚从服务器得知的关注关系：同一个人会出现在好几处，在哪里关注都一起变。 */
     val follows: Map<String, Boolean> = emptyMap(),
@@ -128,6 +195,12 @@ data class SocialUiState(
     val toast: String? = null
 ) {
     fun isFollowing(person: SocialProfile): Boolean = follows[person.id] ?: person.isFollowing
+
+    /** 服务器还是旧版、没有点赞和回复时是 null。 */
+    fun reaction(item: SocialFeedItem): SocialReaction? = reactions[item.id] ?: item.reaction
+
+    /** 社区入口上显示的数字：没看过的私信和通知。 */
+    val badge: Int get() = unread + noticeUnread
 }
 
 /** 社区里点播放、存歌单时要请播放器做的事。 */
@@ -135,6 +208,9 @@ interface SocialHost {
     fun play(songs: List<Song>, index: Int = 0, positionMs: Long = 0)
     fun keepPlaylist(name: String, songs: List<Song>)
 }
+
+/** 和图片一起发的附言最多这么长。 */
+private const val CAPTION_LENGTH = 500
 
 /**
  * 社区：私信、动态、关注关系、公开歌单和隐私设置。
@@ -147,7 +223,9 @@ class SocialViewModel(
     private val local: LocalStore,
     private val host: SocialHost,
     private val repo: SocialRepository = SocialRepository(),
-    private val connect: () -> SocialSseConnection = { SocialSseConnection.open() }
+    private val connect: () -> SocialSseConnection = { SocialSseConnection.open() },
+    /** 把手机里的图片处理成能上传的样子。 */
+    private val shrink: suspend (Uri) -> ByteArray = { PictureShrinker.shrink(app, it) }
 ) : AndroidViewModel(app) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
@@ -157,9 +235,8 @@ class SocialViewModel(
     /** 打开了一个聊天：不管在哪里点的，都要切到社区页。 */
     val chatOpened = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    private val playlists = PlaylistPublisher(
-        repo, local, app.getSharedPreferences("social", Context.MODE_PRIVATE)
-    )
+    private val prefs = app.getSharedPreferences("social", Context.MODE_PRIVATE)
+    private val playlists = PlaylistPublisher(repo, local, prefs)
 
     /** 这次登录期间的所有请求。退出登录或换了人就一起取消，结果不会串到别人那里。没登录时也能看别人的主页。 */
     private var session = newSession()
@@ -169,7 +246,7 @@ class SocialViewModel(
     private var searchJob: Job? = null
     private var connection: SocialSseConnection? = null
 
-    /** 软件在前台；到了后台就不轮询，也不占着推送连接（后台通知由 SocialPushService 负责）。 */
+    /** 软件在前台；到了后台就不轮询，也不占着推送连接（后台的提醒由 SocialPush 负责）。 */
     private var foreground = true
     private var chatShown = false
     private var covered = false
@@ -177,8 +254,12 @@ class SocialViewModel(
     private var readSeq = 0L
     private var lastKey = 0
 
-    /** 没发出去的私信（内容 → 编号）。原样再发时用同一个编号，上次其实送到了也不会变成两条。 */
-    private val unsent = HashMap<String, String>()
+    private val unsent = ClientIds()
+
+    /** 点赞、回复、发动态、通知、发现和举报。 */
+    val community = SocialCommunity(this, repo, prefs, ::upload)
+
+    val chatPictures = PictureTray(::background, ::upload, ::toast) { list -> edit { it.copy(chatPictures = list) } }
 
     init {
         viewModelScope.launch { playlists.published.collect { rows -> _state.update { it.copy(published = rows) } } }
@@ -196,6 +277,7 @@ class SocialViewModel(
         // 自己戴的头像框要显示在「我的」里，新送的也靠这一次得知
         session.launch { attempt { readPreferences() } }
         session.launch { loadConversations(showError = true) }
+        session.launch { community.refreshUnread() }
         session.launch { playlists.run(userId) }
         goLive()
     }
@@ -207,14 +289,18 @@ class SocialViewModel(
         userId = ""
         readSeq = 0
         unsent.clear()
+        community.stop()
+        chatPictures.clear()
         _state.value = SocialUiState()
     }
 
     fun setForeground(value: Boolean) {
         if (foreground == value) return
         foreground = value
+        if (!value) SocialPush.seen(getApplication(), _state.value.conversations, community.newestNotice)
         if (value && _state.value.started) {
             session.launch { loadConversations() }
+            session.launch { community.refreshUnread(); community.markNoticesRead() }
             session.launch { loadNewMessages() }
         }
         goLive()
@@ -222,12 +308,21 @@ class SocialViewModel(
 
     fun clearToast() = _state.update { it.copy(toast = null) }
 
-    private fun toast(text: String) = _state.update { it.copy(toast = text) }
+    internal fun toast(text: String) = _state.update { it.copy(toast = text) }
+
+    internal val isForeground: Boolean get() = foreground
+
+    internal fun edit(change: (SocialUiState) -> SocialUiState) = _state.update(change)
+
+    /** 跟着这次登录走的请求，退出登录就取消。 */
+    internal fun background(work: suspend () -> Unit): Job = session.launch { work() }
+
+    private suspend fun upload(uri: Uri) = repo.uploadImage(shrink(uri))
 
     private fun reason(error: Throwable, fallback: String): String = error.message ?: fallback
 
     /** 用户点出来的操作：没成就说为什么。 */
-    private fun act(fallback: String = tr("操作失败"), work: suspend () -> Unit): Job = session.launch {
+    internal fun act(fallback: String = tr("操作失败"), work: suspend () -> Unit): Job = session.launch {
         attempt { work() }.onFailure { toast(reason(it, fallback)) }
     }
 
@@ -273,8 +368,9 @@ class SocialViewModel(
         chatOpened.tryEmit(Unit)
         chatJob?.cancel()
         readSeq = 0
+        if (_state.value.active?.peerId != peerId) leaveDraft()
         val known = conversation ?: _state.value.conversations.firstOrNull { it.peerId == peerId }
-        _state.update { it.copy(active = known, messages = emptyList(), messagesLoading = true, chatError = null) }
+        _state.update { it.copy(active = known, messages = emptyList(), messagesLoading = true, chatError = null, composing = false) }
         chatJob = session.launch {
             attempt {
                 val target = known ?: repo.conversationWith(peerId) ?: repo.createConversation(peerId)
@@ -298,8 +394,15 @@ class SocialViewModel(
         openChat(active.peerId, active)
     }
 
+    /** 引用和图片是给刚才那个聊天的，不能带到别人那里。 */
+    private fun leaveDraft() {
+        chatPictures.clear()
+        _state.update { it.copy(quoting = null) }
+    }
+
     fun closeChat() {
         chatJob?.cancel()
+        leaveDraft()
         _state.update { it.copy(active = null, messages = emptyList(), messagesLoading = false, chatError = null) }
     }
 
@@ -349,36 +452,77 @@ class SocialViewModel(
             .onFailure { if (readSeq == seq) readSeq = 0 }
     }
 
+    /** 下一条消息引用 [message]，null 是不引用了。 */
+    fun quote(message: SocialMessage?) = _state.update { it.copy(quoting = message) }
+
+    /** 发输入框里的字；挑了图片就和图片一起发，字当附言。 */
     fun sendText(text: String, onDone: (sent: Boolean) -> Unit = {}) {
         val active = _state.value.active ?: return onDone(false)
         val body = text.trim()
-        if (body.isEmpty()) return onDone(false)
-        send("${active.peerId}\n$body", active, onDone) {
-            SendMessageRequest(to = active.peerId, kind = "text", body = body, clientId = it)
+        val pictures = _state.value.chatPictures
+        if (body.isEmpty() && pictures.isEmpty()) return onDone(false)
+        pictures.notReady()?.let {
+            toast(it)
+            return onDone(false)
+        }
+        if (pictures.isNotEmpty() && body.length > CAPTION_LENGTH) {
+            toast(tr("和图片一起发的字最多 {count} 个", "count" to CAPTION_LENGTH))
+            return onDone(false)
+        }
+        val keys = pictures.mapNotNull { it.image?.key }
+        send("$keys\n$body", active, onDone) { clientId, replyTo ->
+            repo.sendMessage(
+                SendMessageRequest(
+                    to = active.peerId, kind = if (keys.isEmpty()) "text" else "images", body = body,
+                    images = keys.ifEmpty { null }, replyTo = replyTo, clientId = clientId
+                )
+            ).also { if (_state.value.chatPictures == pictures) chatPictures.clear() }
         }
     }
 
     fun sendSong(song: Song) {
         val active = _state.value.active ?: return toast(tr("请先打开一个会话"))
-        send("${active.peerId}\n${song.source}:${song.id}:${song.hash}", active) {
-            SendMessageRequest(
-                to = active.peerId, kind = "song", song = SocialSong.from(song),
-                platform = platformLabel(song), clientId = it
+        send("${song.source}:${song.id}:${song.hash}", active) { clientId, replyTo ->
+            repo.sendMessage(
+                SendMessageRequest(
+                    to = active.peerId, kind = "song", song = SocialSong.from(song),
+                    platform = platformLabel(song), replyTo = replyTo, clientId = clientId
+                )
+            )
+        }
+    }
+
+    /** 把自己的一个歌单发给对方，不用先公开。 */
+    fun sendPlaylist(playlist: Playlist) {
+        val active = _state.value.active ?: return toast(tr("请先打开一个会话"))
+        val songs = PlaylistPublisher.encode(playlist)
+        if (songs.isEmpty()) return toast(tr("歌单里没有别人能放的歌"))
+        send("${playlist.id}\n${playlist.name}\n$songs", active) { clientId, replyTo ->
+            repo.sendPlaylist(
+                SendPlaylistRequest(
+                    to = active.peerId, kind = "playlist", body = "", clientId = clientId, replyTo = replyTo,
+                    playlist = MessagePlaylist(
+                        playlist.name, description = "", songs = songs,
+                        cover = playlist.songs.firstNotNullOfOrNull { song -> song.pc?.takeIf { it.isNotBlank() && !song.isLocal } }.orEmpty()
+                    )
+                )
             )
         }
     }
 
     private fun send(
-        key: String,
+        content: String,
         to: SocialConversation,
         onDone: (sent: Boolean) -> Unit = {},
-        request: (clientId: String) -> SendMessageRequest
+        request: suspend (clientId: String, replyTo: String?) -> SocialSendResp
     ) {
-        val clientId = unsent.getOrPut(key) { UUID.randomUUID().toString() }
+        val quoted = _state.value.quoting?.id
+        val key = "${to.peerId}\n${quoted.orEmpty()}\n$content"
         session.launch {
-            attempt { repo.sendMessage(request(clientId)) }
+            attempt { request(unsent.of(key), quoted) }
                 .onSuccess { resp ->
-                    unsent.remove(key)
+                    unsent.sent(key)
+                    _state.update { it.copy(quoting = it.quoting.takeIf { now -> now?.id != quoted }) }
                     // 发送途中可能已经换到别的聊天
                     resp.message?.let { if (_state.value.active?.id == to.id) merge(listOf(it)) }
                     onDone(true)
@@ -398,13 +542,23 @@ class SocialViewModel(
 
     private suspend fun withdraw(id: String) {
         _state.update { old ->
-            old.copy(messages = old.messages.map { if (it.id == id) it.copy(deleted = true, text = "", song = null) else it })
+            old.copy(
+                messages = old.messages.map {
+                    if (it.id == id) it.copy(deleted = true, text = "", song = null, attachment = null) else it.withdrawn(id)
+                },
+                quoting = old.quoting.takeIf { it?.id != id }
+            )
         }
         loadConversations()
     }
 
+    /** 引用了 [id] 的消息里，那一小段也要跟着没了。 */
+    private fun SocialMessage.withdrawn(id: String): SocialMessage =
+        if (quote?.id == id) copy(quote = quote.copy(deleted = true, text = "")) else this
+
     // ==================== 动态 / 播放 ====================
-    fun loadFeed() {
+    /** [keepOlder] 为真时只补上新的，已经往下翻出来的还留着。 */
+    fun loadFeed(keepOlder: Boolean = false) {
         if (_state.value.feedLoading) return
         _state.update { it.copy(feedLoading = true, feedError = null) }
         // 正在听是锦上添花，取不到不影响动态
@@ -413,7 +567,20 @@ class SocialViewModel(
         }
         session.launch {
             attempt { repo.feed() }
-                .onSuccess { rows -> _state.update { it.copy(feed = rows, feedLoading = false) } }
+                .onSuccess { rows ->
+                    community.learn(rows)
+                    _state.update { old ->
+                        val ids = rows.mapTo(HashSet()) { it.id }
+                        // 接得上才留旧的，不然中间会缺一段
+                        val older = if (keepOlder && old.feed.any { it.id in ids }) {
+                            old.feed.filter { it.id !in ids && it.createdAt < rows.last().createdAt }
+                        } else emptyList()
+                        old.copy(
+                            feed = rows + older, feedLoading = false, feedMoreError = null,
+                            feedMore = if (older.isEmpty()) rows.isNotEmpty() else old.feedMore
+                        )
+                    }
+                }
                 .onFailure { error ->
                     val text = reason(error, tr("动态加载失败"))
                     _state.update { it.copy(feedLoading = false, feedError = text) }
@@ -464,8 +631,13 @@ class SocialViewModel(
         }
     }
 
+    fun clearSearch() {
+        searchJob?.cancel()
+        _state.update { it.copy(searchResults = emptyList(), searching = false, searchNote = null) }
+    }
+
     /** 刚从服务器拿到的关注关系最准，各处都照它显示。 */
-    private fun learn(people: List<SocialProfile>) =
+    internal fun learn(people: List<SocialProfile>) =
         _state.update { old -> old.copy(follows = old.follows + people.associate { it.id to it.isFollowing }) }
 
     fun toggleFollow(person: SocialProfile) = act {
@@ -486,29 +658,40 @@ class SocialViewModel(
     }
 
     // ==================== 主页弹窗 ====================
-    private fun open(panel: SocialPanel) {
+    internal fun open(create: (key: Int) -> SocialPanel) {
+        val panel = create(++lastKey)
         _state.update { it.copy(panels = it.panels + panel) }
         load(panel)
     }
 
     fun openProfile(userId: String) {
-        if (userId.isNotBlank()) open(SocialPanel.Profile(++lastKey, userId))
+        if (userId.isNotBlank()) open { SocialPanel.Profile(it, userId) }
     }
 
     fun openMyProfile() = openProfile(userId)
 
-    fun openPeople(person: SocialProfile, followers: Boolean) = open(SocialPanel.People(++lastKey, person, followers))
+    fun openPeople(person: SocialProfile, followers: Boolean) = open { SocialPanel.People(it, person, followers) }
 
-    fun openPlaylist(id: String) = open(SocialPanel.Playlist(++lastKey, id))
+    fun openPlaylist(id: String) = open { SocialPanel.Playlist(it, id) }
 
-    fun openPrivacy() = open(SocialPanel.Privacy(++lastKey))
+    /** 打开私信里的歌单。 */
+    fun openPlaylist(message: SocialMessage) {
+        val playlist = message.attachment?.playlist ?: return
+        open { SocialPanel.Playlist(it, playlist.id, messageId = message.id) }
+    }
+
+    fun openPrivacy() = open { SocialPanel.Privacy(it) }
 
     fun closePanels() = _state.update { it.copy(panels = emptyList()) }
 
     /** 返回上一层；看过别的页回来，关注数、公开的内容可能都变了，重新读一遍。 */
     fun back() {
         _state.update { it.copy(panels = it.panels.dropLast(1)) }
-        (_state.value.panels.lastOrNull() as? SocialPanel.Profile)?.let(::load)
+        when (val panel = _state.value.panels.lastOrNull()) {
+            is SocialPanel.Profile -> load(panel)
+            is SocialPanel.Notices -> session.launch { community.markNoticesRead() }
+            else -> Unit
+        }
     }
 
     fun retryPanel() {
@@ -518,14 +701,18 @@ class SocialViewModel(
             is SocialPanel.People -> panel.copy(error = null)
             is SocialPanel.Playlist -> panel.copy(error = null)
             is SocialPanel.Privacy -> panel.copy(error = null)
+            is SocialPanel.Item -> panel.copy(error = null)
+            is SocialPanel.Likers -> panel.copy(error = null)
+            is SocialPanel.Notices -> panel.copy(error = null)
+            is SocialPanel.Comments -> panel
         }
         _state.update { old -> old.copy(panels = old.panels.map { if (it.key == panel.key) clean else it }) }
         load(clean)
     }
 
     /** 只改还开着的那一层；等的时候已经关掉的就不管了。 */
-    private inline fun <reified T : SocialPanel> change(panel: T, crossinline edit: (T) -> T) = _state.update { old ->
-        old.copy(panels = old.panels.map { if (it.key == panel.key && it is T) edit(it) else it })
+    internal inline fun <reified T : SocialPanel> change(panel: T, crossinline change: (T) -> T) = edit { old ->
+        old.copy(panels = old.panels.map { if (it.key == panel.key && it is T) change(it) else it })
     }
 
     private fun load(panel: SocialPanel) {
@@ -534,6 +721,7 @@ class SocialViewModel(
                 attempt { repo.profile(panel.userId) }
                     .onSuccess { profile ->
                         learn(listOf(profile))
+                        community.learn(profile.posts + profile.activities)
                         change(panel) { it.copy(profile = profile, error = null) }
                         // 登录时没读到（断网），换头像框前补上
                         if (profile.isSelf && _state.value.preferences == null) attempt { readPreferences() }
@@ -545,7 +733,7 @@ class SocialViewModel(
             }
             is SocialPanel.People -> loadPeople(panel.key)
             is SocialPanel.Playlist -> session.launch {
-                attempt { repo.playlist(panel.playlistId) }
+                attempt { panel.messageId?.let { repo.messagePlaylist(it) } ?: repo.playlist(panel.playlistId) }
                     .onSuccess { playlist -> change(panel) { it.copy(playlist = playlist, error = null) } }
                     .onFailure { error -> change(panel) { it.copy(error = reason(error, tr("操作失败"))) } }
             }
@@ -553,6 +741,10 @@ class SocialViewModel(
                 attempt { readPreferences() }
                     .onFailure { error -> change(panel) { it.copy(error = reason(error, tr("设置加载失败"))) } }
             }
+            is SocialPanel.Item -> community.load(panel)
+            is SocialPanel.Likers -> community.load(panel)
+            is SocialPanel.Notices -> community.loadNotices(panel.key)
+            is SocialPanel.Comments -> Unit
         }
     }
 
@@ -598,16 +790,19 @@ class SocialViewModel(
     }
 
     /** 改一项隐私设置：[key] 是 [SocialPreferences.DM_POLICY] 或 SocialScope 里的一类。 */
-    fun setPreference(key: String, value: String) = save(key, value) { toast(tr("隐私设置已保存")) }
+    fun setPreference(key: String, value: String) = save(key, JsonPrimitive(value)) { toast(tr("隐私设置已保存")) }
+
+    fun setDiscoverable(value: Boolean) =
+        save(SocialPreferences.DISCOVERABLE, JsonPrimitive(value)) { toast(tr("隐私设置已保存")) }
 
     /** 换上头像框，空的是摘下。 */
     fun wearFrame(frame: String) {
-        if (frame != _state.value.preferences?.frame) save(SocialPreferences.FRAME, frame) { reloadProfile(userId) }
+        if (frame != _state.value.preferences?.frame) save(SocialPreferences.FRAME, JsonPrimitive(frame)) { reloadProfile(userId) }
     }
 
     fun clearFrameGift() = _state.update { it.copy(frameGift = null) }
 
-    private fun save(key: String, value: String, done: () -> Unit) {
+    private fun save(key: String, value: JsonPrimitive, done: () -> Unit) {
         if (_state.value.savingPreferences) return
         _state.update { it.copy(savingPreferences = true) }
         act(tr("保存失败")) {
@@ -673,6 +868,7 @@ class SocialViewModel(
     // ==================== 分享 ====================
     fun openShareComposer(song: Song?) {
         if (song == null) return toast(tr("当前没有播放歌曲"))
+        if (song.isLocal) return toast(tr("本地文件不能生成分享链接。"))
         _state.update { it.copy(shareComposer = song, shareResult = null, shareError = null) }
     }
 
@@ -735,6 +931,7 @@ class SocialViewModel(
             if (_state.value.sseConnected && ++ticks % 6 != 0) continue
             loadConversations()
             loadNewMessages()
+            community.refreshUnread()
         }
     }
 
@@ -768,10 +965,12 @@ class SocialViewModel(
                 // 断线期间错过的都补上
                 session.launch { loadConversations() }
                 session.launch { loadNewMessages(all = true) }
+                session.launch { community.refreshUnread(); community.markNoticesRead() }
                 if (_state.value.published == null) session.launch { attempt { playlists.reload() } }
             }
             "message" -> decode<SocialMessageEvent>(data)?.let { onMessage(it) }
             "messageDeleted" -> decode<SocialMessageDeletedEvent>(data)?.let { withdraw(it.messageId) }
+            "notice" -> decode<SocialNoticeEvent>(data)?.let { community.onNotice(it) }
             "follow" -> toast(tr("有新粉丝关注了你"))
         }
     }

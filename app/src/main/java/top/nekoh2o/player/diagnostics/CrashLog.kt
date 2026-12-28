@@ -29,7 +29,7 @@ object CrashLog {
         directory = File(app.filesDir, "crash").apply { runCatching { mkdirs() } }
         version = runCatching {
             val info = app.packageManager.getPackageInfo(app.packageName, 0)
-            info.versionName.orEmpty()
+            top.nekoh2o.player.hotfix.Hotfix.running.ifEmpty { info.versionName.orEmpty() }
         }.getOrDefault("")
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()

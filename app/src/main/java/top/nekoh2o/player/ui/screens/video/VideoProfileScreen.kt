@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
@@ -75,7 +76,8 @@ fun VideoProfileScreen(
     onOpenCloudFiles: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     onOpenDanmakuSettings: () -> Unit,
-    onChanged: () -> Unit
+    onChanged: () -> Unit,
+    onOpenMessages: () -> Unit = {}
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -85,6 +87,12 @@ fun VideoProfileScreen(
     var profile by remember { mutableStateOf<MyProfile?>(null) }
     LaunchedEffect(account.mid) {
         profile = if (account.isLogin) attempt { repo.myProfile() }.getOrNull() else null
+    }
+
+    var unread by remember { mutableIntStateOf(0) }
+    if (account.isLogin) {
+        val check: suspend () -> Unit = { attempt { repo.messageUnread() }.onSuccess { unread = it } }
+        WhileVisible(account.mid, SESSIONS_POLL_MS, check, check)
     }
 
     Column(Modifier.readablePage()) {
@@ -104,6 +112,7 @@ fun VideoProfileScreen(
                 ) {
                     Column(Modifier.fillMaxWidth()) {
                         if (account.isLogin) {
+                            ProfileRow(Icons.Outlined.ChatBubbleOutline, tr("B 站私信"), tr("和 UP 主、朋友聊天"), unread) { onOpenMessages() }
                             ProfileRow(Icons.Outlined.History, LibraryKind.HISTORY.label, tr("账号在各个设备上看过的视频")) { onOpenLibrary(LibraryKind.HISTORY) }
                             ProfileRow(Icons.Outlined.StarOutline, LibraryKind.FAVORITES.label, tr("B 站收藏夹，可以全部当音乐播放")) { onOpenLibrary(LibraryKind.FAVORITES) }
                             ProfileRow(Icons.Outlined.VideoLibrary, tr("我的投稿"), tr("自己发布的视频和动态")) { onOpenUploads() }
@@ -275,6 +284,7 @@ private fun ProfileRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    unread: Int = 0,
     onClick: () -> Unit
 ) {
     Row(
@@ -294,6 +304,7 @@ private fun ProfileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (unread > 0) UnreadBadge(unread)
     }
 }
 

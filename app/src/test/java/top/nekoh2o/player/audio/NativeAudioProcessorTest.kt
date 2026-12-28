@@ -82,6 +82,22 @@ class NativeAudioProcessorTest {
         assertEquals(1, backend.released)
     }
 
+    @Test fun carryingOnKeepsTheEngine() {
+        prepare()
+        processor.queueInput(input(100, 200)); output()
+        processor.queueEndOfStream()
+        processor.beforeFlush()
+        processor.flush()
+        processor.queueInput(input(300, 400))
+        assertEquals(listOf(150, 200), output())
+        assertEquals(1, backend.created)
+        assertEquals(0, backend.released)
+        // 没放完就 flush 的是拖进度，不能接着
+        processor.beforeFlush()
+        processor.flush()
+        assertEquals(1, backend.released)
+    }
+
     @Test fun pendingOutputIsNotOverwritten() {
         prepare()
         processor.queueInput(input(100, 200))

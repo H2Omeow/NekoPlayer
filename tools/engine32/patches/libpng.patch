@@ -1,0 +1,35 @@
+diff --git a/BUILD.gn b/BUILD.gn
+new file mode 100644
+index 0000000..3d5e27b
+--- /dev/null
++++ b/BUILD.gn
+@@ -0,0 +1,29 @@
++config("libpng_config") {
++  include_dirs = [ "." ]
++}
++
++static_library("libpng") {
++  sources = [
++    "png.c",
++    "pngerror.c",
++    "pngget.c",
++    "pngmem.c",
++    "pngpread.c",
++    "pngread.c",
++    "pngrio.c",
++    "pngrtran.c",
++    "pngrutil.c",
++    "pngset.c",
++    "pngtrans.c",
++    "pngwio.c",
++    "pngwrite.c",
++    "pngwtran.c",
++    "pngwutil.c",
++  ]
++  defines = [
++    "PNG_ARM_NEON_OPT=0",
++    "PNG_INTEL_SSE_OPT=0",
++  ]
++  public_configs = [ ":libpng_config" ]
++  deps = [ "//flutter/third_party/zlib" ]
++}

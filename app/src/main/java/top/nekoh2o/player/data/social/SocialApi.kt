@@ -1,5 +1,7 @@
 package top.nekoh2o.player.data.social
 
+import kotlinx.serialization.json.JsonObject
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -76,9 +78,61 @@ interface SocialApi {
     @DELETE("social/blocks/{id}")
     suspend fun unblock(@Path("id") id: String): SocialBlockResp
 
-    /** [playlists] 说明本端认得公开歌单这种动态，不说的话服务器不给。 */
+    /** [playlists]、[posts] 说明本端认得这两种动态，不说的话服务器不给。[before] 是上一页最后一条的时间。 */
     @GET("social/feed")
-    suspend fun feed(@Query("playlists") playlists: Int = 1): SocialFeedResp
+    suspend fun feed(
+        @Query("before") before: Long?,
+        @Query("limit") limit: Int = 30,
+        @Query("playlists") playlists: Int = 1,
+        @Query("posts") posts: Int = 1
+    ): SocialFeedResp
+
+    /** 请求体就是图片，不套表单。 */
+    @POST("social/images")
+    suspend fun uploadImage(@Body body: RequestBody): SocialImageResp
+
+    @POST("social/posts")
+    suspend fun createPost(@Body body: PostRequest): SocialItemResp
+
+    @DELETE("social/posts/{id}")
+    suspend fun deletePost(@Path("id") id: String): SocialOkResp
+
+    @GET("social/items/{id}")
+    suspend fun item(@Path("id") id: String): SocialItemResp
+
+    @POST("social/items/{id}/like")
+    suspend fun like(@Path("id") id: String, @Body body: LikeRequest): SocialLikeResp
+
+    @GET("social/items/{id}/likes")
+    suspend fun likers(@Path("id") id: String, @Query("limit") limit: Int = 100): SocialPeopleResp
+
+    @GET("social/items/{id}/replies")
+    suspend fun replies(@Path("id") id: String, @Query("after") after: Long, @Query("limit") limit: Int = 30): SocialRepliesResp
+
+    @POST("social/items/{id}/replies")
+    suspend fun reply(@Path("id") id: String, @Body body: ReplyRequest): SocialReplyResp
+
+    @DELETE("social/replies/{id}")
+    suspend fun deleteReply(@Path("id") id: String): SocialOkResp
+
+    @GET("social/notices")
+    suspend fun notices(@Query("before") before: Long?, @Query("limit") limit: Int): SocialNoticesResp
+
+    @POST("social/notices/read")
+    suspend fun readNotices(@Body body: NoticeReadRequest): SocialReadResp
+
+    @GET("social/discover")
+    suspend fun discover(): SocialDiscoverResp
+
+    @POST("social/reports")
+    suspend fun report(@Body body: ReportRequest): SocialOkResp
+
+    /** 歌单连着歌一起发，比普通消息大，单独一个地址。 */
+    @POST("social/messages/playlist")
+    suspend fun sendPlaylist(@Body body: SendPlaylistRequest): SocialSendResp
+
+    @GET("social/messages/{id}/playlist")
+    suspend fun messagePlaylist(@Path("id") id: String): SocialPlaylistResp
 
     @POST("social/shares")
     suspend fun createShare(@Body body: ShareRequest): SocialShareResp
@@ -90,7 +144,7 @@ interface SocialApi {
     suspend fun preferences(): SocialPreferencesResp
 
     @PUT("social/preferences")
-    suspend fun savePreferences(@Body body: Map<String, String>): SocialPreferencesResp
+    suspend fun savePreferences(@Body body: JsonObject): SocialPreferencesResp
 
     @GET("social/unread")
     suspend fun unread(): SocialUnreadResp

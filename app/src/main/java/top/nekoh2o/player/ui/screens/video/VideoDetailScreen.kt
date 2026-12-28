@@ -3,7 +3,12 @@ package top.nekoh2o.player.ui.screens.video
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.store.SettingsStore
 import top.nekoh2o.player.data.repo.StorageAccess
+import top.nekoh2o.player.data.bilibili.SubtitleSrt
+import top.nekoh2o.player.data.bilibili.pickSubtitle
+import top.nekoh2o.player.data.repo.DeviceDownloads
+import top.nekoh2o.player.data.repo.PlainException
 import top.nekoh2o.player.data.repo.VideoDownloader
+import top.nekoh2o.player.data.storage.StorageCenter
 import top.nekoh2o.player.data.repo.VideoDownloadRequest
 import top.nekoh2o.player.data.repo.VideoDownloadChoice
 import androidx.compose.material.icons.outlined.Download
@@ -23,7 +28,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -34,9 +38,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -53,8 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -65,7 +64,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -78,13 +76,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -94,11 +93,10 @@ import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliHttpException
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.bilibili.BiliPicture
+import top.nekoh2o.player.asr.LyricGenerator
 import top.nekoh2o.player.data.bilibili.BiliSubtitle
-import top.nekoh2o.player.data.bilibili.COMMENT_MAX_LENGTH
 import top.nekoh2o.player.data.bilibili.CommentItem
 import top.nekoh2o.player.data.bilibili.DanmakuFilter
-import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.bilibili.UpCard
 import top.nekoh2o.player.data.bilibili.VideoDetail
 import top.nekoh2o.player.data.bilibili.VideoRelation
@@ -109,11 +107,8 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.Immersive
 import top.nekoh2o.player.ui.components.NekoDropdownMenu
 import top.nekoh2o.player.ui.theme.NekoRadius
-import top.nekoh2o.player.ui.theme.NekoSolid
+import top.nekoh2o.player.ui.screens.subtitleGenerate
 import top.nekoh2o.player.ui.theme.NekoSpace
-
-/** B 站弹幕的长度上限。 */
-private const val DANMAKU_MAX_LENGTH = 100
 
 @Composable
 fun VideoDetailScreen(
@@ -209,9 +204,6 @@ private fun FullscreenEffects(session: VideoSession, autoFullscreen: Boolean) {
     }
 }
 
-/** 正在写的评论：[root] 为空时是新的主评论。 */
-private data class CommentDraftTarget(val root: CommentItem?, val target: CommentItem?)
-
 @Composable
 private fun VideoDetailContent(
     session: VideoSession,
@@ -234,20 +226,16 @@ private fun VideoDetailContent(
     val core = session.core
     val detail = session.detail
     val related = session.related
+    val shownRelated = related.withoutHidden()
     var fullscreen by Fullscreen
     val pip = Immersive.pip
     // 播放器占满整个窗口：全屏，或者缩在系统小窗里
     val filled = fullscreen || pip
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var composing by remember { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
-    var sendingDanmaku by remember { mutableStateOf(false) }
-    var replying by remember { mutableStateOf<CommentDraftTarget?>(null) }
-    var commentDraft by rememberSaveable { mutableStateOf("") }
-    var sendingComment by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Pair<List<BiliPicture>, Int>?>(null) }
     var relation by remember { mutableStateOf(VideoRelation()) }
     var downloading by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     var actionBusy by remember { mutableStateOf(false) }
 
     // 已点赞/已投币/已收藏：登录后才有意义，切换视频或登录态变化时重新取
@@ -260,12 +248,18 @@ private fun VideoDetailContent(
         }
     }
 
+    /** 页面在详情到之前就显示出来了，要用到详情的按钮先别动。 */
+    fun whenReady(block: () -> Unit) {
+        if (detail != null) block() else showToast(context, tr("还在加载，稍等一下"))
+    }
+
     // 点赞/投币/收藏共用：未登录去登录，进行中不重复提交，失败时说出真实原因
     fun interact(action: String, block: suspend () -> Unit) {
         if (!account.isLogin) {
             onLogin()
             return
         }
+        if (detail == null) return whenReady {}
         if (actionBusy) return
         actionBusy = true
         scope.launch {
@@ -275,44 +269,16 @@ private fun VideoDetailContent(
         }
     }
 
-    fun sendDanmaku(d: VideoDetail) {
-        val text = draft.trim()
-        if (text.isEmpty() || sendingDanmaku) return
-        val mode = if (settings.danmaku.showScroll) 1 else 5
-        val atMs = core.currentPosition()
-        sendingDanmaku = true
-        scope.launch {
-            val result = attempt {
-                repo.postDanmaku(
-                    cid = session.cid,
-                    aid = d.item.aid,
-                    content = text,
-                    progressMs = atMs,
-                    mode = mode,
-                    fontSize = 25,
-                    color = 0xFFFFFF
-                )
-            }
-            sendingDanmaku = false
-            if (result.getOrDefault(false)) {
-                session.danmaku = session.danmaku + DanmakuItem(
-                    id = System.currentTimeMillis(),
-                    progressMs = atMs,
-                    mode = mode,
-                    fontSize = 25,
-                    color = 0xFFFFFF,
-                    content = text,
-                    weight = 10
-                )
-                draft = ""
-                composing = false
-                showToast(context, tr("弹幕已发送"))
-            } else {
-                // 没发出去就把内容留在输入框里，不用重打
-                showToast(context, result.exceptionOrNull()?.message ?: tr("发送失败"))
-            }
-        }
+    val sender = rememberDanmakuSender(repo, session)
+    val commentDraft = rememberCommentDraft(session) { app, work ->
+        CommentDraft(
+            work, { readPicture(app, it) }, { repo.uploadPicture(it) }, session.comments::send,
+            say = { showToast(app, it) }, explain = { (it as? PictureProblem)?.message ?: actionError(tr("评论"), it) }
+        )
     }
+    var reporting by remember { mutableStateOf<CommentItem?>(null) }
+    var sendingReport by remember { mutableStateOf(false) }
+    val hidden by sender.store.hidden.collectAsState()
 
     val commentActions = CommentActions(
         onLike = { comment ->
@@ -320,45 +286,31 @@ private fun VideoDetailContent(
             else session.comments.toggleLike(comment) { showToast(context, actionError(tr("点赞"), it)) }
         },
         onCompose = { root, target ->
-            if (!account.isLogin) {
-                onLogin()
-            } else {
-                // 换了回复对象，上次没发出去的内容不该带过去
-                val next = CommentDraftTarget(root, target)
-                if (next.target?.rpid != replying?.target?.rpid) commentDraft = ""
-                replying = next
-            }
+            if (account.isLogin) commentDraft.start(root, target) else onLogin()
         },
         onOpenUp = onOpenUp,
         onSeek = { ms -> core.seekTo(ms); core.resume() },
-        onOpenPictures = { pictures, index -> viewing = pictures to index }
+        onOpenPictures = { pictures, index -> viewing = pictures to index },
+        onReport = { if (account.isLogin) reporting = it else onLogin() },
+        onHide = {
+            sender.store.hideComment(it.rpid)
+            if (session.comments.thread?.rpid == it.rpid) session.comments.closeThread()
+            showToast(context, tr("不再显示这条评论，可以在播放设置里清空记录"))
+        },
+        hidden = remember(hidden.comments) { hidden.comments.toSet() }
     )
-
-    fun sendComment() {
-        val to = replying ?: return
-        val text = commentDraft.trim()
-        if (text.isEmpty() || sendingComment) return
-        sendingComment = true
-        scope.launch {
-            attempt { session.comments.send(text, to.root, to.target) }
-                .onSuccess {
-                    commentDraft = ""
-                    replying = null
-                    showToast(context, tr("评论已发送"))
-                }
-                // 没发出去就把内容留在输入框里，不用重打
-                .onFailure { showToast(context, actionError(tr("评论"), it)) }
-            sendingComment = false
-        }
-    }
 
     // 过滤结果跟着设置走：屏蔽词、弹幕开关在播放途中改了要立刻生效
     val shownDanmaku = remember(session.danmaku, settings.danmaku) { DanmakuFilter.apply(session.danmaku, settings.danmaku) }
 
+    val page = detail?.pages?.firstOrNull { it.cid == session.cid }
+    val name = when {
+        detail == null -> ""
+        page == null || detail.pages.size < 2 -> detail.item.title
+        else -> "${detail.item.title} P${page.page} ${page.part}"
+    }
     if (downloading && detail != null && !pip) {
         val source = session.source
-        val page = detail.pages.firstOrNull { it.cid == session.cid }
-        val name = if (page == null || detail.pages.size < 2) detail.item.title else "${detail.item.title} P${page.page} ${page.part}"
         VideoDownloadDialog(
             title = name,
             initial = remember { VideoDownloadChoice.loadDefault(context) },
@@ -393,26 +345,35 @@ private fun VideoDetailContent(
     BackHandler(enabled = session.comments.thread != null && tab == 1 && !fullscreen) { session.comments.closeThread() }
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
+    val generating by LyricGenerator.jobs.collectAsState()
     val subtitleText = remember(session) { { session.subtitleText } }
     fun selectSubtitle(track: BiliSubtitle?) {
         onSubtitle(track)
         session.showSubtitle(track) { showToast(context, tr("字幕没有加载成功，请再选一次")) }
     }
 
+    /** 存正显示的字幕；没在显示时存最合适的那份。 */
+    fun saveSubtitle() {
+        val track = session.subtitle ?: pickSubtitle(session.subtitles, settings.player.subtitleLanguage) ?: return
+        val file = "${VideoDownloader.fileName(name, session.bvid)}.${SubtitleSrt.suffix(track)}"
+        val folder = SettingsStore(context).load().downloadDirUri
+        scope.launch {
+            attempt {
+                val text = SubtitleSrt.write(repo.subtitleCues(track))
+                StorageAccess.ensure(context, folder)
+                withContext(Dispatchers.IO) { DeviceDownloads.save(context, folder, file, SubtitleSrt.MIME) { it.write(text.toByteArray()) } }
+            }.onSuccess {
+                StorageCenter.saved(it)
+                showToast(context, tr("字幕已保存：{name}", "name" to it.name))
+            }.onFailure { showToast(context, (it as? PlainException)?.message ?: tr("字幕没有保存成功，请再试一次")) }
+        }
+    }
+
     Box(Modifier.fillMaxSize().then(if (filled) Modifier.background(Color.Black) else Modifier)) {
-        val d = detail
-        if (session.loading) {
-            LoadingPlayer(onBack)
-        } else if (d == null) {
-            VideoEmptyState(
-                icon = Icons.Outlined.ErrorOutline,
-                title = tr("视频加载失败"),
-                message = session.error,
-                action = tr("重试"),
-                onAction = session::load,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        } else {
+        // 详情没到时先用卡片上的内容把页面画出来，不让整页等着转圈
+        val d = detail ?: session.preview
+        val failed = detail == null && !session.loading
+        run {
             val infoList = rememberLazyListState()
             val relatedList = rememberLazyListState()
             val commentList = rememberLazyListState()
@@ -421,8 +382,23 @@ private fun VideoDetailContent(
             val collapsing by remember { derivedStateOf { collapse.fraction > 0.02f } }
             val showContinueBar by remember { derivedStateOf { collapse.fraction > 0.5f } }
             fun LazyListScope.infoItems() {
-                item { UpRow(d, session.upCard, account, repo, scope, onLogin, onOpenUp) }
-                item { TitleBlock(d) }
+                if (failed) {
+                    item {
+                        VideoEmptyState(
+                            icon = Icons.Outlined.ErrorOutline,
+                            title = tr("视频加载失败"),
+                            message = session.error,
+                            action = tr("重试"),
+                            onAction = session::load
+                        )
+                    }
+                    return
+                }
+                item {
+                    if (d.owner.name.isEmpty()) UpRowSkeleton()
+                    else UpRow(d, session.upCard, account, repo, scope, onLogin, onOpenUp)
+                }
+                item { if (d.item.title.isEmpty()) TitleSkeleton() else TitleBlock(d) }
                 item {
                     DetailActions(
                         d = d,
@@ -483,13 +459,9 @@ private fun VideoDetailContent(
                                 showToast(context, if (next) tr("已收藏到默认收藏夹") else tr("已取消收藏"))
                             }
                         },
-                        onShare = {
-                            val url = "https://www.bilibili.com/video/" + d.item.bvid
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("NekoPlayer", url))
-                            showToast(context, tr("已复制链接"))
-                        },
-                        onDownload = { downloading = true },
+                        onShare = { sharing = true },
+                        onDownload = { whenReady { downloading = true } },
+                        ready = ::whenReady,
                         songs = { BiliMusic.allPages(d) },
                         songIndex = { session.pageIndex },
                         positionMs = core::currentPosition
@@ -501,7 +473,10 @@ private fun VideoDetailContent(
             }
 
             fun LazyListScope.relatedItems() {
-                items(related, key = { it.bvid }) { item ->
+                if (related.isEmpty() && session.relatedLoading) {
+                    items(4) { VideoListRowSkeleton(Modifier.padding(horizontal = NekoSpace.lg)) }
+                }
+                items(shownRelated, key = { it.bvid }) { item ->
                     VideoListRow(
                         item,
                         onClick = { onOpenVideo(item.bvid) },
@@ -511,6 +486,8 @@ private fun VideoDetailContent(
                 }
             }
 
+            // 每次点开一楼都从上面看起
+            LaunchedEffect(session.comments.thread?.rpid) { threadList.scrollToItem(0) }
             // 翻到接近底部时自动接着加载
             val comments = session.comments
             val threadOpen = comments.thread != null
@@ -527,6 +504,7 @@ private fun VideoDetailContent(
                         core = core,
                         source = session.source,
                         title = d.item.title,
+                        cover = d.item.cover,
                         danmaku = shownDanmaku,
                         danmakuSettings = settings.danmaku,
                         playerSettings = settings.player,
@@ -536,13 +514,16 @@ private fun VideoDetailContent(
                         onSelectQuality = { qn ->
                             session.selectQuality(qn) { showToast(context, it.message ?: tr("切换清晰度失败")) }
                         },
-                        loadError = session.playError.takeIf { session.source == null },
-                        onRetryLoad = session::retrySource,
+                        loadError = if (failed) session.error else session.playError.takeIf { session.source == null },
+                        onRetryLoad = if (failed) session::load else session::retrySource,
                         onToggleDanmaku = onToggleDanmaku,
+                        onComposeDanmaku = { if (account.isLogin) whenReady { sender.composing = true } else onLogin() },
                         onOpenDanmakuSettings = onOpenDanmakuSettings,
                         onOpenPlayerSettings = onOpenPlayerSettings,
-                        subtitles = if (session.subtitles.isEmpty() && !session.subtitlesFailed) null else SubtitleMenu(
-                            session.subtitles, session.subtitle, session.subtitlesFailed, ::selectSubtitle, session::loadSubtitles
+                        subtitles = if (session.subtitles.isEmpty() && !session.subtitlesFailed && !session.noSubtitles) null else SubtitleMenu(
+                            session.subtitles, session.subtitle, session.subtitlesFailed, ::selectSubtitle, session::loadSubtitles,
+                            session.lyricSong?.takeIf { session.noSubtitles }?.let { subtitleGenerate(context, it, generating) },
+                            ::saveSubtitle
                         ),
                         subtitleText = subtitleText,
                         chapters = session.chapters,
@@ -556,6 +537,7 @@ private fun VideoDetailContent(
                         if (!collapsing || fullscreen) {
                             session.stein?.let { SteinOverlay(it, controlsVisible = chromeHeight > 0.dp) }
                             ResumeHint(session, chromeHeight)
+                            sender.editor?.takeIf { !filled }?.let { AdvancedPreview(it, Modifier.matchParentSize()) }
                         }
                     }
                     if (showContinueBar && !filled) {
@@ -576,12 +558,14 @@ private fun VideoDetailContent(
                     DetailTabs(
                         labels = listOf(
                             if (twoPane) tr("相关推荐") else tr("简介"),
-                            tr("评论 {count}", "count" to formatCount((comments.main.total.toLong().takeIf { it > 0 } ?: d.stat.reply)))
+                            (comments.main.total.toLong().takeIf { it > 0 } ?: d.stat.reply).let {
+                                if (it == 0L && detail == null) tr("评论") else tr("评论 {count}", "count" to formatCount(it))
+                            }
                         ),
                         tab = tab,
                         danmakuOn = settings.danmaku.enabled,
                         onSelect = { tab = it },
-                        onCompose = { if (account.isLogin) composing = true else onLogin() },
+                        onCompose = { if (account.isLogin) whenReady { sender.composing = true } else onLogin() },
                         onToggleDanmaku = onToggleDanmaku,
                         onOpenDanmakuSettings = onOpenDanmakuSettings
                     )
@@ -603,7 +587,7 @@ private fun VideoDetailContent(
                         else -> {
                             infoItems()
                             // 推荐直接接在操作栏下面，点进视频就能看到，不用再切标签
-                            if (related.isNotEmpty()) {
+                            if (shownRelated.isNotEmpty() || related.isEmpty() && session.relatedLoading) {
                                 item {
                                     HorizontalDivider(
                                         Modifier.padding(bottom = NekoSpace.sm),
@@ -616,29 +600,31 @@ private fun VideoDetailContent(
                     }
                 }
             }
-            if (composing && !filled) {
-                DanmakuComposer(
-                    text = draft,
-                    onTextChange = { draft = it.take(DANMAKU_MAX_LENGTH) },
-                    sending = sendingDanmaku,
-                    onSend = { sendDanmaku(d) },
-                    placeholder = tr("发个友善的弹幕见证当下"),
-                    onOpenSettings = onOpenDanmakuSettings,
-                    onDismiss = { composing = false }
-                )
-            }
-            replying?.takeIf { !filled }?.let { to ->
-                DanmakuComposer(
-                    text = commentDraft,
-                    onTextChange = { commentDraft = it.take(COMMENT_MAX_LENGTH) },
-                    sending = sendingComment,
-                    onSend = ::sendComment,
-                    placeholder = to.target?.let { tr("回复 {name}", "name" to it.uname) } ?: tr("发一条友善的评论"),
-                    multiline = true,
-                    onDismiss = { replying = null }
+            if (!pip) DanmakuSendHost(sender, repo, session, d.item.aid, account.vip, filled) { fullscreen = false }
+            LaunchedEffect(sender.editor) { if (sender.editor != null) collapse.expand() }
+            if (commentDraft.open && !filled) CommentComposer(commentDraft, account.vip)
+            reporting?.takeIf { !pip }?.let { comment ->
+                ReportCommentDialog(
+                    comment, sendingReport,
+                    onSubmit = { reason, detail ->
+                        sendingReport = true
+                        scope.launch {
+                            attempt { session.comments.report(comment, reason, detail) }
+                                .onSuccess { reporting = null; showToast(context, tr("已经举报")) }
+                                .onFailure { showToast(context, actionError(tr("举报"), it)) }
+                            sendingReport = false
+                        }
+                    },
+                    onDismiss = { reporting = null }
                 )
             }
             viewing?.takeIf { !pip }?.let { (pictures, index) -> PictureViewer(pictures, index) { viewing = null } }
+            if (sharing && !filled) ShareSheet(
+                title = d.item.title,
+                link = "https://www.bilibili.com/video/" + d.item.bvid,
+                page = d.pages.firstOrNull { it.cid == session.cid }?.page ?: 1,
+                positionMs = core.positionMs
+            ) { sharing = false }
         }
     }
 }
@@ -717,22 +703,6 @@ private fun actionError(action: String, error: Throwable): String {
         e.code == -101 || e.code == -111 -> tr("登录状态已失效，请重新登录 B 站账号")
         e.message.isNotBlank() -> tr("{action}失败：{reason}", "action" to action, "reason" to e.message)
         else -> tr("{action}失败，请检查网络后重试", "action" to action)
-    }
-}
-
-/** 详情还没回来时先占住播放器的位置，返回键一直可用。 */
-@Composable
-private fun LoadingPlayer(onBack: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Box(Modifier.size(expandedPlayerSize(maxWidth, maxHeight)).background(Color.Black)) {
-            IconButton(onClick = onBack, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                Icon(Icons.Filled.ArrowBackIosNew, tr("返回"), tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-            CircularProgressIndicator(
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(36.dp)
-            )
-        }
     }
 }
 
@@ -833,77 +803,32 @@ private fun DetailTabs(
     }
 }
 
-/** 贴着键盘弹出的输入栏，发弹幕和写评论共用。点别处、按返回或收起键盘都会关掉，写到一半的内容会留着。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DanmakuComposer(
-    text: String,
-    onTextChange: (String) -> Unit,
-    sending: Boolean,
-    onSend: () -> Unit,
-    placeholder: String,
-    onDismiss: () -> Unit,
-    multiline: Boolean = false,
-    onOpenSettings: (() -> Unit)? = null
-) {
-    val colors = MaterialTheme.colorScheme
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler(onBack = onDismiss)
-    val imeVisible = WindowInsets.isImeVisible
-    var imeShown by remember { mutableStateOf(false) }
-    LaunchedEffect(imeVisible) { if (imeVisible) imeShown = true else if (imeShown) onDismiss() }
+// ==================== 简介 ====================
 
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } })
-        Surface(
-            color = NekoSolid.sheet,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding()
-        ) {
-            Row(
-                Modifier.padding(horizontal = NekoSpace.md, vertical = NekoSpace.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.surfaceContainerHighest)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (text.isEmpty()) {
-                        Text(
-                            placeholder,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = onTextChange,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
-                        singleLine = !multiline,
-                        maxLines = if (multiline) 5 else 1,
-                        cursorBrush = SolidColor(colors.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = if (multiline) ImeAction.Default else ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { onSend() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                    )
-                }
-                if (onOpenSettings != null) IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, tr("弹幕设置"), tint = colors.onSurfaceVariant)
-                }
-                TextButton(onClick = onSend, enabled = text.isNotBlank() && !sending) { Text(tr("发送")) }
-            }
-        }
+/** 名字、标题都还不知道时占住同样的高度，内容到了不会往下跳。 */
+@Composable
+private fun UpRowSkeleton() {
+    val tone = MaterialTheme.colorScheme.surfaceContainerHigh
+    Row(
+        Modifier.fillMaxWidth().padding(start = NekoSpace.lg, end = NekoSpace.lg, top = NekoSpace.md).height(48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(tone))
+        Spacer(Modifier.width(NekoSpace.md))
+        Box(Modifier.width(120.dp).height(14.dp).clip(RoundedCornerShape(NekoRadius.cover)).background(tone))
     }
 }
 
-// ==================== 简介 ====================
+@Composable
+private fun TitleSkeleton() {
+    val tone = MaterialTheme.colorScheme.surfaceContainerHigh
+    val bar = RoundedCornerShape(NekoRadius.cover)
+    Column(Modifier.fillMaxWidth().padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)) {
+        Box(Modifier.fillMaxWidth(0.85f).padding(vertical = 4.dp).height(16.dp).clip(bar).background(tone))
+        Spacer(Modifier.height(NekoSpace.xs))
+        Box(Modifier.fillMaxWidth(0.4f).height(12.dp).clip(bar).background(tone))
+    }
+}
 
 @Composable
 private fun UpRow(
@@ -920,7 +845,7 @@ private fun UpRow(
     var following by remember(d.owner.mid) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(d.owner.mid, account.isLogin) {
-        following = account.isLogin && attempt { repo.isFollowing(d.owner.mid) }.getOrDefault(false)
+        following = account.isLogin && d.owner.mid != 0L && attempt { repo.isFollowing(d.owner.mid) }.getOrDefault(false)
     }
     Row(
         Modifier.fillMaxWidth().padding(start = NekoSpace.lg, end = NekoSpace.lg, top = NekoSpace.md),
@@ -962,7 +887,7 @@ private fun UpRow(
                 .alpha(if (busy) 0.6f else 1f)
                 .clip(RoundedCornerShape(50))
                 .background(if (following) colors.surfaceContainerHighest else colors.primary)
-                .clickable(enabled = !busy, role = Role.Button) {
+                .clickable(enabled = !busy && d.owner.mid != 0L, role = Role.Button) {
                     if (!account.isLogin) {
                         onLogin()
                     } else {
@@ -1076,6 +1001,8 @@ private fun DetailActions(
     onFavorite: () -> Unit,
     onShare: () -> Unit,
     onDownload: () -> Unit,
+    /** 详情到了才执行，没到就提示稍等。 */
+    ready: (() -> Unit) -> Unit,
     /** 当音乐用时的歌曲：每个分 P 一首。 */
     songs: () -> List<Song>,
     songIndex: () -> Int,
@@ -1105,22 +1032,28 @@ private fun DetailActions(
         if (music != null && !d.interactive) {
             ActionItem(
                 Icons.Filled.Headphones, tr("听视频"), tr("听视频"), false,
-                onClick = { music.openAsMusic(songs(), songIndex(), positionMs()) }
+                onClick = { ready { music.openAsMusic(songs(), songIndex(), positionMs()) } }
             )
-            MusicMenu(d, music, songs, songIndex, onDownload)
+            MusicMenu(d, music, songs, songIndex, ready, onDownload)
         } else {
             ActionItem(Icons.Outlined.Download, tr("下载"), tr("下载"), false, onDownload)
+            if (LocalVideoFeedback.current != null) MusicMenu(d, null, songs, songIndex, ready, onDownload)
         }
     }
 }
 
 /** 把视频放进本软件的播放列表、歌单和收藏。 */
 @Composable
-private fun RowScope.MusicMenu(d: VideoDetail, music: VideoMusicActions, songs: () -> List<Song>, songIndex: () -> Int, onDownload: () -> Unit) {
+private fun RowScope.MusicMenu(
+    d: VideoDetail, music: VideoMusicActions?, songs: () -> List<Song>, songIndex: () -> Int,
+    ready: (() -> Unit) -> Unit, onDownload: () -> Unit
+) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.weight(1f)) {
-        Row { ActionItem(Icons.Filled.MoreHoriz, tr("更多"), tr("更多"), false, onClick = { open = true }) }
+        Row { ActionItem(Icons.Filled.MoreHoriz, tr("更多"), tr("更多"), false, onClick = { ready { open = true } }) }
         NekoDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            VideoFeedbackEntries(d.item) { open = false }
+            if (music == null) return@NekoDropdownMenu
             val song = songs()[songIndex()]
             val favorite = music.isFavorite(song)
             @Composable

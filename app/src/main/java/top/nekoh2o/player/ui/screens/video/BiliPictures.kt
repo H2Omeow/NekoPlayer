@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -24,11 +23,22 @@ import top.nekoh2o.player.data.bilibili.BiliPicture
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.theme.NekoRadius
 
-/** B 站图床的缩略图，别的域名原样返回。 */
+/** B 站图床的缩略图，别的域名原样返回。动图只要第一帧（`1s`），不用把整个文件拉下来。 */
 internal fun biliThumbnail(url: String, width: Int): String =
-    if (url.startsWith("https://") && url.substringAfter("//").substringBefore('/').endsWith(".hdslb.com") &&
-        '@' !in url && !url.endsWith(".gif")
-    ) "$url@${width}w.webp" else url
+    if (url.startsWith("https://") && url.substringAfter("//").substringBefore('/').endsWith(".hdslb.com") && '@' !in url) {
+        if (isGif(url)) "$url@${width}w_1s.webp" else "$url@${width}w.webp"
+    } else url
+
+internal fun isGif(url: String): Boolean = url.substringBefore('?').endsWith(".gif", ignoreCase = true)
+
+/** 动图的缩略图不动，右下角标出来，点开大图才放。 */
+@Composable
+private fun Thumbnail(picture: BiliPicture, width: Int, modifier: Modifier) {
+    Box(modifier) {
+        biliImage(biliThumbnail(picture.url, width), Modifier.fillMaxSize())
+        if (isGif(picture.url)) DurationBadge(tr("动图"), Modifier.align(Alignment.BottomEnd).padding(4.dp))
+    }
+}
 
 /** 评论和动态里的图片：一张按原比例，多张排成方格。 */
 @Composable
@@ -38,8 +48,8 @@ internal fun PictureGrid(pictures: List<BiliPicture>, onOpen: (Int) -> Unit) {
     if (pictures.size == 1) {
         val only = pictures[0]
         val ratio = if (only.width > 0 && only.height > 0) (only.width / only.height).coerceIn(0.6f, 2.2f) else 4f / 3f
-        biliImage(
-            biliThumbnail(only.url, 480),
+        Thumbnail(
+            only, 480,
             Modifier
                 .widthIn(max = 220.dp)
                 .fillMaxWidth()
@@ -54,8 +64,8 @@ internal fun PictureGrid(pictures: List<BiliPicture>, onOpen: (Int) -> Unit) {
         pictures.take(9).chunked(3).forEachIndexed { row, line ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 line.forEachIndexed { column, picture ->
-                    biliImage(
-                        biliThumbnail(picture.url, 320),
+                    Thumbnail(
+                        picture, 320,
                         Modifier
                             .weight(1f)
                             .aspectRatio(1f)
@@ -79,7 +89,8 @@ internal fun PictureViewer(pictures: List<BiliPicture>, start: Int, onDismiss: (
             Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { onDismiss() } }
         ) {
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-                biliImage(pictures[page].url, Modifier.fillMaxSize(), ContentScale.Fit)
+                // 只有正在看的这一张会动
+                AnimatedPicture(pictures[page].url, playing = page == pager.settledPage, Modifier.fillMaxSize())
             }
             if (pictures.size > 1) {
                 Text(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nekoplayer_desktop/desktop_integration.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
+import 'package:nekoplayer_desktop/overlay/overlay_style.dart';
 import 'package:nekoplayer_desktop/playback/playback_engine.dart';
 import 'package:nekoplayer_desktop/player_controller.dart';
 
@@ -306,10 +308,11 @@ void main() {
         const LyricLine(Duration.zero, 'Current'),
         const LyricLine(Duration(seconds: 10), 'Next'),
       ];
-      desktop.configureOverlay(enabled: true, lock: true, size: 90, alpha: .1);
-      expect(desktop.state()['lyric'], 'Current');
-      expect(desktop.state()['nextLyric'], 'Next');
-      expect(desktop.fontSize, 64);
+      desktop.configureOverlay(enabled: true, lock: true, size: 190, alpha: .1);
+      expect(desktop.overlayContent().line, 'Current');
+      expect(desktop.overlayContent().second, 'Next');
+      expect(desktop.overlayContent().title, 'Night · Neko');
+      expect(desktop.fontSize, DesktopIntegration.maxFontSize);
       expect(desktop.opacity, .25);
       expect(desktop.locked, isTrue);
       await send('overlayClosed');
@@ -336,6 +339,7 @@ void main() {
         showTitle: false,
         showProgress: false,
         showControls: true,
+        style: OverlayPreset.all[3].style.copyWith(width: 900),
       );
       await desktop.configureTray(true);
       await desktop.flushed;
@@ -354,9 +358,10 @@ void main() {
       expect(desktop.overlayTitle, isFalse);
       expect(desktop.overlayProgress, isFalse);
       expect(desktop.overlayControls, isTrue);
-      expect(desktop.state()['showTitle'], isFalse);
-      expect(desktop.state()['showProgress'], isFalse);
-      expect(desktop.state()['showControls'], isTrue);
+      expect(desktop.overlayStyle, OverlayPreset.all[3].style.copyWith(width: 900));
+      expect(desktop.overlayContent().showTitle, isFalse);
+      expect(desktop.overlayContent().showProgress, isFalse);
+      expect(desktop.overlayContent().showControls, isTrue);
       expect(desktop.closeToTray, isFalse);
       await send('overlayClosed');
       await desktop.flushed;
@@ -424,6 +429,27 @@ void main() {
     await desktop.initialize();
     expect(desktop.overlayX, 120.5);
     expect(desktop.overlayY, 340.25);
+  });
+
+  test('以前存的设置接着用，字号换算成现在的算法；位置能放回默认', () async {
+    desktop.dispose();
+    final settings = MemoryStore()
+      ..value = jsonEncode({
+        'version': 1, 'overlay': false, 'locked': false, 'fontSize': 30, 'opacity': .8, 'overlayX': 5, 'overlayY': 6, //
+      });
+    desktop = DesktopIntegration(player, channel: channel, settings: settings);
+    await desktop.initialize();
+    expect(desktop.fontSize, Platform.isLinux ? 40 : 30);
+    expect(desktop.overlayStyle, const OverlayStyle());
+    expect(desktop.overlayX, 5);
+    await desktop.resetOverlayPosition();
+    expect(desktop.overlayX, 5, reason: '这个环境不能定位');
+    desktop.positioningAvailable = true;
+    await desktop.resetOverlayPosition();
+    await desktop.flushed;
+    expect(desktop.state().containsKey('lyricsX'), isFalse);
+    expect(jsonDecode(settings.value!).containsKey('overlayX'), isFalse);
+    expect(calls.last.method, 'overlayReset');
   });
 
   test('tray menu items can be toggled and are persisted', () async {

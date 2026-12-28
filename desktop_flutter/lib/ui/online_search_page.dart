@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 
 import '../domain/music_plugin.dart';
 import '../domain/online_music.dart';
+import '../cloud/cit_source.dart';
 import '../data/plugin_subscriptions.dart';
 import '../search_controller.dart' as online;
+import 'music_source_picker.dart';
 import 'neko_theme.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/page_layout.dart';
@@ -27,10 +29,14 @@ class OnlineSearchPage extends StatefulWidget {
     this.onBrowse,
     this.onAccountLibrary,
     this.onVideos,
+    this.onRecognize,
     this.subscriptions,
     this.onSubscriptions,
     this.actionsFor,
     this.isPlaying,
+    this.cit,
+    this.onLogin,
+    this.onSponsor,
   });
 
   final online.SearchController controller;
@@ -47,6 +53,9 @@ class OnlineSearchPage extends StatefulWidget {
   final VoidCallback? onBrowse;
   final VoidCallback? onAccountLibrary;
   final VoidCallback? onVideos;
+
+  /// 打开听歌识曲。
+  final VoidCallback? onRecognize;
   final PluginSubscriptions? subscriptions;
   final VoidCallback? onSubscriptions;
 
@@ -55,6 +64,11 @@ class OnlineSearchPage extends StatefulWidget {
   final List<SongAction> Function(BuildContext context, OnlineSong song)?
   actionsFor;
   final bool Function(OnlineSong song)? isPlaying;
+
+  /// 不给就没有 Cit 这一组。
+  final CitSource? cit;
+  final VoidCallback? onLogin;
+  final VoidCallback? onSponsor;
 
   @override
   State<OnlineSearchPage> createState() => _OnlineSearchPageState();
@@ -67,12 +81,51 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
   @override
   void initState() {
     super.initState();
-    input = TextEditingController(text: widget.controller.keyword);
+    input = TextEditingController(text: _keyword = widget.controller.keyword);
+    widget.controller.addListener(_followKeyword);
     unawaited(widget.controller.loadHotSearches());
+    if (widget.cit != null) _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    _pollCit();
+  }
+
+  String _keyword = '';
+
+  /// 从别处发起的搜索（如听歌识曲），搜索框里也换成那个词。
+  void _followKeyword() {
+    final keyword = widget.controller.keyword;
+    if (keyword == _keyword) return;
+    _keyword = keyword;
+    if (keyword.isEmpty || input.text.trim() == keyword) return;
+    input.value = TextEditingValue(text: keyword, selection: TextSelection.collapsed(offset: keyword.length));
+  }
+
+  Timer? _ticker;
+  int _ticks = 0;
+  bool _waiting = false;
+
+  /// 选着 Cit、这一页又在最前面时才问服务器，10 秒一次。
+  void _tick() {
+    final cit = widget.cit;
+    if (cit == null || !widget.controller.cit) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed && state != AppLifecycleState.inactive) return;
+    // 倒计时每秒走一下
+    final waiting = cit.waitSeconds > 0;
+    if (waiting || _waiting) setState(() => _waiting = waiting);
+    if (++_ticks % 10 == 0) unawaited(cit.refresh());
+  }
+
+  void _pollCit() {
+    if (!widget.controller.cit) return;
+    _ticks = 0;
+    unawaited(widget.cit?.refresh());
   }
 
   @override
   void dispose() {
+    _ticker?.cancel();
+    widget.controller.removeListener(_followKeyword);
     input.dispose();
     if (widget.focusNode == null) focus.dispose();
     super.dispose();
@@ -166,17 +219,15 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
     ];
   }
 
-  String sourceLabel(MusicPluginSource source) {
-    final name = source.name.replaceAll('-xm', '');
-    return name;
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.controller, widget.subscriptions]),
+    listenable: Listenable.merge([widget.controller, widget.subscriptions, widget.cit]),
     builder: (context, child) {
       final controller = widget.controller;
       final gutter = pageGutter(context);
+      final notice = controller.cit && widget.cit != null
+          ? citNotice(widget.cit!, onLogin: widget.onLogin, onSponsor: widget.onSponsor)
+          : null;
       final searchSources = [
         for (final source in widget.subscriptions?.sources ?? <MusicPluginSource>[])
           if (source.capabilities.contains('search') && source.id != MusicProvider.gatewayBilibili.sourceId) source,
@@ -186,6 +237,8 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
           (Icons.album_outlined, tr('歌手、专辑与歌单'), widget.onBrowse!),
         if (widget.onAccountLibrary != null)
           (Icons.cloud_outlined, tr('我的平台曲库'), widget.onAccountLibrary!),
+        if (widget.onRecognize != null)
+          (Icons.graphic_eq_rounded, tr('听歌识曲'), widget.onRecognize!),
         if (widget.onVideos != null)
           (Icons.smart_display_outlined, tr('音乐 MV'), widget.onVideos!),
         if (widget.onSubscriptions != null)
@@ -253,73 +306,39 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
                             padding: EdgeInsets.only(left: 6),
                             child: Icon(Icons.search_rounded),
                           ),
-                          suffixIcon: IconButton(
-                            tooltip: tr('搜索'),
-                            onPressed: () =>
-                                unawaited(controller.search(input.text)),
-                            icon: const Icon(Icons.arrow_forward_rounded),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.onRecognize != null)
+                                IconButton(
+                                  tooltip: tr('听歌识曲'),
+                                  onPressed: widget.onRecognize,
+                                  icon: const Icon(Icons.graphic_eq_rounded),
+                                ),
+                              IconButton(
+                                tooltip: tr('搜索'),
+                                onPressed: () =>
+                                    unawaited(controller.search(input.text)),
+                                icon: const Icon(Icons.arrow_forward_rounded),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(height: NekoSpace.md),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final provider in MusicProvider.official)
-                            Padding(
-                              padding: const EdgeInsets.only(right: NekoSpace.sm),
-                              child: ChoiceChip(
-                                label: Text(provider.label),
-                                selected: controller.pluginSource == null && controller.provider == provider,
-                                onSelected: (_) {
-                                  controller.selectProvider(provider);
-                                  unawaited(controller.loadHotSearches());
-                                  controller.suggest(input.text);
-                                },
-                              ),
-                            ),
-                          // 平台和插件音源分两组，否则「酷狗」和「酷狗音乐」并排分不清
-                          if (searchSources.isNotEmpty) ...[
-                            Container(
-                              width: 1,
-                              height: 20,
-                              margin: const EdgeInsets.only(
-                                left: NekoSpace.xs,
-                                right: NekoSpace.md,
-                              ),
-                              color: Theme.of(context).colorScheme.outlineVariant,
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(right: NekoSpace.sm),
-                              child: Text(
-                                tr('音源'),
-                                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                          for (final source in searchSources)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  right: NekoSpace.sm,
-                                ),
-                                child: ChoiceChip(
-                                  label: Text(sourceLabel(source)),
-                                  selected:
-                                      controller.pluginSource?.id == source.id,
-                                  onSelected: (_) {
-                                    controller.selectPlugin(source);
-                                    unawaited(controller.loadHotSearches());
-                                    controller.suggest(input.text);
-                                  },
-                                ),
-                              ),
-                        ],
-                      ),
+                    MusicSourceButton(
+                      controller: controller,
+                      plugins: searchSources,
+                      cit: widget.cit,
+                      onManage: widget.onSubscriptions,
+                      onChanged: () {
+                        unawaited(controller.loadHotSearches());
+                        controller.suggest(input.text);
+                        _pollCit();
+                      },
                     ),
+                    if (controller.cit && notice == null && widget.cit != null) CitUsageBar(cit: widget.cit!),
                     const SizedBox(height: NekoSpace.md),
                     if (input.text.trim().isEmpty)
                       recommendationChips(
@@ -335,7 +354,9 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
                         Icons.north_west_rounded,
                         controller.suggestions,
                       ),
-                    if (controller.loading && controller.songs.isEmpty)
+                    if (notice != null)
+                      const SizedBox.shrink()
+                    else if (controller.loading && controller.songs.isEmpty)
                       const LinearProgressIndicator(),
                     if (controller.error != null)
                       Padding(
@@ -351,7 +372,9 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
                 ),
               ),
             ),
-            if (controller.songs.isEmpty)
+            if (notice != null)
+              SliverFillRemaining(hasScrollBody: false, child: notice)
+            else if (controller.songs.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: controller.keyword.isEmpty && controller.error == null
@@ -409,7 +432,7 @@ class _OnlineSearchPageState extends State<OnlineSearchPage> {
                       subtitle: [
                         song.artist,
                         if (controller.pluginSource == null)
-                          song.provider.label,
+                          song.via == OnlineSong.cit ? 'Cit · ${CitSource.labelOf(song.provider)}' : song.provider.label,
                       ].where((value) => value.isNotEmpty).join(' · '),
                       album: song.album,
                       artwork: song.artwork,

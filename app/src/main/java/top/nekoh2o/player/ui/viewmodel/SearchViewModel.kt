@@ -13,6 +13,7 @@ import top.nekoh2o.player.data.model.ArtistItem
 import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.repo.CitSource
 import top.nekoh2o.player.data.repo.KugouRepository
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.plugins.PluginMusicRepository
@@ -40,9 +41,10 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun getSuggestions(
         query: String,
-        musicSource: String,
+        selected: String,
         onResult: (List<String>) -> Unit
     ) {
+        val musicSource = CitSource.searchSource(selected)
         suggestJob?.cancel()
         if (query.trim().length < 2) {
             onResult(emptyList())
@@ -74,7 +76,9 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     /** 接着上次搜索的后面加载。没取到时还能再试。 */
     suspend fun loadMore(searchType: SearchType, musicSource: String): SearchResult = next(searchType, musicSource)
 
-    private suspend fun next(type: SearchType, source: String): SearchResult = attempt { fetch(type, source, page + 1) }
+    private suspend fun next(type: SearchType, source: String): SearchResult = attempt {
+        fetch(type, CitSource.searchSource(source), page + 1).let { it.copy(songs = CitSource.tag(source, it.songs)) }
+    }
         .onSuccess {
             page++
             searchOffset += it.songs.size + it.artists.size + it.albums.size
@@ -82,6 +86,10 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
         .getOrElse { SearchResult(hasMore = page > 0, error = it.message?.ifBlank { null } ?: tr("搜索没有成功")) }
 
     private suspend fun fetch(type: SearchType, source: String, page: Int): SearchResult = when {
+        CitSource.searchesItself(source) -> {
+            if (type != SearchType.SONG) throw IOException(tr("此音源仅支持单曲搜索"))
+            SearchResult(songs = CitSource.shared.search(source, searchKeyword))
+        }
         PluginStore.isPluginSource(source) -> {
             if (type != SearchType.SONG) throw IOException(tr("此音源仅支持单曲搜索"))
             pluginRepo.search(source, searchKeyword, page).let { SearchResult(songs = it.songs, hasMore = it.hasMore) }
@@ -95,15 +103,16 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 加载推荐歌单和歌曲
      */
-    suspend fun loadRecommendations(musicSource: String): RecommendResult {
+    suspend fun loadRecommendations(selected: String): RecommendResult {
+        val musicSource = CitSource.searchSource(selected)
         if (PluginStore.isPluginSource(musicSource)) return RecommendResult()
         return if (musicSource == "kugou") {
             val songs = runCatching { kgRepo.getRecommendSongs() }.getOrDefault(emptyList())
-            RecommendResult(songs = songs)
+            RecommendResult(songs = CitSource.tag(selected, songs))
         } else {
             val playlists = runCatching { repo.personalizedPlaylists() }.getOrDefault(emptyList())
             val songs = runCatching { repo.recommendSongs() }.getOrDefault(emptyList())
-            RecommendResult(playlists = playlists, songs = songs)
+            RecommendResult(playlists = playlists, songs = CitSource.tag(selected, songs))
         }
     }
 

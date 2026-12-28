@@ -6,38 +6,16 @@ import 'package:path/path.dart' as paths;
 import '../appearance_controller.dart';
 import '../domain/online_music.dart';
 import 'neko_theme.dart';
+import 'wallpaper/wallpaper_page.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
 
 class AppearancePage extends StatelessWidget {
-  const AppearancePage({super.key, required this.controller});
+  const AppearancePage({super.key, required this.controller, this.onPublicLibrary});
   final AppearanceController controller;
 
-  Future<void> pickWallpaper(BuildContext context) async {
-    try {
-      final file = await openFile(
-        acceptedTypeGroups: [
-                XTypeGroup(
-            label: tr('图片'),
-            extensions: ['png', 'jpg', 'jpeg', 'webp'],
-          ),
-        ],
-      );
-      if (file != null) await controller.localWallpaper(file.path);
-    } catch (failure) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              failure is MusicSearchException
-                  ? failure.message
-                  : tr('无法选择图片，请检查文件权限。'),
-            ),
-          ),
-        );
-      }
-    }
-  }
+  /// 打开公开文件库；壁纸库里还没有壁纸时用。
+  final VoidCallback? onPublicLibrary;
 
   Future<void> pickFont(BuildContext context) async {
     try {
@@ -105,10 +83,11 @@ class AppearancePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
+    listenable: Listenable.merge([controller, controller.wallpapers]),
     builder: (context, _) {
+      final wallpapers = controller.wallpapers;
       final hasWallpaper = controller.wallpaper != null;
-      final wallpaperOn = controller.wallpaperEnabled;
+      final wallpaperOn = controller.wallpaperEnabled && hasWallpaper;
       return DetailPage(
         title: tr('主题与背景'),
         children: [
@@ -193,17 +172,26 @@ class AppearancePage extends StatelessWidget {
           ),
           SettingsSection(
             title: tr('窗口背景'),
-            description:
-                tr('随机壁纸只在点击时请求本站；本地图片路径不会上传。') + tr('模糊上限为 20，避免占用过多 GPU。'),
+            description: tr('随机到的壁纸会存在本机，下次先用存着的。模糊上限为 20，避免占用过多显卡；视频壁纸播放时不模糊。'),
             children: [
               SettingsSwitchTile(
                 icon: Icons.wallpaper_rounded,
                 title: tr('壁纸背景'),
-                subtitle: hasWallpaper ? null : tr('先选择一张图片或加载随机壁纸'),
+                subtitle: hasWallpaper ? null : tr('还没有壁纸，到壁纸库里选一张'),
                 value: wallpaperOn,
                 onChanged: hasWallpaper
                     ? (value) => controller.update(showWallpaper: value)
                     : null,
+              ),
+              SettingsTile(
+                icon: Icons.photo_library_outlined,
+                title: tr('壁纸库'),
+                subtitle: tr('本站的壁纸、自己的图片和视频、自动更换'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WallpaperPage(appearance: controller, onPublicLibrary: onPublicLibrary),
+                  ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.all(NekoSpace.lg),
@@ -212,27 +200,24 @@ class AppearancePage extends StatelessWidget {
                   runSpacing: NekoSpace.sm,
                   children: [
                     OutlinedButton.icon(
-                      onPressed: () => pickWallpaper(context),
-                      icon: const Icon(Icons.image_outlined, size: 18),
-                      label:       Text(tr('选择本地图片')),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: controller.busy
-                          ? null
-                          : controller.randomWallpaper,
+                      onPressed: wallpapers.busy ? null : wallpapers.next,
                       icon: const Icon(Icons.shuffle_rounded, size: 18),
-                      label:       Text(tr('随机横屏壁纸')),
+                      label: Text(tr('随机换一张')),
                     ),
                     if (hasWallpaper)
                       TextButton(
-                        onPressed: () =>
-                            controller.update(clearWallpaper: true),
-                        child:       Text(tr('恢复纯色背景')),
+                        onPressed: wallpapers.stop,
+                        child: Text(tr('恢复纯色背景')),
                       ),
                   ],
                 ),
               ),
-              if (controller.busy) const LinearProgressIndicator(),
+              if (wallpapers.busy) LinearProgressIndicator(value: wallpapers.progress),
+              if (wallpapers.error case final message?)
+                Padding(
+                  padding: const EdgeInsets.all(NekoSpace.lg),
+                  child: InlineNotice(message, error: true),
+                ),
               slider(
                 tr('背景遮罩'),
                 controller.mask,

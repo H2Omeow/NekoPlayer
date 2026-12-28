@@ -14,6 +14,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'fakes.dart';
 import 'festival_fakes.dart';
+import 'local_fakes.dart';
 import 'social_fakes.dart';
 
 /// 能搜歌、能取歌词的音乐平台。
@@ -153,6 +154,36 @@ void main() {
     expect([for (final line in lines!) (line.time, line.text)], [(const Duration(milliseconds: 12500), '第一句')]);
     final none = await tester.runAsync(() => lyricsOf(player, Track(path: '${folder.path}/没有.flac', title: '没有', artist: '')));
     expect(none, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('扫描到的歌也认旁边的歌词；不在这台电脑上的不给选', (tester) async {
+    await open(tester);
+    final folder = Directory.systemTemp.createTempSync('neko-midnight');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    File('${folder.path}/歌.flac').writeAsStringSync('x');
+    File('${folder.path}/歌.lrc').writeAsStringSync('[00:12.50]第一句');
+    final here = Track.fromLocal(localSong(1, title: '屋顶上的夏天'));
+    final away = Track.fromLocal(localSong(2, title: '海边录音'));
+    player.locate = (fingerprint) => fingerprint == here.local!.fingerprint ? '${folder.path}/歌.flac' : null;
+    final lines = await tester.runAsync(() => lyricsOf(player, here));
+    expect([for (final line in lines!) line.text], ['第一句']);
+    final list = player.playlists.single.id;
+    for (final track in [here, away]) {
+      player.toggleFavorite(track);
+      player.addToPlaylist(list, track);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('屋顶上的夏天'), findsOneWidget);
+    expect(find.text('海边录音'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, '通勤路上'));
+    await tester.pumpAndSettle();
+    expect(find.text('屋顶上的夏天'), findsOneWidget);
+    expect(find.text('海边录音'), findsNothing);
+    await tester.enterText(find.byType(TextField), '猫耳机');
+    await tester.pumpAndSettle();
+    expect(find.text('屋顶上的夏天'), findsOneWidget);
+    expect(find.text('海边录音'), findsNothing);
     await close(tester);
   });
 

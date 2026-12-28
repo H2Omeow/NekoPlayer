@@ -2,8 +2,10 @@ package top.nekoh2o.player.ui.social
 
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -29,6 +32,7 @@ import top.nekoh2o.player.data.social.SocialProfile
 import top.nekoh2o.player.data.social.SocialScope
 import top.nekoh2o.player.data.social.SocialSong
 import top.nekoh2o.player.data.social.SocialVisibility
+import top.nekoh2o.player.data.social.socialTime
 import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.ui.components.AvatarFrame
 import top.nekoh2o.player.ui.components.EmptyState
@@ -36,9 +40,6 @@ import top.nekoh2o.player.ui.components.NekoChip
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** 头像，戴了头像框就画上。 */
 @Composable
@@ -70,17 +71,26 @@ internal fun SongLine(song: SocialSong, modifier: Modifier = Modifier, detail: S
     modifier = modifier
 )
 
-/** 公开的歌单，点一下打开。 */
+/** 歌单，点一下打开。[detail] 是第二行，不给就是歌曲数和简介。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PlaylistLine(playlist: SocialPlaylist, onOpen: () -> Unit) = CoverLine(
-    cover = playlist.cover,
-    title = playlist.name,
-    subtitle = listOfNotNull(
+internal fun PlaylistLine(
+    playlist: SocialPlaylist,
+    detail: String = listOfNotNull(
         tr("{count} 首歌曲", "count" to playlist.count),
         playlist.description.takeIf { it.isNotBlank() }
     ).joinToString(" · "),
-    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(NekoRadius.cover)).clickable(onClick = onOpen),
-    placeholder = Icons.AutoMirrored.Filled.QueueMusic
+    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onLongClick: (() -> Unit)? = null,
+    onOpen: () -> Unit
+) = CoverLine(
+    cover = playlist.cover,
+    title = playlist.name,
+    subtitle = detail,
+    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(NekoRadius.cover))
+        .combinedClickable(onLongClick = onLongClick, onClick = onOpen),
+    placeholder = Icons.AutoMirrored.Filled.QueueMusic,
+    subtitleColor = detailColor
 )
 
 @Composable
@@ -89,7 +99,8 @@ private fun CoverLine(
     title: String,
     subtitle: String,
     modifier: Modifier,
-    placeholder: ImageVector = Icons.Filled.MusicNote
+    placeholder: ImageVector = Icons.Filled.MusicNote,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Artwork(cover, size = 44.dp, thumbnail = 120, placeholder = placeholder)
@@ -99,7 +110,7 @@ private fun CoverLine(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -140,9 +151,9 @@ internal fun ListeningCard(social: SocialViewModel, entry: SocialListening, modi
     }
 }
 
-/** 列表里的一个人：点开主页，右边关注。 */
+/** 列表里的一个人：点开主页，右边关注。[detail] 是第二行，不给就是简介。 */
 @Composable
-internal fun PersonRow(social: SocialViewModel, state: SocialUiState, person: SocialProfile) {
+internal fun PersonRow(social: SocialViewModel, state: SocialUiState, person: SocialProfile, detail: String? = null) {
     Row(
         Modifier.fillMaxWidth().clickable { social.openProfile(person.id) }
             .padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm),
@@ -158,7 +169,7 @@ internal fun PersonRow(social: SocialViewModel, state: SocialUiState, person: So
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                person.bio.ifBlank { "@${person.username}" },
+                detail ?: person.bio.ifBlank { "@${person.username}" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -246,10 +257,4 @@ internal fun visibilityChoices() = listOf(
     SocialVisibility.EVERYONE to tr("所有人")
 )
 
-internal fun shortTime(timestamp: Long): String {
-    if (timestamp <= 0) return ""
-    val date = Date(timestamp)
-    val day = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
-    val sameDay = day.format(date) == day.format(Date())
-    return SimpleDateFormat(if (sameDay) "HH:mm" else "MM/dd HH:mm", Locale.getDefault()).format(date)
-}
+internal fun shortTime(timestamp: Long): String = socialTime(timestamp)

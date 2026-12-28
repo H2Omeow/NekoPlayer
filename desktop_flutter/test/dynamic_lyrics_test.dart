@@ -9,9 +9,9 @@ import 'package:nekoplayer_desktop/dynamic_lyrics.dart';
 class LyricsTestBundle extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async {
-    if (key != 'assets/lyric_engine/index.html' &&
-        key != 'assets/lyric_engine/host.js' &&
-        key != 'assets/fonts/NotoSansCJKsc-Regular.otf') {
+    if (key != 'packages/shared_assets/assets/lyric_engine/index.html' &&
+        key != 'packages/shared_assets/assets/lyric_engine/host.js' &&
+        key != 'packages/shared_assets/assets/fonts/NotoSansCJKsc-Regular.otf') {
       throw StateError('Missing asset');
     }
     return ByteData.sublistView(Uint8List.fromList(utf8.encode(key)));
@@ -199,7 +199,7 @@ void main() {
       expect(response.headers.value('access-control-allow-origin'), isNull);
       expect(
         await utf8.decoder.bind(response).join(),
-        'assets/lyric_engine/index.html',
+        'packages/shared_assets/assets/lyric_engine/index.html',
       );
       final script = await request(uri.resolve('host.js'));
       expect(script.headers.contentType!.mimeType, 'text/javascript');

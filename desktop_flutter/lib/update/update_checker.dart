@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../diagnostics/app_info.dart';
+import '../domain/cpu_architecture.dart';
 
 /// 检查更新：读 GitHub 上最新的正式版（不含预发布和草稿），与当前版本比较。
 ///
@@ -270,8 +271,9 @@ class ReleaseInfo {
     source: source,
     assets: [
       for (final kind in UpdatePackageKind.values)
-        for (final arm64 in const [false, true])
-          ReleaseAsset(name: kind.fileName(tag, arm64: arm64)),
+        for (final architecture in CpuArchitecture.values)
+          if (kind.supports(architecture))
+            ReleaseAsset(name: kind.fileName(tag, architecture)),
     ],
   );
 }
@@ -344,8 +346,11 @@ class _ParsedVersion {
 /// 安装包的种类，对应当前这份软件的安装方式。
 enum UpdatePackageKind {
   windowsSetup('windows', '-setup.exe'),
+  windowsPortable('windows', '-portable.zip'),
   deb('linux', '.deb'),
   rpm('linux', '.rpm'),
+  pacman('linux', '.pkg.tar.zst'),
+  appImage('linux', '.AppImage'),
   tarball('linux', '.tar.gz');
 
   const UpdatePackageKind(this.platform, this.suffix);
@@ -353,18 +358,22 @@ enum UpdatePackageKind {
   final String suffix;
 
   /// 发布流程的命名规则，如 `NekoPlayer-v1.6.0-linux-x64.deb`。
-  String fileName(String tag, {required bool arm64}) =>
-      'NekoPlayer-$tag-$platform-${arm64 ? 'arm64' : 'x64'}$suffix';
+  String fileName(String tag, CpuArchitecture architecture) =>
+      'NekoPlayer-$tag-$platform-${architecture.name}$suffix';
+
+  /// 安装程序本身是 x86 的，在 32 位 ARM 的 Windows 上跑不起来，那边只发压缩包。
+  bool supports(CpuArchitecture architecture) =>
+      this != windowsSetup || architecture != CpuArchitecture.arm;
 }
 
 /// 这个版本里适合本机的安装包；没有时返回 null，改为打开发布页。
 ReleaseAsset? packageAsset(
   ReleaseInfo release,
-  UpdatePackageKind kind, {
-  required bool arm64,
-}) {
+  UpdatePackageKind kind,
+  CpuArchitecture architecture,
+) {
   if (!isSafeTag(release.tagName)) return null;
-  final name = kind.fileName(release.tagName, arm64: arm64);
+  final name = kind.fileName(release.tagName, architecture);
   return release.assets.where((asset) => asset.name == name).firstOrNull;
 }
 
@@ -694,6 +703,7 @@ class UpdatePreferences {
     this.ignoredVersion = '',
     this.source = updateSourceAuto,
     this.customMirror = '',
+    this.hotfix,
   });
 
   final bool autoCheck;
@@ -707,6 +717,9 @@ class UpdatePreferences {
   /// 自定义镜像前缀（已规整，以 `/` 结尾）；未填写时为空。
   final String customMirror;
 
+  /// 「热更新」开关；还没问过用户时为 null。
+  final bool? hotfix;
+
   /// 按当前设置要尝试的源。
   List<UpdateSource> get sources => updateSourcesFor(source, customMirror);
 
@@ -715,11 +728,13 @@ class UpdatePreferences {
     String? ignoredVersion,
     String? source,
     String? customMirror,
+    bool? hotfix,
   }) => UpdatePreferences(
     autoCheck: autoCheck ?? this.autoCheck,
     ignoredVersion: ignoredVersion ?? this.ignoredVersion,
     source: source ?? this.source,
     customMirror: customMirror ?? this.customMirror,
+    hotfix: hotfix ?? this.hotfix,
   );
 
   String encode() => jsonEncode({
@@ -727,6 +742,7 @@ class UpdatePreferences {
     'ignoredVersion': ignoredVersion,
     'source': source,
     'customMirror': customMirror,
+    'hotfix': ?hotfix,
   });
 
   /// 读不出来时按默认值（自动检查开启、更新源自动）处理。
@@ -747,6 +763,7 @@ class UpdatePreferences {
         customMirror: json['customMirror'] is String
             ? normalizeMirrorPrefix(json['customMirror'] as String) ?? ''
             : '',
+        hotfix: json['hotfix'] is bool ? json['hotfix'] as bool : null,
       );
     } catch (_) {
       return const UpdatePreferences();

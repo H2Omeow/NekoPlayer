@@ -76,7 +76,8 @@ fun NewYearHome(
             onOpen = { target ->
                 val today = time.moment()?.date
                 if (target == NewYearPage.LOT && today != null && lot?.day != today) {
-                    lot = NewYearLots.draw(today, state.favorites, state.history).also { store.lot = it }
+                    lot = NewYearLots.draw(today, vm.localMedia.here(state.favorites), vm.localMedia.here(state.history))
+                        .also { store.lot = it }
                 }
                 page = target
             }

@@ -9,6 +9,8 @@ import top.nekoh2o.player.data.plugins.PluginStore
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.LocalStore
 import top.nekoh2o.player.data.store.SettingsStore
+import top.nekoh2o.player.hotfix.Hotfix
+import top.nekoh2o.player.update.UpdateManager
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,7 +28,7 @@ object DiagnosticsReporter {
             @Suppress("DEPRECATION")
             info.versionCode.toLong()
         }
-        "${info.versionName.orEmpty()} ($code)"
+        if (Hotfix.running.isEmpty()) "${info.versionName.orEmpty()} ($code)" else Hotfix.running
     }.getOrDefault("unknown")
 
     fun build(context: Context): String {
@@ -44,11 +46,12 @@ object DiagnosticsReporter {
             appendLine("NekoPlayer diagnostics export")
             appendLine("exported: ${timestamp()}")
             appendLine("version: ${versionName(app)}")
+            if (Hotfix.running.isNotEmpty()) appendLine("installed: ${UpdateManager.installedVersion(app)}")
             appendLine("package: ${app.packageName}")
             appendLine("platform: android")
             appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
             appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("abis: ${Build.SUPPORTED_ABIS.joinToString()}")
+            appendLine("abis: ${abis()}")
             appendLine("locale: ${Locale.getDefault().toLanguageTag()}")
             appendLine("timezone: ${TimeZone.getDefault().id}")
             appendLine("screen: ${metrics.widthPixels}x${metrics.heightPixels} @ ${metrics.density}")
@@ -105,4 +108,9 @@ object DiagnosticsReporter {
             AppLog.redact(String(input.readBytes(), Charsets.UTF_8))
         }
     }.getOrElse { "读取失败：${it.message}" }
+
+    @Suppress("DEPRECATION")
+    private fun abis(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) Build.SUPPORTED_ABIS.joinToString()
+        else listOf(Build.CPU_ABI, Build.CPU_ABI2).filter { it.isNotEmpty() }.joinToString()
 }

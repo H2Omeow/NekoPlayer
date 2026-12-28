@@ -445,7 +445,7 @@ class _SearchClient extends FakeBiliClient {
   }
 
   @override
-  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank'}) async {
+  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank', int duration = 0}) async {
     words.add(keyword);
     return found;
   }

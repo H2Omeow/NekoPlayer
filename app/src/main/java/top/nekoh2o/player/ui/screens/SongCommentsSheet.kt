@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,58 +47,83 @@ import top.nekoh2o.player.ui.theme.NekoSpace
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SongCommentsSheet(song: Song, onOpenProfile: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
-    val sources = listOf("netease" to tr("网易云"), "kugou" to tr("酷狗"), "site" to tr("本站"))
-    var source by remember(song) {
-        mutableStateOf(if (song.source == "netease" || song.source == "kugou") song.source else "site")
-    }
+fun SongCommentsSheet(
+    song: Song,
+    onOpenProfile: ((String) -> Unit)? = null,
+    onReport: ((commentId: String) -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
     NekoBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .padding(horizontal = NekoSpace.lg)
+        SongComments(
+            song, Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+            onOpenProfile = onOpenProfile, onReport = onReport
+        )
+    }
+}
+
+/** 一首歌在几个平台上的评论。[site] 为真时先看本站的。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SongComments(
+    song: Song,
+    modifier: Modifier = Modifier,
+    site: Boolean = false,
+    onOpenProfile: ((String) -> Unit)?,
+    onReport: ((commentId: String) -> Unit)?
+) {
+    val sources = listOf("netease" to tr("网易云"), "kugou" to tr("酷狗"), "site" to tr("本站"))
+    var source by rememberSaveable(song.source, song.id) {
+        mutableStateOf(if (!site && (song.source == "netease" || song.source == "kugou")) song.source else "site")
+    }
+    Column(modifier.padding(horizontal = NekoSpace.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NekoSpace.md)) {
+            Artwork(song.pc, size = 44.dp, thumbnail = 120)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    song.nm,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    song.ar,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.height(NekoSpace.sm))
+        PrimaryTabRow(
+            selectedTabIndex = sources.indexOfFirst { it.first == source }.coerceAtLeast(0),
+            containerColor = Color.Transparent
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NekoSpace.md)) {
-                Artwork(song.pc, size = 44.dp, thumbnail = 120)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        song.nm,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        song.ar,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            sources.forEach { (id, label) ->
+                NekoTab(label, source == id) { source = id }
             }
-            Spacer(Modifier.height(NekoSpace.sm))
-            PrimaryTabRow(
-                selectedTabIndex = sources.indexOfFirst { it.first == source }.coerceAtLeast(0),
-                containerColor = Color.Transparent
-            ) {
-                sources.forEach { (id, label) ->
-                    NekoTab(label, source == id) { source = id }
-                }
-            }
-            key(song.source, song.id, source, CookieStore.kgPlatformValue()) {
-                // 只有本站评论的用户是 NekoPlayer 账号，能打开主页
-                CommentContent(song, source, Modifier.weight(1f), onOpenProfile.takeIf { source == "site" })
-            }
+        }
+        key(song.source, song.id, source, CookieStore.kgPlatformValue()) {
+            // 只有本站评论的用户是 NekoPlayer 账号，能打开主页、能举报
+            CommentContent(
+                song, source, Modifier.weight(1f),
+                onOpenProfile.takeIf { source == "site" }, onReport.takeIf { source == "site" }
+            )
         }
     }
 }
 
 @Composable
-private fun CommentContent(original: Song, source: String, modifier: Modifier, onOpenProfile: ((String) -> Unit)?) {
+private fun CommentContent(
+    original: Song,
+    source: String,
+    modifier: Modifier,
+    onOpenProfile: ((String) -> Unit)?,
+    onReport: ((commentId: String) -> Unit)?
+) {
     val repository = remember { CommentsRepository() }
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<Song?>(if (source == "site" || source == original.source) original else null) }
@@ -291,7 +317,8 @@ private fun CommentContent(original: Song, source: String, modifier: Modifier, o
                         onLike = { mutate { repository.like(source, target!!, comment, rootPage ?: page) } },
                         onReply = { reply = comment },
                         onOpenThread = { rootPage = page; thread = comment; reply = null },
-                        onDelete = { deleteTarget = comment }
+                        onDelete = { deleteTarget = comment },
+                        onReport = onReport?.takeIf { account.isNotBlank() && !comment.owned && !comment.deleted }?.let { { it(comment.id) } }
                     )
                 }
                 if (page.more) {
@@ -440,7 +467,8 @@ private fun CommentCard(
     onLike: () -> Unit,
     onReply: () -> Unit,
     onOpenThread: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onReport: (() -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -551,6 +579,17 @@ private fun CommentCard(
                         )
                     }
                     Spacer(Modifier.weight(1f))
+                    if (onReport != null) {
+                        Text(
+                            tr("举报"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onReport)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
                     if (source != "kugou" && comment.owned && !comment.deleted) {
                         Icon(
                             Icons.Filled.Delete,

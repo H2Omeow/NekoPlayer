@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../desktop_integration.dart';
+import 'overlay_style_page.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/settings_list.dart';
 
@@ -22,7 +23,7 @@ class DesktopSettingsPage extends StatelessWidget {
           SettingsSection(
             title: tr('桌面歌词'),
             description: integration.positioningAvailable
-                ? tr('未锁定时拖动歌词窗口即可移动，双击切换播放 / 暂停。开关、锁定、字号和透明度在重启后保留。')
+                ? tr('没锁定时拖动歌词窗口就能移动，双击播放或暂停。')
                 : tr('当前窗口系统不开放自由定位，置顶、位置与鼠标穿透效果受桌面合成器限制。'),
             children: [
               SettingsSwitchTile(
@@ -90,31 +91,15 @@ class DesktopSettingsPage extends StatelessWidget {
                           integration.configureOverlay(showControls: value)
                     : null,
               ),
-              SettingsControlTile(
-                title: tr('字号'),
-                value: '${integration.fontSize.round()}',
-                child: Slider(
-                  min: 18,
-                  max: 64,
-                  divisions: 46,
-                  value: integration.fontSize,
-                  onChanged: lyrics
-                      ? (value) => integration.configureOverlay(size: value)
-                      : null,
-                ),
-              ),
-              SettingsControlTile(
-                title: tr('不透明度'),
-                value: '${(integration.opacity * 100).round()}%',
-                child: Slider(
-                  min: .25,
-                  max: 1,
-                  divisions: 15,
-                  value: integration.opacity,
-                  onChanged: lyrics
-                      ? (value) => integration.configureOverlay(alpha: value)
-                      : null,
-                ),
+              SettingsTile(
+                icon: Icons.format_color_text_rounded,
+                title: tr('歌词外观'),
+                subtitle: tr('颜色、描边、背景、字体、大小和位置'),
+                onTap: lyrics
+                    ? () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => OverlayStylePage(integration: integration)),
+                      )
+                    : null,
               ),
             ],
           ),

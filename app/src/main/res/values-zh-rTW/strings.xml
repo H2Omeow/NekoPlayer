@@ -1,4 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NekoPlayer</string>
+    <string name="widget_player">播放器</string>
+    <string name="widget_player_description">正在放的歌，可以暫停、切歌和收藏；拉高一格會多出歌詞和進度</string>
+    <string name="widget_lyrics">歌詞</string>
+    <string name="widget_lyrics_description">正在唱的歌詞，拉大可以多看幾句</string>
+    <string name="widget_shortcuts">快捷入口</string>
+    <string name="widget_shortcuts_description">每日推薦、我的收藏、搜尋和聽歌識曲</string>
+    <string name="widget_stats">今日統計</string>
+    <string name="widget_stats_description">今天聽了多久，還有最近 7 天的變化</string>
+    <string name="widget_favorite">收藏</string>
+    <string name="widget_previous">上一首</string>
+    <string name="widget_next">下一首</string>
+    <string name="widget_daily">每日推薦</string>
+    <string name="widget_favorites">我的收藏</string>
+    <string name="widget_search">搜尋</string>
+    <string name="widget_recognize">聽歌識曲</string>
+    <string name="widget_today">今天聽了</string>
+    <string name="widget_sample_title">歌名</string>
+    <string name="widget_sample_artist">歌手</string>
+    <string name="widget_sample_before">上一句歌詞</string>
+    <string name="widget_sample_line">正在唱的這一句</string>
+    <string name="widget_sample_after">下一句歌詞</string>
+    <string name="widget_sample_time">1 小時 26 分</string>
+    <string name="widget_sample_top">最近聽得最多：歌名</string>
+    <string name="tile_play">播放 / 暫停</string>
+    <string name="tile_lyrics">懸浮歌詞</string>
+    <string name="tile_sleep">定時關閉</string>
 </resources>

@@ -11,10 +11,14 @@ import '../neko_theme.dart';
 import '../widgets/page_layout.dart';
 import '../widgets/horizontal_shelf.dart';
 import '../widgets/still_image.dart';
+import 'live/live_home.dart';
+import 'video_feedback_menu.dart';
+import 'video_home_feed.dart';
 import 'video_hub.dart';
 import 'video_login_dialog.dart';
 import 'video_mine_page.dart';
 import 'video_search_page.dart';
+import 'video_skeletons.dart';
 import 'video_widgets.dart';
 
 /// 视频模块首页：搜索 + 推荐/热门/关注 + 双列封面墙。
@@ -31,25 +35,9 @@ class VideoPage extends StatefulWidget {
 class _VideoPageState extends State<VideoPage> {
   VideoHub get hub => widget.hub;
   BiliClient get client => hub.client;
-  final searchController = TextEditingController();
-  final scrollController = ScrollController();
-
-  List<BiliVideo> items = const [];
-  String keyword = '';
-  String order = 'totalrank';
-  /// 首页分区：推荐 / 音乐现场 / MV / 知识 / 关注。
-  static const feedKinds = <String, String>{
-    'recommend': '推荐',
-    'live': '音乐现场',
-    'mv': 'MV',
-    'knowledge': '知识',
-    'following': '关注',
-  };
-  String feed = 'recommend';
-  bool loading = false;
-  bool hasMore = true;
-  String? error;
-  int page = 1;
+  VideoHomeFeed get home => hub.home;
+  late final scrollController = ScrollController(initialScrollOffset: home.offset);
+  final _live = GlobalKey<LiveHomeState>();
   BiliAccount account = BiliAccount.guest;
   StreamSubscription<BiliAccount>? accountSub;
   VideoSettingsStore? store;
@@ -75,106 +63,47 @@ class _VideoPageState extends State<VideoPage> {
       final loginChanged = next.isLogin != account.isLogin;
       setState(() => account = next);
       // 登录或退出后，「关注」分区的内容完全不同，立即重新拉取
-      if (loginChanged && feed == 'following' && keyword.isEmpty) unawaited(_load(reset: true));
+      if (loginChanged && home.kind == 'following') unawaited(home.load(reset: true));
     });
     scrollController.addListener(_onScroll);
-    unawaited(_load(reset: true));
+    home
+      ..open()
+      ..addListener(_onFeed);
+    hub.local.addListener(_onHidden);
   }
+
+  void _onHidden() => setState(() {});
 
   @override
   void dispose() {
+    home.removeListener(_onFeed);
+    hub.local.removeListener(_onHidden);
     accountSub?.cancel();
-    searchController.dispose();
     scrollController.dispose();
     super.dispose();
   }
 
+  void _onFeed() {
+    setState(() {});
+    // 换了一批，从头看起
+    if (home.items.isEmpty && scrollController.hasClients) scrollController.jumpTo(0);
+    // 窗口很高时一页填不满，滚动条不会动，要主动接着加载
+    if (!home.loading) WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
+  }
+
   void _onScroll() {
-    // 翻页出错后不再随滚动自动重试（否则会一直打接口），由页脚的「重试」触发
-    if (!mounted || !scrollController.hasClients || loading || !hasMore || error != null) return;
+    if (!mounted || !scrollController.hasClients) return;
     final position = scrollController.position;
-    if (position.pixels > position.maxScrollExtent - 480) {
-      unawaited(_load(reset: false));
-    }
-  }
-
-  /// 每次「重新加载」都换一个代号；旧请求回来时发现代号对不上就丢弃，
-  /// 这样加载途中切换分区不会被忽略，旧分区的结果也不会落到新分区下面。
-  int _generation = 0;
-
-  Future<void> _load({required bool reset}) async {
-    if (loading && !reset) return;
-    final generation = reset ? ++_generation : _generation;
-    if (reset) {
-      page = 1;
-      setState(() {
-        loading = true;
-        hasMore = true;
-        error = null;
-        items = const [];
-      });
-    } else {
-      setState(() {
-        loading = true;
-        error = null;
-      });
-    }
-    try {
-      final List<BiliVideo> next;
-      final trimmed = keyword.trim();
-      if (trimmed.isNotEmpty) {
-        next = await client.search(trimmed, page: page, order: order);
-      } else {
-        switch (feed) {
-          case 'live':
-            next = await client.search('音乐现场', page: page, order: order);
-          case 'mv':
-            next = await client.search('MV 音乐', page: page, order: order);
-          case 'knowledge':
-            next = await client.search('知识', page: page, order: order);
-          case 'following':
-            next = await client.followingVideos(page: page);
-          default:
-            next = await client.popular(page: page);
-        }
-      }
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        final before = reset ? 0 : items.length;
-        items = reset
-            ? next
-            : {
-                for (final item in [...items, ...next]) item.bvid: item,
-              }.values.toList(growable: false);
-        // 没有带来任何新视频就是到底了，否则滚动到底会无限请求同一页
-        hasMore = next.isNotEmpty && items.length > before;
-        page = page + 1;
-        loading = false;
-        error = null;
-      });
-      // 窗口很高时一页填不满，滚动条不会动，要主动接着加载
-      WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
-    } catch (failure) {
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        loading = false;
-        error = failure is BiliException && failure.restricted
-            ? tr('B 站暂时限制了访问，登录后再试')
-            : tr('加载失败：') + failure.toString();
-      });
-    }
-  }
-
-  void _submit(String value) {
-    keyword = value.trim();
-    scrollController.jumpTo(0);
-    unawaited(_load(reset: true));
+    if (home.items.isNotEmpty) home.offset = position.pixels;
+    // 翻页出错后不再随滚动自动重试（否则会一直打接口），由页脚的「重试」触发
+    if (home.loading || !home.hasMore || home.error != null) return;
+    if (position.pixels > position.maxScrollExtent - 480) unawaited(home.load(reset: false));
   }
 
   void _openSearch() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => VideoSearchPage(hub: hub, initialQuery: keyword),
+        builder: (_) => VideoSearchPage(hub: hub),
       ),
     );
   }
@@ -216,19 +145,7 @@ class _VideoPageState extends State<VideoPage> {
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(width: NekoSpace.lg),
-                Expanded(
-                  child: _SearchField(
-                    controller: searchController,
-                    readOnly: true,
-                    onTap: _openSearch,
-                    onSubmitted: _submit,
-                    onClear: () {
-                      searchController.clear();
-                      keyword = '';
-                      unawaited(_load(reset: true));
-                    },
-                  ),
-                ),
+                Expanded(child: _SearchField(onTap: _openSearch)),
                 const SizedBox(width: NekoSpace.md),
                 InkWell(
                   borderRadius: BorderRadius.circular(999),
@@ -263,23 +180,24 @@ class _VideoPageState extends State<VideoPage> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final entry in feedKinds.entries) ...[
+                        for (final entry in VideoHomeFeed.kinds.entries) ...[
                           _Chip(
                             label: tr(entry.value),
-                            selected: feed == entry.key && keyword.isEmpty,
+                            selected: home.kind == entry.key,
                             onTap: () {
-                              if (feed == entry.key && keyword.isEmpty && items.isNotEmpty) {
+                              if (home.streaming && entry.key == home.kind) {
+                                _live.currentState?.toTop();
+                                return;
+                              }
+                              if (home.kind == entry.key && home.items.isNotEmpty) {
                                 // 再点一次当前分区 = 回到顶部
                                 if (scrollController.hasClients) {
                                   scrollController.animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
                                 }
                                 return;
                               }
-                              feed = entry.key;
-                              keyword = '';
-                              searchController.clear();
                               if (scrollController.hasClients) scrollController.jumpTo(0);
-                              unawaited(_load(reset: true));
+                              home.show(entry.key);
                             },
                           ),
                           const SizedBox(width: NekoSpace.sm),
@@ -289,7 +207,7 @@ class _VideoPageState extends State<VideoPage> {
                   ),
                 ),
                 IconButton(
-                  onPressed: loading ? null : () => unawaited(_load(reset: true)),
+                  onPressed: home.loading ? null : home.refresh,
                   icon: const Icon(Icons.refresh, size: 18),
                   tooltip: tr('刷新'),
                   visualDensity: VisualDensity.compact,
@@ -303,14 +221,19 @@ class _VideoPageState extends State<VideoPage> {
             ),
           ),
           const SizedBox(height: NekoSpace.sm),
-          Expanded(child: _buildGrid(context)),
+          Expanded(
+            child: home.streaming
+                ? LiveHome(key: _live, hub: hub, placeholder: const VideoCardSkeleton())
+                : _buildGrid(context),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildEmpty(BuildContext context) {
-    final following = feed == 'following' && keyword.isEmpty;
+    final following = home.kind == 'following';
+    final error = home.error;
     if (following && !account.isLogin) {
       return _EmptyState(
         icon: Icons.subscriptions_outlined,
@@ -327,8 +250,8 @@ class _VideoPageState extends State<VideoPage> {
     if (error != null) {
       return _EmptyState(
         icon: Icons.cloud_off_outlined,
-        title: error!,
-        action: FilledButton.tonal(onPressed: () => _load(reset: true), child: Text(tr('重试'))),
+        title: error,
+        action: FilledButton.tonal(onPressed: () => home.load(reset: true), child: Text(tr('重试'))),
       );
     }
     return _EmptyState(
@@ -340,6 +263,10 @@ class _VideoPageState extends State<VideoPage> {
   Widget _buildGrid(BuildContext context) {
     final gutter = pageGutter(context);
     final colors = Theme.of(context).colorScheme;
+    // 推荐类的分区去掉不想看的；关注是自己要看的，不动
+    final suggested = home.kind != 'following';
+    final loading = home.loading;
+    final items = suggested ? hub.local.visible(home.items) : home.items;
     final firstLoad = items.isEmpty && loading;
     if (items.isEmpty && !loading) return _buildEmpty(context);
     return NotificationListener<ScrollMetricsNotification>(
@@ -351,7 +278,7 @@ class _VideoPageState extends State<VideoPage> {
       child: CustomScrollView(
         controller: scrollController,
         slivers: [
-          if (keyword.isEmpty) SliverToBoxAdapter(child: _ContinueWatching(hub: hub, store: store!, gutter: gutter)),
+          SliverToBoxAdapter(child: _ContinueWatching(hub: hub, store: store!, gutter: gutter)),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(gutter, NekoSpace.sm, gutter, NekoSpace.lg),
             sliver: SliverLayoutBuilder(
@@ -359,13 +286,16 @@ class _VideoPageState extends State<VideoPage> {
                 gridDelegate: videoGridDelegate(context, constraints.crossAxisExtent),
                 delegate: firstLoad
                     // 首屏用占位卡片代替转圈，内容出来时版面不跳动
-                    ? SliverChildBuilderDelegate((context, index) => const _VideoCardSkeleton(), childCount: 12)
+                    ? SliverChildBuilderDelegate((context, index) => const VideoCardSkeleton(), childCount: 12)
                     : SliverChildBuilderDelegate(
-                        (context, index) => VideoGridCard(
-                          video: items[index],
-                          hub: hub,
-                          onTap: () => hub.openVideo(context, items[index]),
-                        ),
+                        (context, index) {
+                          final card = VideoGridCard(
+                            video: items[index],
+                            hub: hub,
+                            onTap: () => hub.openVideo(context, items[index]),
+                          );
+                          return suggested ? VideoFeedbackScope(child: card) : card;
+                        },
                         childCount: items.length,
                       ),
               ),
@@ -378,13 +308,13 @@ class _VideoPageState extends State<VideoPage> {
                 child: Center(
                   child: loading
                       ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                      : error != null
+                      : home.error != null
                           ? TextButton.icon(
-                              onPressed: () => unawaited(_load(reset: false)),
+                              onPressed: () => unawaited(home.load(reset: false)),
                               icon: const Icon(Icons.refresh, size: 16),
                               label: Text(tr('加载失败，点击重试')),
                             )
-                          : !hasMore
+                          : !home.hasMore
                               ? Text(
                                   tr('— 已经到底啦 —'),
                                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
@@ -487,54 +417,11 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-/// 首屏加载时的占位卡片，尺寸与 [VideoGridCard] 一致。
-class _VideoCardSkeleton extends StatelessWidget {
-  const _VideoCardSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final fill = Theme.of(context).colorScheme.surfaceContainerHigh;
-    Widget bar(double widthFactor) => FractionallySizedBox(
-          widthFactor: widthFactor,
-          child: Container(
-            height: 12,
-            decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(4)),
-          ),
-        );
-    return ExcludeSemantics(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Container(
-              decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(NekoRadius.card)),
-            ),
-          ),
-          const SizedBox(height: 10),
-          bar(0.92),
-          const SizedBox(height: 8),
-          bar(0.55),
-        ],
-      ),
-    );
-  }
-}
-
+/// 看着是搜索框，点了进搜索页。
 class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.onSubmitted,
-    required this.onClear,
-    this.readOnly = false,
-    this.onTap,
-  });
+  const _SearchField({required this.onTap});
 
-  final TextEditingController controller;
-  final ValueChanged<String> onSubmitted;
-  final VoidCallback onClear;
-  final bool readOnly;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -542,23 +429,13 @@ class _SearchField extends StatelessWidget {
     return SizedBox(
       height: 38,
       child: TextField(
-        controller: controller,
-        readOnly: readOnly,
+        readOnly: true,
         onTap: onTap,
-        textInputAction: TextInputAction.search,
-        onSubmitted: onSubmitted,
         style: Theme.of(context).textTheme.bodyMedium,
         decoration: InputDecoration(
           hintText: tr('搜索视频、UP 主，或直接粘贴 BV 号'),
           hintStyle: TextStyle(color: colors.onSurfaceVariant.withValues(alpha: 0.8), fontSize: 13),
           prefixIcon: const Icon(Icons.search, size: 18),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close, size: 16),
-                  onPressed: onClear,
-                  tooltip: tr('清除'),
-                ),
           filled: true,
           fillColor: colors.surfaceContainerHigh,
           contentPadding: EdgeInsets.zero,
@@ -587,12 +464,4 @@ class _Chip extends StatelessWidget {
     showCheckmark: false,
     onSelected: (_) => onTap(),
   );
-}
-
-/// 视频页骨架状态：还没加载时给个占位，避免首帧闪白。
-class VideoPagePlaceholder extends StatelessWidget {
-  const VideoPagePlaceholder({super.key});
-
-  @override
-  Widget build(BuildContext context) => Container(color: NekoPalette.of(context).canvas);
 }

@@ -11,6 +11,7 @@ import '../neko_theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/page_layout.dart';
+import '../widgets/settings_list.dart';
 import 'library_actions.dart';
 
 enum CollectionKind { local, favorites, recent, playlist }
@@ -128,7 +129,7 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([player, player.engine.status]),
+    listenable: Listenable.merge([player, player.engine.status, widget.actions.local?.library]),
     builder: (context, _) {
       if (widget.kind == CollectionKind.playlist && playlist == null) {
         return       EmptyState(
@@ -140,7 +141,7 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
       final all = tracks;
       // 只要有一首带专辑，整张列表都留出专辑列，各行才对得齐
       final albumColumn = all.any(
-        (track) => track.online?.album.isNotEmpty ?? false,
+        (track) => (track.online?.album ?? track.local?.album ?? '').isNotEmpty,
       );
       final needle = query.trim().toLowerCase();
       final indices = [
@@ -201,6 +202,22 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 720;
+    final local = widget.actions.local;
+    final synced = widget.kind == CollectionKind.playlist || widget.kind == CollectionKind.favorites;
+    // 还没传过云存储的，传上去别的设备就能下载
+    final sendable = [
+      if (local != null && synced)
+        for (final track in all)
+          if (track.online == null)
+            if (local.library.fileOf(track) case final file?
+                when file.media.cloudId.isEmpty && !local.library.isSending(file.media.fingerprint))
+              track,
+    ];
+    final missing = [
+      if (local != null && synced)
+        for (final track in all)
+          if (player.isMissing(track)) track,
+    ];
     final cover = all.where(
       (track) => track.online?.artwork.isNotEmpty ?? false,
     );
@@ -265,6 +282,12 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
                 onPressed: () => widget.onPublish!(playlist!),
                 icon: const Icon(Icons.public_rounded),
               ),
+            if (sendable.isNotEmpty)
+              IconButton(
+                tooltip: tr('把 {count} 首本地歌曲传到云存储', {'count': sendable.length}),
+                onPressed: () => local!.onSend(sendable),
+                icon: const Icon(Icons.cloud_upload_outlined),
+              ),
             if (widget.kind == CollectionKind.playlist)
               IconButton(
                 tooltip: tr('删除歌单'),
@@ -300,6 +323,16 @@ class _TrackCollectionPageState extends State<TrackCollectionPage> {
         if (compact && all.isNotEmpty) ...[
           const SizedBox(height: NekoSpace.lg),
           filter,
+        ],
+        if (missing.isNotEmpty) ...[
+          const SizedBox(height: NekoSpace.lg),
+          InlineNotice(
+            tr('有 {count} 首本地歌曲不在这台电脑上，播放时会跳过。', {'count': missing.length}),
+            action: TextButton(
+              onPressed: () => local!.onFindMissing(missing),
+              child: Text(tr('找回来')),
+            ),
+          ),
         ],
         const SizedBox(height: NekoSpace.lg),
       ],

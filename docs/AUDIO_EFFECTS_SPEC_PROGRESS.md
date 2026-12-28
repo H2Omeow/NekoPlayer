@@ -32,11 +32,11 @@
 | `app/src/main/java/top/nekoh2o/player/audio/NativeAudioProcessor.kt` | Media3 PCM 缓冲区与处理器生命周期 |
 | `app/src/main/java/top/nekoh2o/player/audio/NativeAudioEffectsController.kt` | JNI 接口与参数传递 |
 | `app/src/main/cpp/native-audio-effects.cpp` | Native 实例创建、输入校验与释放 |
-| `app/src/main/cpp/audio-engine.h` | 实时 DSP 调度与混合 |
-| `app/src/main/cpp/audio-dsp.h` | 基础滤波器 |
-| `app/src/main/cpp/reverb.h` | 混响延迟线 |
-| `app/src/main/cpp/signature-chain.h` | 签名母带处理链 |
-| `app/src/main/cpp/signature-presets.h` | 20 组签名母带参数 |
+| `native_audio/audio-engine.h` | 实时 DSP 调度与混合 |
+| `native_audio/audio-dsp.h` | 基础滤波器 |
+| `native_audio/reverb.h` | 混响延迟线 |
+| `native_audio/signature-chain.h` | 签名母带处理链 |
+| `native_audio/signature-presets.h` | 20 组签名母带参数 |
 
 JNI 使用 `nativeCreate`、`nativeConfigure`、`nativeProcess`、`nativeReset`、`nativeRelease`。
 调用以实例句柄为边界；PCM 通过直接 ByteBuffer 传入，状态仅由播放线程访问。
@@ -122,16 +122,16 @@ Android/JVM 构建：
 Linux 主机 DSP 检查（GCC，启用 ASan/UBSan）：
 
 ```sh
-g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iapp/src/main/cpp app/src/test/cpp/audio-engine-test.cpp -o /tmp/neko-audio-engine-test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Inative_audio native_audio/test/audio-engine-test.cpp -o /tmp/neko-audio-engine-test
 /tmp/neko-audio-engine-test
-g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iapp/src/main/cpp app/src/test/cpp/audio-distortion-test.cpp -o /tmp/neko-audio-distortion-test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Inative_audio native_audio/test/audio-distortion-test.cpp -o /tmp/neko-audio-distortion-test
 /tmp/neko-audio-distortion-test
 ```
 
 Linux 主机 JNI 检查（JAVA_HOME 指向本机 JDK 安装目录）：
 
 ```sh
-g++ -std=c++17 -O2 -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -Iapp/src/main/cpp app/src/main/cpp/native-audio-effects.cpp -o /tmp/libneko-jni-test.so
+g++ -std=c++17 -O2 -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -Inative_audio app/src/main/cpp/native-audio-effects.cpp native_audio/time-stretch.cpp -o /tmp/libneko-jni-test.so
 javac -d /tmp/neko-jni-tests app/src/test/cpp/NativeAudioEffectsController.java
 java -cp /tmp/neko-jni-tests top.nekoh2o.player.audio.NativeAudioEffectsController /tmp/libneko-jni-test.so
 ```

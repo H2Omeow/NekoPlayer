@@ -1,8 +1,10 @@
 package top.nekoh2o.player.playback
 
 import android.os.SystemClock
+import top.nekoh2o.player.PlayerApp
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.cache.MusicCache
+import top.nekoh2o.player.data.local.isLocal
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.CookieStore
 import top.nekoh2o.player.data.repo.DownloadIndex
@@ -17,6 +19,7 @@ internal object ReadyAddress {
 
     /** 确认这首歌放得了，并把地址留着；下载过的不用取。 */
     suspend fun fetch(song: Song): Boolean {
+        if (song.isLocal) return PlayerApp.instance.localLibrary.run { ready(); fileOf(song) != null }
         if (DownloadIndex.get(song) != null || of(song) != null) return true
         val audio = attempt { SongQualityRepository().resolvePlayback(song, CookieStore.level) }
         audio.getOrNull()?.let { entry = Entry(MusicCache.cacheKeyForSong(song), it, SystemClock.elapsedRealtime()) }

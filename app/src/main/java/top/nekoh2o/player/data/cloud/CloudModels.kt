@@ -21,10 +21,48 @@ internal fun JsonObject.flag(key: String): Boolean = text(key) == "true"
 internal fun JsonObject.child(key: String): JsonObject = this[key] as? JsonObject ?: JsonObject(emptyMap())
 internal fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
 
-data class CloudFile(val id: String, val name: String, val size: Long, val category: String, val createdAt: Long) {
-    constructor(json: JsonObject) :
-        this(json.text("id"), json.text("name"), json.long("size"), json.text("category"), json.long("created_at"))
+data class CloudFile(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val category: String,
+    val createdAt: Long,
+    /** 正在公开时是它在公开文件库里的编号。 */
+    val publicId: String = "",
+    /** 转存来的文件：从哪里存的，public 或 wallpaper；自己传的为空。 */
+    val savedFrom: String = "",
+    /** 缩略图的地址，没有时为空。 */
+    val thumb: String = ""
+) {
+    constructor(json: JsonObject) : this(
+        json.text("id"), json.text("name"), json.long("size"), json.text("category"), json.long("created_at"),
+        json.text("public_id"), json.text("source_via"), cloudThumbUrl(json.text("thumb"))
+    )
 }
+
+private val THUMB_PATH = Regex("/cloud/thumb/[A-Za-z0-9_-]{16,40}")
+
+/** 只收本站缩略图的路径，别的地址一律不要。 */
+internal fun cloudThumbUrl(path: String): String = if (THUMB_PATH.matches(path)) CloudApi.base + path else ""
+
+/** 用户自己新建的分类还在等审核，或者没通过；[reason] 是没通过的原因。 */
+data class NewCategory(val name: String, val refused: Boolean = false, val reason: String = "") {
+    companion object {
+        fun of(json: JsonObject?): NewCategory? =
+            json?.text("name")?.takeIf { it.isNotEmpty() }?.let { NewCategory(it, json.text("state") == "rejected", json.text("reason")) }
+    }
+}
+
+/** 今天还能新建几个分类；服务器还不支持新建，或者关掉了，就是 null。 */
+data class NewCategoryQuota(val left: Int, val maxName: Int = 12) {
+    companion object {
+        fun of(json: JsonObject?): NewCategoryQuota? =
+            json?.takeIf { it.int("limit") > 0 }?.let { NewCategoryQuota(it.int("left"), it.int("maxName").takeIf { max -> max > 0 } ?: 12) }
+    }
+}
+
+/** 选好的分类：现有的看 [id]，要新建的看 [newName]，[parent] 是放在哪个大类下面。 */
+data class CategoryChoice(val id: String = "", val newName: String = "", val parent: String = "")
 
 data class CloudTier(
     val id: String,
@@ -191,11 +229,37 @@ data class CloudShare(
     val expiresAt: Long
 )
 
-/** 别人分享给我的文件。 */
-data class SharedCloudFile(val token: String, val name: String, val size: Long)
+/** 云端的一张壁纸。[fileId] 只有自己传的才有，别人分享来的是空的。 */
+data class CloudWallpaper(
+    val id: String = "",
+    val fileId: String = "",
+    val name: String = "",
+    val size: Long = 0,
+    val video: Boolean = false,
+    val width: Int = 0,
+    val height: Int = 0,
+    val duration: Long = 0,
+    val thumb: String = "",
+    /** 自己传的，正在分享。 */
+    val shared: Boolean = false,
+    /** 分享时选的分类，没分类是空的。 */
+    val label: String = "",
+    val labelId: Int = 0,
+    val newLabel: NewCategory? = null
+) {
+    constructor(json: JsonObject) : this(
+        json.text("id"), json.text("fileId"), json.text("name"), json.long("size"), json.text("kind") == "video",
+        json.int("width"), json.int("height"), json.long("duration"), json.text("thumb"), json.flag("shared"),
+        // 打开分享时只有名字
+        json.child("label").text("name").ifEmpty { json.text("label") }, json.child("label").int("id"), NewCategory.of(json["newLabel"] as? JsonObject)
+    )
+}
+
+/** 别人分享给我的文件；是壁纸时 [wallpaper] 有值。 */
+data class SharedCloudFile(val token: String, val name: String, val size: Long, val wallpaper: CloudWallpaper? = null)
 
 /** 一段下载许可：链接只能取 [start]..[end] 这一段。 */
-data class CloudChunk(val url: String, val range: String, val start: Long, val end: Long)
+data class CloudChunk(val url: String, val range: String, val start: Long, val end: Long, val size: Long = 0)
 
 data class CloudNotice(val title: String, val body: String, val createdAt: Long, val read: Boolean)
 

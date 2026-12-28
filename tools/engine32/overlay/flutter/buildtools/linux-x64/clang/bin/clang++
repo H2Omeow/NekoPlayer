@@ -1,0 +1,4 @@
+#!/bin/bash
+# 主机工具用系统自带的 clang，过滤掉它不认识的参数
+a=(); for x in "$@"; do case "$x" in -Werror*|-W[a-z]*[a-z]) [[ "$x" == -Wl,* || "$x" == -Wp,* ]] && a+=("$x");; -flto*|--sysroot=|-gsplit-dwarf|-fcrash-diagnostics*|-g[0-9]|-g) ;; -Wl,--icf=*|-Wl,--build-id*|-fuse-ld=*) ;; *) a+=("$x");; esac; done
+exec /usr/bin/clang++ -w -include "${NEKO32_ROOT:-$HOME/neko32}/eng/tool/inc/host_prelude.h" "${a[@]}"

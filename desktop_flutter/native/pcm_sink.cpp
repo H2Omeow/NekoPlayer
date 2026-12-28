@@ -1,6 +1,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 #include "audio-engine.h"
+#include "time-stretch.h"
 
 #include <atomic>
 #include <cstring>
@@ -20,20 +21,31 @@
 
 namespace {
 constexpr uint64_t kCapacity = 48000 * 2;
+constexpr uint64_t kRecent = 16384;
 struct Sink {
   ma_device device{};
   bool initialized = false;
+  neko::Tempo tempo{48000, 2};
   neko_dsp::AudioEngine engine{48000, 2};
   std::vector<int16_t> ring = std::vector<int16_t>(kCapacity);
   std::atomic<uint64_t> read{0};
   std::atomic<uint64_t> write{0};
+  // Both in frames of the decoded audio, whatever the speed.
   std::atomic<uint64_t> played{0};
+  std::atomic<uint64_t> held{0};  // inside the time stretcher, not heard yet
+  uint64_t taken = 0;
+  std::atomic<double> speed{1};
   std::atomic<bool> paused{true};
   std::atomic<uint64_t> faults{0};
   std::atomic<float> volume{.75f};
   std::mutex settings_mutex;
   neko_dsp::EffectSettings pending;
   bool changed = false;
+  // 给频谱看的最近一小段声音（单声道，音量调节之前）。没人看时声音线程什么都不做；
+  // 看的人不加锁直接读，环比一次要读的长得多，不会读到正在写的地方。
+  std::atomic<bool> watched{false};
+  std::atomic<uint64_t> heard{0};
+  std::atomic<int16_t> recent[kRecent]{};
 };
 
 void release(Sink* sink) {
@@ -41,14 +53,19 @@ void release(Sink* sink) {
   delete sink;
 }
 
+#ifdef _WIN32
+// WINAPI matters on 32-bit x86, where it differs from the default convention.
+DWORD WINAPI release_thread(LPVOID data) {
+  release(static_cast<Sink*>(data));
+  return 0;
+}
+#endif
+
 // Runs release() on a detached thread (plain OS APIs: no std::thread so older
 // MinGW thread models still link). Returns false when no thread could start.
 bool release_async(Sink* sink) {
 #ifdef _WIN32
-  HANDLE thread = CreateThread(nullptr, 0, [](LPVOID data) -> DWORD {
-    release(static_cast<Sink*>(data));
-    return 0;
-  }, sink, 0, nullptr);
+  HANDLE thread = CreateThread(nullptr, 0, release_thread, sink, 0, nullptr);
   if (thread == nullptr) return false;
   CloseHandle(thread);
   return true;
@@ -72,17 +89,42 @@ void render(Sink* sink, int16_t* destination, ma_uint32 frame_count) {
       sink->changed = false;
     }
   }
-  const uint64_t read = sink->read.load(std::memory_order_relaxed);
+  neko::Tempo& tempo = sink->tempo;
+  tempo.setSpeed(sink->speed.load(std::memory_order_relaxed));
+  uint64_t read = sink->read.load(std::memory_order_relaxed);
   const uint64_t write = sink->write.load(std::memory_order_acquire);
-  const auto samples = static_cast<uint32_t>(std::min<uint64_t>(write - read, frame_count * 2));
-  for (uint32_t index = 0; index < samples; index++) destination[index] = sink->ring[(read + index) % kCapacity];
+  int64_t frames = tempo.pull(destination, frame_count);
+  while (frames < frame_count) {
+    // Only as much as this buffer needs: another speed is heard right away.
+    const auto count = static_cast<int64_t>(std::min<uint64_t>({(write - read) / 2, static_cast<uint64_t>(frame_count - frames), (kCapacity - read % kCapacity) / 2}));
+    if (count > 0) tempo.push(&sink->ring[read % kCapacity], count);
+    // The song is over or the decoder is late: play what the stretcher still holds.
+    else tempo.drain();
+    read += count * 2;
+    sink->taken += count;
+    const int64_t more = tempo.pull(destination + frames * 2, frame_count - frames);
+    if (count == 0 && more == 0) break;
+    frames += more;
+  }
+  const auto samples = static_cast<uint32_t>(frames * 2);
   if (samples > 0) {
     sink->engine.process(destination, samples);
+    if (sink->watched.load(std::memory_order_relaxed)) {
+      const uint64_t heard = sink->heard.load(std::memory_order_relaxed);
+      for (uint32_t index = 0; index + 1 < samples; index += 2) {
+        const auto mono = static_cast<int16_t>((destination[index] + destination[index + 1]) / 2);
+        sink->recent[(heard + index / 2) % kRecent].store(mono, std::memory_order_relaxed);
+      }
+      sink->heard.store(heard + samples / 2, std::memory_order_release);
+    }
     const float volume = sink->volume.load(std::memory_order_relaxed);
     for (uint32_t index = 0; index < samples; index++) destination[index] = static_cast<int16_t>(destination[index] * volume);
-    sink->read.store(read + samples, std::memory_order_release);
-    sink->played.fetch_add(samples / 2, std::memory_order_relaxed);
   }
+  const uint64_t played = std::min(static_cast<uint64_t>(std::llround(tempo.position())), sink->taken);
+  sink->played.store(played, std::memory_order_relaxed);
+  // In this order nobody sees both empty while there is still something to hear.
+  sink->held.store(sink->taken - played, std::memory_order_relaxed);
+  sink->read.store(read, std::memory_order_release);
 }
 
 // An exception escaping the audio thread would call std::terminate; emit
@@ -144,6 +186,22 @@ NEKO_EXPORT int neko_sink_write(void* handle, const int16_t* samples, int count)
   return accepted;
 }
 
+NEKO_EXPORT void neko_sink_watch(void* handle, int on) {
+  if (handle != nullptr) static_cast<Sink*>(handle)->watched.store(on != 0, std::memory_order_relaxed);
+}
+
+// 最近 frames 个采样，单声道；还没有那么多就返回 0。
+NEKO_EXPORT int neko_sink_recent(void* handle, int16_t* output, int frames) {
+  if (handle == nullptr || output == nullptr || frames <= 0 || static_cast<uint64_t>(frames) > kRecent / 2) return -1;
+  auto* sink = static_cast<Sink*>(handle);
+  const uint64_t heard = sink->heard.load(std::memory_order_acquire);
+  if (heard < static_cast<uint64_t>(frames)) return 0;
+  for (int index = 0; index < frames; index++) {
+    output[index] = sink->recent[(heard - frames + index) % kRecent].load(std::memory_order_relaxed);
+  }
+  return frames;
+}
+
 NEKO_EXPORT uint64_t neko_sink_played(void* handle) {
   return handle == nullptr ? 0 : static_cast<Sink*>(handle)->played.load(std::memory_order_relaxed);
 }
@@ -152,7 +210,12 @@ NEKO_EXPORT int neko_sink_buffered(void* handle) {
   if (handle == nullptr) return 0;
   auto* sink = static_cast<Sink*>(handle);
   const auto read = sink->read.load(std::memory_order_acquire);
-  return static_cast<int>(sink->write.load(std::memory_order_acquire) - read);
+  const auto held = sink->held.load(std::memory_order_relaxed) * 2;
+  return static_cast<int>(sink->write.load(std::memory_order_acquire) - read + held);
+}
+
+NEKO_EXPORT void neko_sink_speed(void* handle, double speed) {
+  if (handle != nullptr && std::isfinite(speed)) static_cast<Sink*>(handle)->speed.store(std::clamp(speed, .25, 4.));
 }
 
 NEKO_EXPORT void neko_sink_pause(void* handle, int paused) {

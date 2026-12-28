@@ -5,5 +5,8 @@
   "archive_sha256": "3f5a43b333b792edace838bfd97d7781c36ea50517098c1fb7e0769ada60ef47",
   "license": "MIT",
   "sources": ["quickjs.c", "dtoa.c", "libregexp.c", "libunicode.c"],
-  "local_changes": ["quickjs.c: add an empty statement after handle_float64 so x86 FPU declarations remain valid in C11"]
+  "local_changes": [
+    "quickjs.c: add an empty statement after handle_float64 so x86 FPU declarations remain valid in C11",
+    "cutils.h: wait on condition variables without pthread_condattr_setclock on Android before 5.0"
+  ]
 }

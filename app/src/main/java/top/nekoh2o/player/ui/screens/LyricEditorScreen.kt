@@ -51,7 +51,9 @@ fun LyricEditorDialog(
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
     onSave: (lines: List<LyricLine>, to: LyricSaveTo) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** 只有 B 站视频的歌词能同步和共享，别的直接存本机。 */
+    canShare: Boolean = true
 ) {
     val initial = remember { LyricDraft.of(lines) }
     var draft by remember { mutableStateOf(initial) }
@@ -59,7 +61,9 @@ fun LyricEditorDialog(
     var choosing by remember { mutableStateOf(false) }
     fun close() { if (draft.toLines() == initial.toLines()) onClose() else leaving = true }
     Dialog(::close, DialogProperties(usePlatformDefaultWidth = false)) {
-        LyricEditorContent(title, draft, { draft = it }, positionMs, isPlaying, saving, onToggle, onSeek, { choosing = true }, ::close)
+        LyricEditorContent(title, draft, { draft = it }, positionMs, isPlaying, saving, onToggle, onSeek, {
+            if (canShare) choosing = true else onSave(draft.toLines(), LyricSaveTo.DEVICE)
+        }, ::close)
     }
     if (choosing) LyricSaveDialog({ choosing = false }) { onSave(draft.toLines(), it) }
     if (leaving) NekoAlertDialog(

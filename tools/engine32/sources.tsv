@@ -1,0 +1,35 @@
+# 目录（相对 NEKO32_ROOT）	GitHub 仓库	提交	只取这些子目录（空表示全部）
+src/flutter	flutter/flutter	abaf9c523780a608bd46686fd5e53740a07077f8	
+src/sdk	dart-lang/sdk	04bcd1036cdc799ac6564988f159ee454d42c822	
+src/icu	unicode-org/icu	049e0d6a420629ac7db77256987d083a563287b5	
+src/boringssl	google/boringssl	2e508c973d634b3aa51b71db5062bc6b096e5031	
+src/llvm20	llvm/llvm-project	87f0227cb60147a26a1eeb4fb06e3b505e9c7261	libc/hdr libc/include libc/shared libc/src/__support libc/src/errno libcxx/include libcxx/src libcxxabi/include libcxxabi/src
+eng/dl/chromium	chromium/chromium	edb3fb30fffdbf0b28dc29d1d5869cf8ced869df	third_party/abseil-cpp third_party/zlib
+eng/dl/angle-src	google/angle	b96aa213020821979fe859d8ac7f5e76e4ab674d	
+src/flutter/engine/src/flutter/third_party/skia	google/skia	8df24be66531469e576a806749a0202ae26b8d08	
+src/flutter/engine/src/flutter/third_party/harfbuzz	harfbuzz/harfbuzz	6f4c5cec306d31e6822303f5ba248a14293d588e	
+src/flutter/engine/src/flutter/third_party/freetype2	freetype/freetype	0a0221a1347e2f1e07c395263540026e9a0aa7c7	
+src/flutter/engine/src/flutter/third_party/libpng	pnggroup/libpng	cd952f49f95bb27154ae77dbb103032d95f6e580	
+src/flutter/engine/src/flutter/third_party/libwebp	webmproject/libwebp	ca332209cb5567c9b249c86788cb2dbf8847e760	
+src/flutter/engine/src/flutter/third_party/wuffs	google/wuffs-mirror-release-c	600cd96cf47788ee3a74b40a6028b035c9fd6a61	
+src/flutter/engine/src/flutter/third_party/rapidjson	Tencent/rapidjson	297637bc0a0f00dc504dbc1a47ebdaa577f8ae19	
+src/flutter/engine/src/flutter/third_party/json	nlohmann/json	17d9eacd248f58b73f4d1be518ef649fe2295642	
+src/flutter/engine/src/flutter/third_party/inja	pantor/inja	88bd6112575a80d004e551c98cf956f88ff4d445	
+src/flutter/engine/src/flutter/third_party/libtess2	memononen/libtess2	cb2755f65ef28b303d9b7c70477dee4f0deef4e0	
+src/flutter/engine/src/flutter/third_party/expat	libexpat/libexpat	8e49998f003d693213b538ef765814c7d21abada	
+src/flutter/engine/src/flutter/third_party/flatbuffers	google/flatbuffers	067bfdbde9b10c1beb5d6b02d67ae9db8b96f736	
+src/flutter/engine/src/flutter/third_party/brotli	google/brotli	350100a5bb9d9671aca85213b2ec7a70a361b0cd	
+src/flutter/engine/src/flutter/third_party/googletest	google/googletest	e9907112b47255d50b4d343e7e2160bce8dc85d1	
+src/flutter/engine/src/flutter/third_party/vulkan_memory_allocator	GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator	c788c52156f3ef7bc7ab769cb03c110a53ac8fcb	
+src/flutter/engine/src/flutter/third_party/shaderc	google/shaderc	d15277d6bc180f6a0b8b601f0cab2bbcaac9b4d5	
+src/flutter/engine/src/flutter/third_party/libjpeg-turbo/src	libjpeg-turbo/libjpeg-turbo	8ecba3647edb6dd940463fedf38ca33a8e2a73d1	
+w32/src/mpv	mpv-player/mpv	0f7858451817c5fd5ebdb74a807a7c997662c390	
+w32/src/ffmpeg7	FFmpeg/FFmpeg	bfc1195a2bc9b3d88cd4d1fddfb23193a6ef08ee	
+w32/src/libass	libass/libass	4a05d8127f525943ebf45fdc6497c9e665947f0d	
+w32/src/libplacebo	haasn/libplacebo	1fd3c7bde7b943fe8985c893310b5269a09b46c5	
+w32/src/freetype	freetype/freetype	0a0221a1347e2f1e07c395263540026e9a0aa7c7	
+w32/src/fribidi	fribidi/fribidi	15393e4937aa95bcf865d92143735746aeb654fa	
+w32/src/harfbuzz	harfbuzz/harfbuzz	ed51d202cfd0c29372d3ee056eb0dc715688a410	
+w32/src/dav1d	videolan/dav1d	6c7bee685677fd997a431302be4fea8ea4017606	
+w32/src/zlib	madler/zlib	da607da739fa6047df13e66a2af6b8bec7c2a498	
+w32/src/angle	google/angle	b96aa213020821979fe859d8ac7f5e76e4ab674d	

@@ -25,9 +25,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import top.nekoh2o.player.audio.TempoRenderersFactory
 import top.nekoh2o.player.data.bilibili.BiliClient
 import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.bilibili.PlaySource
+import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.playback.ExoSide
 import top.nekoh2o.player.playback.SoundSide
@@ -43,13 +45,20 @@ private val RetryableErrors = setOf(
     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 )
 
+/** 给人看的一句话，错误码只进日志。2 开头是取数据，4 开头是解码。 */
+internal fun videoProblem(code: Int): String = when (code) {
+    in 2000..2999 -> tr("网络不太好，视频没加载出来")
+    in 4000..4999 -> tr("这台手机放不了这种格式的视频。")
+    else -> tr("播放失败")
+}
+
 private val VideoAudio = AudioAttributes.Builder()
     .setUsage(C.USAGE_MEDIA)
     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
     .build()
 
 /** B 站视频源需要的请求头；缺失会被 403。 */
-private fun biliHeaders(): Map<String, String> {
+private fun biliHeaders(live: Boolean = false): Map<String, String> {
     val headers = mutableMapOf(
         "Referer" to "https://www.bilibili.com/",
         "Origin" to "https://www.bilibili.com",
@@ -58,6 +67,12 @@ private fun biliHeaders(): Map<String, String> {
         // B 站 CDN 对没有 Range 的请求会直接返回 567/403，必须带上初始 Range
         "Range" to "bytes=0-"
     )
+    if (live) {
+        // 直播没有头尾，谈不上从哪个字节开始
+        headers.remove("Range")
+        headers["Referer"] = "https://live.bilibili.com/"
+        headers["Origin"] = "https://live.bilibili.com"
+    }
     val cookie = runCatching { BiliSession.cookieHeader() }.getOrDefault("")
     if (cookie.isNotBlank()) headers["Cookie"] = cookie
     return headers
@@ -71,17 +86,19 @@ private fun biliHeaders(): Map<String, String> {
 @Stable
 class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
     private val meter = TransferMeter()
-    private val dataSource = DefaultDataSource.Factory(
+    private val dataSource = network(context, live = false)
+
+    private fun network(context: Context, live: Boolean) = DefaultDataSource.Factory(
         context,
         DefaultHttpDataSource.Factory()
-            .setDefaultRequestProperties(biliHeaders())
+            .setDefaultRequestProperties(biliHeaders(live))
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(20_000)
+            .setConnectTimeoutMs(if (live) 8_000 else 20_000)
+            .setReadTimeoutMs(if (live) 10_000 else 20_000)
             .setTransferListener(meter)
     )
 
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
+    val exo: ExoPlayer = ExoPlayer.Builder(context, TempoRenderersFactory(context))
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         // 申请音频焦点：开始放视频时后台音乐会暂停，不再两路声音叠在一起（叠加后响处容易削波破音）
         .setAudioAttributes(VideoAudio, true)
@@ -127,6 +144,8 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
     internal var onPaused: () -> Unit = {}
     internal var onPlaying: () -> Unit = {}
     internal var onFatalError: () -> Unit = {}
+    /** 出了任何错；直播断了不管什么原因都要重连。 */
+    internal var onError: () -> Unit = {}
 
     private var hasSource = false
 
@@ -161,10 +180,12 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            errorText = error.errorCodeName + "：" + (error.message ?: tr("播放失败"))
+            AppLog.warn("video", "视频放不了：${error.errorCodeName}", error)
+            errorText = videoProblem(error.errorCode)
             buffering = false
             // 直链失效、或本机解不了这一档（如 4K）时，交给上层换链接并降一档清晰度
             if (error.errorCode in RetryableErrors) onFatalError()
+            onError()
         }
     }
 
@@ -212,6 +233,23 @@ class VideoCore(context: Context, scope: CoroutineScope, defaultSpeed: Float) {
         exo.playWhenReady = play
         exo.setPlaybackSpeed(speed)
     }
+
+    /** 放直播流。每次都从最新的画面开始，没有进度可言。 */
+    fun loadLive(context: Context, url: String) {
+        ended = false
+        errorText = null
+        hasSource = true
+        exo.setMediaSource(DefaultMediaSourceFactory(network(context, live = true)).createMediaSource(MediaItem.fromUri(url)))
+        exo.prepare()
+        exo.playWhenReady = true
+        changeSpeed(1f)
+    }
+
+    /** 不再下载，画面停在最后一帧。 */
+    fun halt() = exo.stop()
+
+    /** 已经下载好、还没放出来的有多长；直播里这就是比现场慢了多少。 */
+    val aheadMs: Long get() = if (hasSource) exo.totalBufferedDuration else 0
 
     /** 停下当前内容，等下一个地址（切分 P、换剧情）；画面留黑。 */
     fun clear() {

@@ -48,8 +48,7 @@ class DspPlaybackEngine extends QueuedEngine {
   Duration get corePosition =>
       _offset +
       Duration(
-        microseconds: ((_sink?.playedFrames ?? 0) * _rate * 1000000 / 48000)
-            .round(),
+        microseconds: ((_sink?.playedFrames ?? 0) * 1000000 / 48000).round(),
       );
   @override
   Duration get coreDuration => _duration;
@@ -57,7 +56,7 @@ class DspPlaybackEngine extends QueuedEngine {
   /// 只有已经解码、等着出声的那一小段；FFmpeg 自己取流，不知道下载速度。
   @override
   Duration get coreBuffered =>
-      corePosition + Duration(microseconds: ((_sink?.bufferedSamples ?? 0) / 2 * _rate * 1000000 / 48000).round());
+      corePosition + Duration(microseconds: ((_sink?.bufferedSamples ?? 0) / 2 * 1000000 / 48000).round());
   @override
   String get troubleMessage => tr('专业 DSP 播放失败，请检查 FFmpeg、系统音频设备和音源权限。');
 
@@ -79,14 +78,27 @@ class DspPlaybackEngine extends QueuedEngine {
     return File(bundled).existsSync() ? bundled : filename;
   }
 
-  List<String> inputOptions(Uri uri) => [
+  bool _watched = false;
+
+  /// 要不要留着最近的声音给频谱看。
+  void watchSound(bool on) {
+    _watched = on;
+    _sink?.watch(on);
+  }
+
+  /// 刚刚放出去的 [count] 个采样（单声道 48 kHz）写进 [output]；没有就是 false。
+  bool recentSound(Pointer<Int16> output, int count) => _playing && (_sink?.recent(output, count) ?? false);
+
+  List<String> inputOptions(Uri uri) => inputArguments(uri, _headers);
+
+  static List<String> inputArguments(Uri uri, Map<String, String> headers) => [
     '-protocol_whitelist',
     uri.scheme == 'file' ? 'file,pipe' : 'http,https,tcp,tls',
     if (uri.scheme == 'https') ...['-tls_verify', '1'],
     if (uri.scheme != 'file') ...['-rw_timeout', '15000000'],
-    if (uri.scheme != 'file' && _headers.isNotEmpty) ...[
+    if (uri.scheme != 'file' && headers.isNotEmpty) ...[
       '-headers',
-      _headers.entries
+      headers.entries
           .map((entry) => '${entry.key}: ${entry.value}\r\n')
           .join(),
     ],
@@ -233,7 +245,6 @@ class DspPlaybackEngine extends QueuedEngine {
         '1',
         '-filter_threads',
         '1',
-        if (_rate != 1) ...['-af', 'atempo=$_rate'],
         '-f',
         's16le',
         '-acodec',
@@ -260,6 +271,7 @@ class DspPlaybackEngine extends QueuedEngine {
       pendingSink = _sinkFactory();
       pendingSink.configure(effects);
       pendingSink.volume(_volume / 100);
+      pendingSink.speed(_rate);
       final sink = pendingSink;
       final process = pendingProcess;
       final input = stream;
@@ -274,6 +286,7 @@ class DspPlaybackEngine extends QueuedEngine {
       _playing = opening.play;
       _buffering = false;
       sink.pause(!opening.play);
+      if (_watched) sink.watch(true);
       final generation = _generation;
       _pump = _consume(input, process, sink, generation, tail);
       _ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
@@ -433,19 +446,10 @@ class DspPlaybackEngine extends QueuedEngine {
   }
 
   @override
-  Future<void> setRate(double value) => serialize(() async {
-    final offset = corePosition;
-    final previous = _rate;
+  Future<void> setRate(double value) async {
     _rate = value.clamp(.5, 2);
-    try {
-      if (_uri != null && _sink != null) {
-        await _start(_uri!, Opening(offset, _playing));
-      }
-    } catch (_) {
-      _rate = previous;
-      rethrow;
-    }
-  });
+    _sink?.speed(_rate);
+  }
 
   @override
   void dispose() {

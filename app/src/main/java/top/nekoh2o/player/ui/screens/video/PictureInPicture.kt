@@ -40,12 +40,16 @@ import top.nekoh2o.player.ui.Immersive
  * [bounds] 是播放器在窗口里的位置，缩小和放大的动画从那里开始。
  */
 @Composable
-internal fun PictureInPictureEffect(session: VideoSession, enabled: Boolean, bounds: State<Rect?>) {
+internal fun PictureInPictureEffect(session: VideoSession, enabled: Boolean, bounds: State<Rect?>) =
+    PictureInPictureEffect(session.core, enabled && session.source != null, bounds)
+
+@Composable
+internal fun PictureInPictureEffect(core: VideoCore, enabled: Boolean, bounds: State<Rect?>) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val context = LocalContext.current
     val activity = remember(context) { context.activity() } ?: return
     if (remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }) {
-        VideoWindow(activity, session.core, enabled && session.source != null, bounds.value)
+        VideoWindow(activity, core, enabled, bounds.value)
     }
 }
 
@@ -75,13 +79,13 @@ private fun VideoWindow(activity: ComponentActivity, core: VideoCore, enabled: B
             when (event) {
                 Lifecycle.Event.ON_RESUME -> Immersive.pip = activity.isInPictureInPictureMode
                 // 小窗被关掉了；只是熄屏的话接着放
-                Lifecycle.Event.ON_STOP -> if (Immersive.pip && power?.isInteractive != false) VideoNow.session?.core?.pause()
+                Lifecycle.Event.ON_STOP -> if (Immersive.pip && power?.isInteractive != false) VideoNow.core?.pause()
                 else -> Unit
             }
         }
         val onToggle = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                VideoNow.session?.core?.togglePlay()
+                VideoNow.togglePlay()
             }
         }
         activity.addOnUserLeaveHintListener(onLeave)

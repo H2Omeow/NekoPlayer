@@ -4,7 +4,6 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.flow.update
 import top.nekoh2o.player.data.model.AudioEffectEngine
@@ -13,13 +12,13 @@ import java.nio.ByteBuffer
 
 /**
  * 常驻 PCM 管线：关闭/系统引擎时原样传递，切换时不重建播放器。
- * BaseAudioProcessor 管理输出交接和 EOS；JNI 状态只由播放线程访问。
+ * 换倍速和无缝切歌时混响、滤波接着往下走。BaseAudioProcessor 管理输出交接和 EOS；JNI 状态只由播放线程访问。
  */
 @UnstableApi
 class NativeAudioProcessor internal constructor(
     private val backend: NativeEffectBackend,
     private val reportError: (String?) -> Unit
-) : BaseAudioProcessor() {
+) : SeamlessProcessor() {
     constructor() : this(JniEffectBackend(), { error ->
         AudioEffectStatus.state.update { it.copy(nativeError = error) }
     })
@@ -27,6 +26,7 @@ class NativeAudioProcessor internal constructor(
     @Volatile private var settings = AudioEffectSettings()
     private var appliedSettings: AudioEffectSettings? = null
     private var handle = 0L
+    private var format = AudioProcessor.AudioFormat.NOT_SET
     private var failed = false
     private var failedSettings: AudioEffectSettings? = null
     private var wasNative = false
@@ -68,6 +68,7 @@ class NativeAudioProcessor internal constructor(
             if (handle == 0L) {
                 handle = backend.create(inputAudioFormat.sampleRate, channels)
                 check(handle != 0L) { tr("DSP 初始化失败") }
+                format = inputAudioFormat
             }
             if (appliedSettings != current) {
                 backend.configure(handle, current)
@@ -93,8 +94,9 @@ class NativeAudioProcessor internal constructor(
         releaseEngine()
     }
 
-    override fun onFlush() {
-        // seek/换曲清除延迟线，configure 的新格式在 flush 后才生效。
+    override fun onRestart(continuing: Boolean) {
+        // seek 清除延迟线，configure 的新格式在 flush 后才生效。
+        if (continuing && format == inputAudioFormat) return
         releaseEngine()
         failed = false
         wasNative = false

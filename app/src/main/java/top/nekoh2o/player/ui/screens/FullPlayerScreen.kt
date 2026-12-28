@@ -1,5 +1,7 @@
 package top.nekoh2o.player.ui.screens
 
+import top.nekoh2o.player.data.repo.CitSource
+import top.nekoh2o.player.ui.SystemPermissions
 import top.nekoh2o.player.ui.components.bufferingText
 import top.nekoh2o.player.ui.components.rememberStalledLong
 import androidx.compose.ui.draw.clip
@@ -17,7 +19,7 @@ import top.nekoh2o.player.data.plugins.qualityKey
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.res.Configuration
-import android.provider.Settings
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -57,6 +60,8 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SubtitlesOff
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
@@ -69,6 +74,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,11 +98,14 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import top.nekoh2o.player.asr.LyricGenerator
 import top.nekoh2o.player.data.bilibili.BiliMusic
+import top.nekoh2o.player.data.local.isLocal
 import top.nekoh2o.player.data.model.BgSource
 import top.nekoh2o.player.data.model.LyricLine
 import top.nekoh2o.player.data.model.LyricWord
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.model.SpectrumSettings
 import top.nekoh2o.player.ui.PlayMode
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.UiState
@@ -104,8 +113,12 @@ import top.nekoh2o.player.ui.a11y.clickableRow
 import top.nekoh2o.player.ui.a11y.toggleSemantics
 import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.ui.components.FavoriteButton
+import top.nekoh2o.player.ui.components.SpectrumRing
+import top.nekoh2o.player.ui.components.spectrumVisible
+import top.nekoh2o.player.ui.components.songArtist
 import top.nekoh2o.player.ui.components.songSourceLabel
 import top.nekoh2o.player.ui.festival.lanternThumb
+import top.nekoh2o.player.ui.local.LocalAsk
 import top.nekoh2o.player.ui.theme.LocalFestive
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoRadius
@@ -136,6 +149,10 @@ class PlayerControls(
     val onWatchVideo: () -> Unit,
     /** 缓冲太慢时打开播放音质选项。 */
     val onLowerQuality: () -> Unit = {},
+    /** 看本地文件的信息。 */
+    val onFileInfo: () -> Unit = {},
+    /** 开关封面周围的频谱。 */
+    val onSpectrum: () -> Unit = {},
     val lyric: LyricControls = LyricControls()
 )
 
@@ -176,13 +193,18 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onDownload = { downloading = vm.ui.value.current },
             onComments = { commenting = vm.ui.value.current },
             onFloating = {
-                if (!Settings.canDrawOverlays(context)) showFloatingPermDialog = true
+                if (!SystemPermissions.canDrawOverlays(context)) showFloatingPermDialog = true
                 else vm.toggleFloatingLyric(context)
             },
             onDynamicLyrics = { showDynamicLyrics = true },
             onShare = { vm.socialVm.openShareComposer(vm.ui.value.current) },
-            onWatchVideo = { vm.watchCurrentVideo(); onClose() },
+            onWatchVideo = {
+                // 本地视频盖在播放器上面，关掉就回来
+                if (vm.ui.value.current?.isLocal == true) vm.watchCurrentLocal() else { vm.watchCurrentVideo(); onClose() }
+            },
+            onFileInfo = { vm.ui.value.current?.let { vm.localMedia.ask(LocalAsk.Info(it)) } },
             onLowerQuality = { showPlayQuality = true },
+            onSpectrum = { vm.ui.value.settings.spectrum.let { vm.setSpectrum(it.copy(enabled = !it.enabled)) } },
             lyric = LyricControls(
                 onNudge = vm::nudgeLyric,
                 onReset = vm::resetLyricOffset,
@@ -190,7 +212,10 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                 onEdit = { vm.ui.value.run { current?.let { editing = it to lyrics } } },
                 onSave = { to -> vm.ui.value.run { current?.let { vm.saveLyric(it, lyrics, to) } } },
                 onWithdraw = vm::withdrawLyric,
-                onSource = vm::chooseLyricSource
+                onSource = vm::chooseLyricSource,
+                onGenerate = { vm.ui.value.current?.let { LyricGenerator.request(context, it) } },
+                onCancelGenerate = { vm.ui.value.current?.let(LyricGenerator::cancel) },
+                onDeleteGenerated = vm::deleteGeneratedLyric
             )
         )
     }
@@ -224,11 +249,16 @@ fun FullPlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             onToggle = vm::togglePlay,
             onSeek = vm::seekTo,
             onSave = { fixed, to -> vm.saveLyric(song, fixed, to) { editing = null } },
-            onClose = { editing = null }
+            onClose = { editing = null },
+            canShare = BiliMusic.isBili(song)
         )
     }
     commenting?.let { song ->
-        SongCommentsSheet(song, onOpenProfile = { vm.socialVm.openProfile(it) }) { commenting = null }
+        SongCommentsSheet(
+            song,
+            onOpenProfile = { vm.socialVm.openProfile(it) },
+            onReport = { vm.socialVm.community.openReport("c$it") }
+        ) { commenting = null }
     }
     if (showQueue) QueueSheet(vm, onDismiss = { showQueue = false })
     if (showFloatingPermDialog) {
@@ -369,7 +399,9 @@ private fun PortraitLayout(
                             PlayerArtwork(
                                 cur?.pc,
                                 state.isPlaying,
-                                Modifier.weight(1f, fill = false).fillMaxWidth().widthIn(max = if (tablet) 440.dp else 340.dp)
+                                state.settings.spectrum,
+                                // 不要求占满宽度：矮屏幕上高度不够，封面跟着变小，不压到下面的歌名
+                                Modifier.weight(1f, fill = false).widthIn(max = if (tablet) 440.dp else if (state.settings.spectrum.enabled) 372.dp else 340.dp)
                             )
                             val preview = state.lyrics.getOrNull(progress.lyricIndex) ?: state.lyrics.firstOrNull()
                             if (preview != null) {
@@ -421,7 +453,7 @@ private fun LandscapeLayout(state: UiState, progress: PlaybackProgress, isFav: B
             PlayerTopBar(cur, controls)
             // 左右留出和下方歌名一样的边距：平板横屏时封面会被列宽撑满，否则贴着屏幕边缘
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = NekoSpace.lg), contentAlignment = Alignment.Center) {
-                PlayerArtwork(cur?.pc, state.isPlaying, Modifier.fillMaxHeight(0.9f))
+                PlayerArtwork(cur?.pc, state.isPlaying, state.settings.spectrum, Modifier.fillMaxHeight(0.9f))
             }
             TrackHeader(cur, isFav, controls, Modifier.padding(start = NekoSpace.lg, bottom = NekoSpace.lg))
         }
@@ -482,32 +514,33 @@ private fun PlayerTopBar(
                 )
             }
         }
-        IconButton(onClick = controls.onShare) {
+        if (song?.isLocal != true) IconButton(onClick = controls.onShare) {
             Icon(Icons.Filled.Share, contentDescription = tr("分享歌曲"), tint = TextMain)
         }
-        IconButton(onClick = controls.onDynamicLyrics) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = tr("动态歌词"), tint = TextMain)
+        // 4.4 自带的浏览器内核太旧，动态歌词的网页跑不起来
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            IconButton(onClick = controls.onDynamicLyrics) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = tr("动态歌词"), tint = TextMain)
+            }
         }
     }
 }
 
 /** 圆角方形封面；暂停时略微缩小，播放时弹回。 */
 @Composable
-private fun PlayerArtwork(url: String?, playing: Boolean, modifier: Modifier = Modifier) {
+private fun PlayerArtwork(url: String?, playing: Boolean, spectrum: SpectrumSettings, modifier: Modifier = Modifier) {
     val scale by animateFloatAsState(
         targetValue = if (playing) 1f else 0.86f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
         label = "artwork_scale"
     )
-    val shape = RoundedCornerShape(NekoRadius.artwork)
-    Box(
-        modifier
-            .aspectRatio(1f)
-            .scale(scale)
-            .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
-    ) {
-        Artwork(url, Modifier.fillMaxSize(), size = null, shape = shape, thumbnail = 600)
+    val cover: @Composable (Modifier, Shape) -> Unit = { place, shape ->
+        Box(place.scale(scale).shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)) {
+            Artwork(url, Modifier.fillMaxSize(), size = null, shape = shape, thumbnail = 600)
+        }
     }
+    if (spectrumVisible(spectrum)) SpectrumRing(spectrum, playing, url, modifier.aspectRatio(1f)) { cover(it, CircleShape) }
+    else cover(modifier.aspectRatio(1f), RoundedCornerShape(NekoRadius.artwork))
 }
 
 @Composable
@@ -520,15 +553,30 @@ private fun TrackHeader(song: Song?, isFav: Boolean, controls: PlayerControls, m
                 color = TextMain,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Text(
-                song?.ar ?: tr("从音乐页选一首歌"),
+            val byline = when {
+                song == null -> tr("从音乐页选一首歌")
+                song.isLocal -> listOf(song.ar, song.local?.album.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+                else -> song.ar
+            }
+            // 本地文件可能没写歌手，不留一行空的
+            if (byline.isNotEmpty() || song?.isLocal != true) Text(
+                byline,
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSub,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            song?.local?.let { media ->
+                Spacer(Modifier.height(NekoSpace.xs))
+                listOf(media.name, media.summary).forEach { line ->
+                    Text(
+                        line, style = MaterialTheme.typography.labelSmall, color = TextSub,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         if (song != null) {
-            if (BiliMusic.isBili(song)) {
+            if (BiliMusic.isBili(song) || song.local?.isVideo == true) {
                 Row(
                     Modifier
                         .padding(start = NekoSpace.md)
@@ -622,17 +670,26 @@ private fun ActionRow(state: UiState, controls: PlayerControls, modifier: Modifi
             Icons.Outlined.Timer, if (sleep > 0) tr("{minutes} 分钟", "minutes" to sleep) else tr("定时"), tr("定时关闭"),
             active = sleep > 0, state = if (sleep > 0) tr("已设定 {minutes} 分钟", "minutes" to sleep) else tr("未开启"), onClick = controls.onTimer
         )
-        ActionItem(Icons.AutoMirrored.Outlined.Comment,tr("评论"), tr("查看歌曲评论"), onClick = controls.onComments)
-        ActionItem(Icons.Outlined.Download, tr("下载"), tr("下载当前歌曲"), onClick = controls.onDownload)
+        // 本地文件不用下载，网上也没有它的评论
+        if (state.current?.isLocal == true) ActionItem(Icons.Outlined.Info, tr("信息"), tr("文件信息"), onClick = controls.onFileInfo)
+        else {
+            ActionItem(Icons.AutoMirrored.Outlined.Comment,tr("评论"), tr("查看歌曲评论"), onClick = controls.onComments)
+            ActionItem(Icons.Outlined.Download, tr("下载"), tr("下载当前歌曲"), onClick = controls.onDownload)
+        }
         ActionItem(
             if (floating) Icons.Outlined.Subtitles else Icons.Outlined.SubtitlesOff, tr("悬浮词"), tr("悬浮歌词"),
             active = floating, state = if (floating) tr("已开启") else tr("已关闭"), onClick = controls.onFloating
+        )
+        val spectrum = state.settings.spectrum.enabled
+        ActionItem(
+            Icons.Outlined.GraphicEq, tr("频谱"), tr("环形频谱"),
+            active = spectrum, state = if (spectrum) tr("已开启") else tr("已关闭"), onClick = controls.onSpectrum
         )
     }
 }
 
 @Composable
-private fun ActionItem(
+private fun RowScope.ActionItem(
     icon: ImageVector,
     label: String,
     description: String,
@@ -645,23 +702,24 @@ private fun ActionItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .weight(1f)
             .clickable(onClick = onClick, role = Role.Button)
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 role = Role.Button
                 state?.let { stateDescription = it }
             }
-            .padding(horizontal = NekoSpace.sm, vertical = NekoSpace.xs)
+            .padding(horizontal = 2.dp, vertical = NekoSpace.xs)
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** B 站歌曲的音质由 B 站给，这里不提供切换；本来就是最低一档时也没得降。 */
+/** B 站歌曲的音质由 B 站给、本地文件只有一种，这里不提供切换；本来就是最低一档时也没得降。 */
 internal fun canLowerQuality(state: UiState): Boolean =
-    state.current?.let { !BiliMusic.isBili(it) } == true && state.quality != qualityLevels().first().first
+    state.current?.let { !BiliMusic.isBili(it) && !it.isLocal } == true && state.quality != qualityLevels().first().first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -767,6 +825,7 @@ private fun LyricView(state: UiState, progress: PlaybackProgress, controls: Play
     if (state.lyrics.isEmpty()) {
         Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
             Text(if (info.loading) tr("正在找歌词…") else tr("暂无歌词"), color = LyricIdle)
+            if (song != null && !info.loading) GenerateLyric(song, controls.lyric)
             if (canEdit && !info.loading) TextButton(controls.lyric.onEdit, colors = ButtonDefaults.textButtonColors(contentColor = TextMain)) {
                 Text(tr("添加歌词"))
             }
@@ -774,6 +833,8 @@ private fun LyricView(state: UiState, progress: PlaybackProgress, controls: Play
         return
     }
     var tuning by remember(song?.source, song?.id) { mutableStateOf(false) }
+    val jobs by LyricGenerator.jobs.collectAsState()
+    val generating = song?.let { LyricGenerator.jobOf(jobs, it) }
     Column(modifier) {
         LyricLines(
             state, progress, Modifier.weight(1f).fillMaxWidth(),
@@ -781,6 +842,8 @@ private fun LyricView(state: UiState, progress: PlaybackProgress, controls: Play
         ) { index, line ->
             if (tuning) controls.lyric.onAlign(index) else controls.onSeek((line.time * 1000.0).toLong().coerceAtLeast(0L))
         }
+        // 选了别的来源、又没有的时候会去生成，这时原来的歌词还在，进度放在下面
+        if (generating != null) GenerateProgress(generating, controls.lyric.onCancelGenerate)
         if (tuning) LyricTuningPanel(info, canEdit, controls.lyric, onDone = { tuning = false }, modifier = Modifier.padding(top = NekoSpace.sm))
         else LyricFooter(info, onTune = { tuning = true })
     }
@@ -1004,6 +1067,13 @@ private fun QualityDialog(song: Song?, current: String, onSelect: (String) -> Un
                     }
                     options.isEmpty() -> Text(tr("当前账号没有可下载的音质，请登录对应音乐平台或检查歌曲版权。"))
                     else -> LazyColumn {
+                        if (song != null && CitSource.handles(song)) item {
+                            Text(
+                                tr("这首歌从 Cit 下载，开始下载时才知道有没有这种音质。"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         items(options, key = { it.id }) { option ->
                             Row(
                                 Modifier
@@ -1049,7 +1119,7 @@ private fun QueueSheet(vm: PlayerViewModel, onDismiss: () -> Unit) {
         val seen = HashMap<String, Int>()
         state.queue.map { song ->
             val base = songKey(song)
-            val count = seen.getOrDefault(base, 0)
+            val count = seen[base] ?: 0
             seen[base] = count + 1
             (if (count == 0) base else "$base#$count") to song
         }
@@ -1088,7 +1158,7 @@ private fun QueueSheet(vm: PlayerViewModel, onDismiss: () -> Unit) {
                                     Modifier
                                         .weight(1f)
                                         .clickableRow(
-                                            rowLabel = "${song.nm}，${song.ar}" + if (playing) tr("，正在播放") else "",
+                                            rowLabel = "${song.nm}，${songArtist(song)}" + if (playing) tr("，正在播放") else "",
                                             actionLabel = tr("播放")
                                         ) { vm.playAt(index); onDismiss() }
                                         .padding(vertical = NekoSpace.sm),
@@ -1111,7 +1181,7 @@ private fun QueueSheet(vm: PlayerViewModel, onDismiss: () -> Unit) {
                                             color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            song.ar, style = MaterialTheme.typography.bodySmall,
+                                            songArtist(song), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )

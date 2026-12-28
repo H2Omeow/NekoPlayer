@@ -1,7 +1,7 @@
 name: nekoplayer_desktop
 description: NekoPlayer Flutter desktop migration for Windows and Linux.
 publish_to: none
-version: 2.0.0+50
+version: 3.0.0+51
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -16,6 +16,8 @@ dependencies:
   crypto: ^3.0.6
   encrypt: ^5.0.3
   pointycastle: ^3.9.1
+  # 压小图用；media_kit 本来就带着它
+  image: ^4.0.17
   media_kit: ^1.2.6
   media_kit_libs_video: ^1.0.7
   media_kit_video: ^2.0.1
@@ -28,6 +30,10 @@ dependencies:
   xml: ^6.6.1
   ffi: ^2.1.5
   path_provider: ^2.1.5
+  path_provider_platform_interface: ^2.1.2
+  # 和安卓共用的歌词引擎、字体、音源脚本和头像框
+  shared_assets:
+    path: ../shared_assets
 
 dependency_overrides:
   media_kit:
@@ -44,19 +50,10 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  file_selector_platform_interface: ^2.7.0
 
 flutter:
   uses-material-design: true
-  fonts:
-    - family: Neko CJK
-      fonts:
-        - asset: assets/fonts/NotoSansCJKsc-Regular.otf
   assets:
     - assets/app_icon.png
-    - assets/frames/
     - assets/gbk.bin
-    - assets/music_plugins/
-    - assets/fonts/OFL.txt
-    - assets/lyric_engine/
-    - assets/lyric_engine/assets/
-    - assets/lyric_engine/assets/folium-icons/

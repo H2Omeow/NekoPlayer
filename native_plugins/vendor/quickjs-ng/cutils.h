@@ -1846,8 +1846,11 @@ static inline void js_cond_init(js_cond_t *cond) {
     if (pthread_condattr_init(&attr))
         abort();
 
+    /* NekoPlayer: Android has this function since 5.0, see js_cond_timedwait */
+#if !defined(__ANDROID_API__) || __ANDROID_API__ >= 21
     if (pthread_condattr_setclock(&attr, CLOCK_MONOTONIC))
         abort();
+#endif
 
     if (pthread_cond_init(cond, &attr))
         abort();
@@ -1933,6 +1936,8 @@ static inline int js_cond_timedwait(js_cond_t *cond, js_mutex_t *mutex, uint64_t
     ts.tv_nsec = timeout % NANOSEC;
 #if defined(__APPLE__) && defined(__MACH__)
     r = pthread_cond_timedwait_relative_np(cond, mutex, &ts);
+#elif defined(__ANDROID_API__) && __ANDROID_API__ < 21
+    r = pthread_cond_timedwait_monotonic_np(cond, mutex, &ts);
 #else
     r = pthread_cond_timedwait(cond, mutex, &ts);
 #endif

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -34,11 +36,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.nekoh2o.player.AppPage
+import top.nekoh2o.player.AppPages
 import top.nekoh2o.player.data.model.AlbumItem
 import top.nekoh2o.player.data.model.ArtistItem
 import top.nekoh2o.player.data.model.PersonalizedItem
@@ -47,6 +59,8 @@ import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.plugins.PluginState
 import top.nekoh2o.player.data.plugins.PluginStore
+import top.nekoh2o.player.data.repo.CitSource
+import top.nekoh2o.player.data.repo.CitState
 import top.nekoh2o.player.data.repo.MvRepository
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.UiState
@@ -55,6 +69,7 @@ import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.ui.components.ChipRow
 import top.nekoh2o.player.ui.components.DetailTopBar
 import top.nekoh2o.player.ui.components.EmptyState
+import top.nekoh2o.player.ui.components.NekoBottomSheet
 import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.components.SectionHeader
 import top.nekoh2o.player.ui.components.SongActions
@@ -78,11 +93,23 @@ class MusicCallbacks(
     val onOpenArtist: (ArtistItem) -> Unit,
     val onOpenAlbum: (AlbumItem) -> Unit,
     val onOpenMv: () -> Unit,
-    val onOpenPlugins: () -> Unit
+    val onOpenPlugins: () -> Unit,
+    val onRecognize: () -> Unit = {},
+    val onLogin: () -> Unit = {},
+    val onSponsor: () -> Unit = {},
+    /** 重新问一下 Cit 现在能不能用。 */
+    val onRefreshCit: () -> Unit = {}
 )
 
 @Composable
-fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
+fun MusicScreen(
+    vm: PlayerViewModel,
+    /** 没有被全屏播放器盖住。 */
+    visible: Boolean = true,
+    onLogin: () -> Unit = {},
+    onSponsor: () -> Unit = {},
+    onOpenBiliVideo: (String) -> Unit = {}
+) {
     val state by vm.ui.collectAsState()
     val plugins by PluginStore.state.collectAsState()
     var managingPlugins by remember { mutableStateOf(false) }
@@ -90,7 +117,45 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
     var detailAlbum by remember { mutableStateOf<AlbumItem?>(null) }
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var showMv by remember { mutableStateOf(false) }
+    var recognizing by remember { mutableStateOf(false) }
+    var listenNow by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    val wanted = AppPages.request
+    LaunchedEffect(wanted) {
+        when (wanted) {
+            AppPage.RECOGNIZE, AppPage.LISTEN -> {
+                recognizing = true
+                listenNow = wanted == AppPage.LISTEN
+            }
+            AppPage.DAILY, AppPage.SEARCH -> {
+                recognizing = false
+                managingPlugins = false
+                detailArtist = null
+                detailAlbum = null
+                typing = wanted == AppPage.SEARCH
+                if (!typing) vm.showRecommendations()
+            }
+            else -> return@LaunchedEffect
+        }
+        AppPages.request = null
+    }
     val actions = remember(vm) { vm.songActions { addTarget = it } }
+    val cit by CitSource.shared.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val login by rememberUpdatedState(onLogin)
+    val sponsor by rememberUpdatedState(onSponsor)
+    val citSelected = isCit(state.musicSource)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    // 选着 Cit、这一页又看得见时才问服务器，10 秒一次；登录或退出后马上再问
+    LaunchedEffect(citSelected, visible, state.loggedIn) {
+        if (citSelected && visible) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                CitSource.shared.refresh()
+                delay(10_000)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (state.recSongs.isEmpty() && state.recPlaylists.isEmpty()) vm.loadRecommend()
@@ -101,6 +166,14 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
     }
 
     when {
+        recognizing -> RecognizeScreen(
+            onPlay = vm::playRecognized,
+            onSearch = { recognizing = false; detailArtist = null; detailAlbum = null; vm.searchRecognized(it) },
+            onMessage = vm::toast,
+            onBack = { recognizing = false },
+            listenNow = listenNow,
+            onListening = { listenNow = false }
+        )
         managingPlugins -> PluginManagerScreen(onBack = { managingPlugins = false })
         detailArtist != null -> detailArtist?.let { artist ->
             SongsDetailScreen(
@@ -141,14 +214,21 @@ fun MusicScreen(vm: PlayerViewModel, onOpenBiliVideo: (String) -> Unit = {}) {
                     onOpenArtist = { detailArtist = it },
                     onOpenAlbum = { detailAlbum = it },
                     onOpenMv = { showMv = true },
-                    onOpenPlugins = { managingPlugins = true }
+                    onOpenPlugins = { managingPlugins = true },
+                    onRecognize = { recognizing = true },
+                    onLogin = { login() },
+                    onSponsor = { sponsor() },
+                    onRefreshCit = { scope.launch { CitSource.shared.refresh() } }
                 )
-            }
+            },
+            cit = cit,
+            typing = typing,
+            onTyping = { typing = false }
         )
     }
 
     if (showMv) MvSheet(
-        state.musicSource, state.query,
+        CitSource.searchSource(state.musicSource), state.query,
         onPauseMusic = { if (vm.ui.value.isPlaying) vm.togglePlay() },
         onOpenBiliVideo = onOpenBiliVideo,
         onDismiss = { showMv = false }
@@ -161,14 +241,33 @@ internal fun musicSources(plugins: PluginState): List<MusicSource> = listOf(
     MusicSource("netease", tr("网易云音乐")), MusicSource("kugou", tr("酷狗音乐")), MusicSource(BiliMusic.SOURCE, tr("B站"))
 ) + PluginStore.sources(plugins).map { MusicSource(it.id, it.name) }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicContent(
     state: UiState,
     sources: List<MusicSource>,
     actions: SongActions,
-    callbacks: MusicCallbacks
+    callbacks: MusicCallbacks,
+    cit: CitState = CitState(),
+    /** 直接把光标放进搜索框；放好了叫 [onTyping]。 */
+    typing: Boolean = false,
+    onTyping: () -> Unit = {}
 ) {
-    val hasMv = state.musicSource in MvRepository.sources
+    var picking by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(typing) {
+        if (!typing) return@LaunchedEffect
+        list.scrollToItem(0)
+        // 等搜索框画出来
+        withFrameNanos { }
+        runCatching { field.requestFocus() }
+        keyboard?.show()
+        onTyping()
+    }
+    val citSelected = isCit(state.musicSource)
+    val hasMv = CitSource.searchSource(state.musicSource) in MvRepository.sources
     // 当前分类没有结果但有歌曲结果时仍显示歌曲结果，与切换分类前一致
     val resultType = when {
         state.searchType == SearchType.ARTIST && state.artistResults.isNotEmpty() -> SearchType.ARTIST
@@ -176,7 +275,7 @@ fun MusicContent(
         state.results.isNotEmpty() -> SearchType.SONG
         else -> null
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = NekoSpace.xl)) {
         item {
             ScreenHeader(tr("音乐")) {
                 if (hasMv) IconButton(onClick = callbacks.onOpenMv) {
@@ -188,12 +287,9 @@ fun MusicContent(
             }
         }
         item {
-            ChipRow(
-                items = sources,
-                selected = sources.firstOrNull { it.id == state.musicSource },
-                label = { it.name },
-                onSelect = { callbacks.onSource(it.id) },
-                modifier = Modifier.padding(bottom = NekoSpace.sm)
+            SourceButton(
+                sources, state.musicSource, onClick = { callbacks.onRefreshCit(); picking = true },
+                modifier = Modifier.padding(start = NekoSpace.lg, end = NekoSpace.lg, bottom = NekoSpace.sm)
             )
         }
         item {
@@ -202,8 +298,16 @@ fun MusicContent(
                 placeholder = tr("搜索{type}", "type" to tr(state.searchType.label)),
                 onQuery = callbacks.onQuery,
                 onSearch = { callbacks.onSearch(null) },
-                modifier = Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.xs)
+                modifier = Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.xs).focusRequester(field),
+                onRecognize = callbacks.onRecognize
             )
+        }
+        if (citSelected && citBlocked(cit.access)) {
+            item { CitNotice(cit.access, callbacks.onLogin, callbacks.onSponsor, callbacks.onRefreshCit) }
+            return@LazyColumn
+        }
+        if (citSelected) item {
+            CitUsage(cit, rememberNow(cit), Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm))
         }
         if (state.suggestions.isNotEmpty()) item {
             Suggestions(state.suggestions) { callbacks.onSearch(it) }
@@ -227,6 +331,26 @@ fun MusicContent(
             else -> recommendations(state, actions, callbacks)
         }
     }
+    if (picking) NekoBottomSheet(onDismissRequest = { picking = false }) {
+        SourcePanel(
+            sources, state.musicSource, cit,
+            onPick = { picking = false; if (it != state.musicSource) callbacks.onSource(it) },
+            onManage = { picking = false; callbacks.onOpenPlugins() }
+        )
+    }
+}
+
+/** 等次数的时候每秒走一下，好倒计时。 */
+@Composable
+private fun rememberNow(cit: CitState): Long {
+    var now by remember(cit) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(cit) {
+        while (cit.blockedUntil > now) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
 }
 
 /** 没有搜到，或者没有搜成。 */
@@ -245,7 +369,9 @@ internal fun SearchField(
     placeholder: String,
     onQuery: (String) -> Unit,
     onSearch: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 没写字时右边放听歌识曲。 */
+    onRecognize: (() -> Unit)? = null
 ) {
     OutlinedTextField(
         value = query,
@@ -256,6 +382,8 @@ internal fun SearchField(
         trailingIcon = {
             if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) {
                 Icon(Icons.Filled.Close, contentDescription = tr("清空"))
+            } else if (onRecognize != null) IconButton(onClick = onRecognize) {
+                Icon(Icons.Filled.GraphicEq, contentDescription = tr("听歌识曲"))
             }
         },
         singleLine = true,

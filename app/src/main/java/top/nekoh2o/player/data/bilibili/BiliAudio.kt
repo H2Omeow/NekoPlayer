@@ -1,6 +1,7 @@
 package top.nekoh2o.player.data.bilibili
 
 import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
@@ -94,7 +95,7 @@ class BiliAudio(private val api: BiliClient = BiliClient()) {
         private val recent = ConcurrentHashMap<Pair<String, Int>, Pair<Long, List<BiliTrack>>>()
 
         /** 试读通过的地址。 */
-        private val proven = ConcurrentHashMap.newKeySet<String>()
+        private val proven = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
         private const val BROKEN_MS = 10 * 60_000L
         /** 放到一半断掉或拖过去没有数据的地址，和出问题的时间。 */
         private val broken = ConcurrentHashMap<String, Long>()

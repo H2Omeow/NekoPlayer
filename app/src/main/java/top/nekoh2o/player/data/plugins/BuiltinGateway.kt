@@ -3,12 +3,13 @@ package top.nekoh2o.player.data.plugins
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliMusic
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.repo.CitSource
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 internal const val BUILTIN_SUBSCRIPTION = "builtin-animemusic"
 
 /** 不靠插件、一直能选的来源。 */
-internal val officialSources = listOf("netease", "kugou", BiliMusic.SOURCE)
+internal val officialSources = listOf("netease", "kugou", BiliMusic.SOURCE) + CitSource.sources
 
 private val kugouHash = Regex("[a-fA-F0-9]{32}")
 

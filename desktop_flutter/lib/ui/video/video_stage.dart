@@ -3,16 +3,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../asr/lyric_maker.dart';
+import '../../domain/lyric_source.dart' show LyricOrigin;
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
+import '../lyric_request.dart';
 import '../neko_theme.dart';
 import '../widgets/buffering.dart';
 import '../widgets/paced.dart';
 import 'danmaku_overlay.dart';
+import 'video_download_dialog.dart';
 import 'video_player_controls.dart';
 import 'video_session.dart';
 import 'video_story_overlay.dart';
+import 'video_widgets.dart';
 
 /// 播放器这一块：画面、弹幕、控制条，以及续播提示和互动视频的选项。
 ///
@@ -22,6 +27,7 @@ class VideoStage extends StatefulWidget {
     super.key,
     required this.session,
     required this.title,
+    this.cover = '',
     required this.mini,
     required this.fullscreen,
     required this.danmakuFocus,
@@ -31,10 +37,15 @@ class VideoStage extends StatefulWidget {
     required this.onDanmakuSettings,
     required this.onBackToPlayer,
     required this.onCloseMini,
+    this.overlay,
   });
+
+  /// 盖在画面最上面的东西（高级弹幕的预览）；小窗里不显示。
+  final Widget? overlay;
 
   final VideoSession session;
   final String title;
+  final String cover;
   final bool mini;
   final bool fullscreen;
   final FocusNode danmakuFocus;
@@ -121,6 +132,9 @@ class VideoStageState extends State<VideoStage> {
 
   bool _bufferPopup = false;
 
+  /// 外面的弹幕样式面板开着时，控制条也不能收。
+  void holdControls(bool open) => _onPopup(open);
+
   void _onPopup(bool open) {
     _openPopups = math.max(0, _openPopups + (open ? 1 : -1));
     if (mounted) reveal();
@@ -157,10 +171,15 @@ class VideoStageState extends State<VideoStage> {
               reveal();
             },
             onDoubleTap: widget.onToggleFullscreen,
+            // 触屏上按住画面、和按住右方向键一样临时快放
+            onLongPressStart: (_) => session.boost(true),
+            onLongPressEnd: (_) => session.boost(false),
+            onLongPressCancel: () => session.boost(false),
             child: Stack(
               fit: StackFit.expand,
               children: [
                 ?session.surface?.view,
+                if (!session.pictureShown && session.story == null && widget.cover.isNotEmpty) _buildPoster(),
                 if (!mini && settings.danmaku.enabled && session.danmaku.isNotEmpty)
                   RepaintBoundary(
                     child: ValueListenableBuilder<Duration>(
@@ -186,16 +205,26 @@ class VideoStageState extends State<VideoStage> {
             _buildMiniControls()
           else ...[
             if (session.story != null) StoryOverlay(session: session),
-            _buildVolumeHint(),
+            _buildHint(),
             Center(child: _buildBuffering(context)),
             _buildControls(context),
             Positioned(left: NekoSpace.md, right: NekoSpace.md, bottom: 72, child: _buildResume()),
             // 窗口里标题在播放器上方；全屏看不到那一行，所以叠在画面顶部
             if (fullscreen) _buildFullscreenTitle(),
+            ?widget.overlay,
           ],
         ],
       ),
     ),
+  );
+
+  /// 第一帧出来之前垫着封面；压暗一点，看得出还在加载。
+  Widget _buildPoster() => Image(
+    image: biliImage(context, widget.cover, 640),
+    fit: BoxFit.contain,
+    color: const Color(0x73000000),
+    colorBlendMode: BlendMode.srcATop,
+    errorBuilder: (_, _, _) => const SizedBox.shrink(),
   );
 
   Widget _buildError(String reason) {
@@ -347,20 +376,23 @@ class VideoStageState extends State<VideoStage> {
     ),
   );
 
-  Widget _buildVolumeHint() => Center(
+  /// 画面中间的提示：正在快放，或者刚用键盘调到的音量。
+  Widget _buildHint() => Center(
     child: IgnorePointer(
       child: ValueListenableBuilder<String?>(
         valueListenable: volumeHint,
-        builder: (context, text, _) => text == null
-            ? const SizedBox.shrink()
-            : Container(
-                padding: const EdgeInsets.symmetric(horizontal: NekoSpace.lg, vertical: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xB3000000),
-                  borderRadius: BorderRadius.circular(NekoRadius.control),
-                ),
-                child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white)),
-              ),
+        builder: (context, volume, _) =>
+            switch (session.boosting ? tr('{speed}× 倍速播放中', {'speed': VideoSession.boostRate}) : volume) {
+          null => const SizedBox.shrink(),
+          final text => Container(
+            padding: const EdgeInsets.symmetric(horizontal: NekoSpace.lg, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xB3000000),
+              borderRadius: BorderRadius.circular(NekoRadius.control),
+            ),
+            child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white)),
+          ),
+        },
       ),
     ),
   );
@@ -488,7 +520,7 @@ class VideoStageState extends State<VideoStage> {
                         ),
                       ),
                     const SizedBox(width: NekoSpace.sm),
-                    if (box.maxWidth >= 480 && (session.subtitles.isNotEmpty || session.subtitlesFailed))
+                    if (box.maxWidth >= 480 && (session.subtitles.isNotEmpty || session.subtitlesFailed || _canMakeSubtitles))
                       _buildSubtitleButton(),
                     _buildQualityButton(context),
                     _buildRateButton(context),
@@ -634,15 +666,47 @@ class VideoStageState extends State<VideoStage> {
     );
   }
 
+  bool get _canMakeSubtitles => LyricMaker.instance?.supported == true && session.asTrack != null;
+
+  /// 菜单最后的「生成字幕」；正在做时是进度和取消。
+  List<PlayerMenuItem> _makerItems(VoidCallback close) {
+    final maker = LyricMaker.instance;
+    final track = session.asTrack;
+    if (maker == null || track == null || !maker.supported) return const [];
+    final job = maker.jobFor(lyricKey(track));
+    if (job != null) {
+      return [
+        PlayerMenuItem(label: lyricJobLabel(maker, job), selected: false, onTap: () {}),
+        PlayerMenuItem(label: tr('取消生成'), selected: false, onTap: () => maker.cancel(job.key)),
+      ];
+    }
+    if (session.extraSubtitles.any((track) => track.language == 'neko-${LyricOrigin.generated.name}')) return const [];
+    return [
+      PlayerMenuItem(
+        label: tr('生成字幕'),
+        selected: false,
+        onTap: () {
+          close();
+          unawaited(requestLyrics(context, maker, LyricJob(track, video: true)));
+        },
+      ),
+    ];
+  }
+
   Widget _buildSubtitleButton() => PlayerPopup(
     tooltip: tr('字幕'),
-    onOpenChanged: _onPopup,
+    onOpenChanged: (open) {
+      if (open) unawaited(session.loadExtraSubtitles());
+      _onPopup(open);
+    },
     button: Icon(
       session.subtitle == null ? Icons.closed_caption_off_outlined : Icons.closed_caption_rounded,
       color: Colors.white,
       size: 22,
     ),
-    popup: (context, close) => PlayerMenuList(
+    popup: (context, close) => ListenableBuilder(
+      listenable: Listenable.merge([session, LyricMaker.instance]),
+      builder: (context, _) => PlayerMenuList(
       width: 208,
       items: [
         if (session.subtitlesFailed)
@@ -653,9 +717,9 @@ class VideoStageState extends State<VideoStage> {
               close();
               unawaited(session.loadSubtitles());
             },
-          )
-        else
-          for (final track in [null, ...session.subtitles])
+          ),
+        if (session.subtitles.isNotEmpty || session.extraSubtitles.isNotEmpty)
+          for (final track in [null, ...session.subtitles, ...session.extraSubtitles])
             PlayerMenuItem(
               label: track?.name ?? tr('关闭字幕'),
               selected: track == session.subtitle,
@@ -664,7 +728,19 @@ class VideoStageState extends State<VideoStage> {
                 unawaited(session.selectSubtitle(track));
               },
             ),
+        if (session.subtitles.isNotEmpty || session.extraSubtitles.isNotEmpty)
+          PlayerMenuItem(
+            label: tr('保存字幕'),
+            selected: false,
+            onTap: () {
+              close();
+              // 菜单自己的 context 关掉就失效了，存好以后没法提示
+              unawaited(saveVideoSubtitle(this.context, session));
+            },
+          ),
+        ..._makerItems(close),
       ],
+      ),
     ),
   );
 
@@ -707,7 +783,7 @@ class VideoStageState extends State<VideoStage> {
     popup: (context, close) => PlayerMenuList(
       width: 84,
       items: [
-        for (final rate in const [2.0, 1.5, 1.25, 1.0, 0.75, 0.5])
+        for (final rate in const [3.0, 2.0, 1.5, 1.25, 1.0, 0.75, 0.5])
           PlayerMenuItem(
             label: '${rate}x',
             selected: rate == settings.rate,

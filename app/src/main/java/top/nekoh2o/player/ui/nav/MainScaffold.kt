@@ -49,13 +49,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.AppPage
+import top.nekoh2o.player.AppPages
 import top.nekoh2o.player.SocialDeepLink
 import top.nekoh2o.player.SocialDeepLinks
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.a11y.clickableRow
 import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.R
+import top.nekoh2o.player.ui.components.LocalSongExtras
 import top.nekoh2o.player.ui.components.LocalSongShareHandler
+import top.nekoh2o.player.ui.components.songArtist
+import top.nekoh2o.player.ui.local.LocalSongMenu
 import top.nekoh2o.player.ui.components.ReadableContentWidth
 import top.nekoh2o.player.ui.festival.Festival
 import top.nekoh2o.player.ui.screens.HomeScreen
@@ -66,12 +71,18 @@ import top.nekoh2o.player.ui.screens.AddToPlaylistDialog
 import top.nekoh2o.player.ui.screens.video.LocalVideoMusic
 import top.nekoh2o.player.ui.screens.video.VideoMusicActions
 import top.nekoh2o.player.ui.screens.video.VideoNow
+import top.nekoh2o.player.ui.screens.video.live.LiveMiniPlayer
 import top.nekoh2o.player.ui.screens.video.VideoRequest
 import top.nekoh2o.player.ui.screens.video.VideoScreen
 import top.nekoh2o.player.ui.screens.video.VideoSession
 import top.nekoh2o.player.ui.screens.video.biliImage
 import top.nekoh2o.player.ui.screens.video.biliThumbnail
 import top.nekoh2o.player.ui.social.SocialScreen
+import top.nekoh2o.player.ui.components.VideoWallpaper
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.Immersive
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -99,6 +110,7 @@ fun MainScaffold(
 ) {
     val state by vm.ui.collectAsState()
     val socialState by vm.socialVm.state.collectAsState()
+    val localMedia by vm.localMedia.state.collectAsState()
     val pendingDeepLink by SocialDeepLinks.pending.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var libraryTab by rememberSaveable { mutableStateOf(LibraryTab.HISTORY) }
@@ -132,7 +144,8 @@ fun MainScaffold(
 
     var cloudShare by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudQuota by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(pendingDeepLink, state.loggedIn) {
+    var cloudSponsor by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(pendingDeepLink, state.loggedIn, socialState.started) {
         val link = pendingDeepLink ?: return@LaunchedEffect
         when (link) {
             is SocialDeepLink.Cloud -> {
@@ -159,6 +172,15 @@ fun MainScaffold(
                     SocialDeepLinks.consume()
                 }
             }
+            is SocialDeepLink.Notices, is SocialDeepLink.Item -> {
+                tab = Tab.SOCIAL
+                // 冷启动时社区还没连上，这时打开的弹窗会被清掉
+                if (state.loggedIn && socialState.started) {
+                    val community = vm.socialVm.community
+                    if (link is SocialDeepLink.Item) community.openItem(link.id) else community.openNotices()
+                    SocialDeepLinks.consume()
+                }
+            }
         }
     }
 
@@ -171,18 +193,52 @@ fun MainScaffold(
 
     val videoRequest = VideoNow.openRequest
     LaunchedEffect(videoRequest) { if (videoRequest != null) select(Tab.VIDEO) }
+    val liveRequest = VideoNow.liveRequest
+    LaunchedEffect(liveRequest) { if (liveRequest != null) select(Tab.VIDEO) }
+
+    // 从小组件、快捷开关和通知点进来。去音乐页和「我的」的，由那一页接着打开
+    val wanted = AppPages.request
+    LaunchedEffect(wanted) {
+        when (wanted) {
+            null -> return@LaunchedEffect
+            AppPage.PLAYER -> {
+                vm.socialVm.closePanels()
+                vm.localMedia.closeVideo()
+                // 刚打开软件时，上次的歌要过一会儿才放回来
+                if (withTimeoutOrNull(5000) { vm.ui.first { it.current != null } } != null) onOpenFullPlayer()
+                AppPages.request = null
+                return@LaunchedEffect
+            }
+            AppPage.FAVORITES -> { libraryTab = LibraryTab.FAVORITES; select(Tab.MINE) }
+            AppPage.STATS -> select(Tab.MINE)
+            AppPage.DAILY, AppPage.SEARCH, AppPage.RECOGNIZE, AppPage.LISTEN -> select(Tab.MUSIC)
+        }
+        vm.uncover()
+    }
+
+    val window = LocalConfiguration.current
+    LaunchedEffect(window.screenWidthDp, window.screenHeightDp, state.settings.landscapeMode) {
+        // 开了「横屏模式」时刚打开还是竖的，等它转过来，免得白下一张竖屏的
+        if (state.settings.landscapeMode && window.screenWidthDp < window.screenHeightDp) delay(1500)
+        vm.wallpapers.reshape(window.screenWidthDp, window.screenHeightDp)
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         // 开了全局背景时铺壁纸并让 Scaffold 透明；控件透明度由 NekoTheme 统一处理
         val wallpaper = state.wallpaperUrl.takeIf { state.settings.globalBgEnabled }
+        // 视频不做模糊，暂停时也不模糊，免得来回变
+        val video = state.wallpaperVideo.takeIf { wallpaper != null }
         if (wallpaper != null) {
             AsyncImage(
                 model = wallpaper,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(state.settings.globalBlurRadius.dp)
+                modifier = Modifier.fillMaxSize().blur(if (video == null) state.settings.globalBlurRadius.dp else 0.dp)
             )
+            if (video != null) {
+                VideoWallpaper(video, paused = covered || Immersive.active || Immersive.pip || VideoNow.core?.isPlaying == true)
+            }
             Box(
                 Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = state.settings.globalMaskAlpha))
@@ -204,6 +260,7 @@ fun MainScaffold(
         }
         CompositionLocalProvider(
             LocalSongShareHandler provides { song -> vm.socialVm.openShareComposer(song) },
+            LocalSongExtras provides remember(vm, localMedia) { LocalSongMenu(vm.localMedia, localMedia) { vm.watchLocal(it) } },
             LocalVideoMusic provides videoMusic
         ) {
         MainLayout(
@@ -213,12 +270,14 @@ fun MainScaffold(
             hideBottomBars = Immersive.videoPage,
             transparent = wallpaper != null,
             snackbar = snackbar,
-            socialUnread = socialState.unread,
+            socialUnread = socialState.badge,
             onSelect = ::select,
             miniPlayer = {
                 // 谁最后开始播就显示谁：有视频在后台时盖过歌曲，关掉视频再变回来
                 val video = VideoNow.mini
-                if (video != null) VideoMiniPlayer(
+                val live = VideoNow.miniLive
+                if (live != null) LiveMiniPlayer(live, onOpen = { VideoNow.liveRequest = live.roomId }, onClose = VideoNow::close)
+                else if (video != null) VideoMiniPlayer(
                     session = video,
                     // 和点歌曲一样打开播放器；互动视频要看画面选剧情，没法当音乐放，仍回视频页
                     onOpen = {
@@ -249,7 +308,13 @@ fun MainScaffold(
                     onLogin = onStartSsoLogin,
                     onSeeCards = { cloudQuota = true; select(Tab.MINE) }
                 )
-                Tab.MUSIC -> MusicScreen(vm, onOpenBiliVideo = { VideoNow.openRequest = VideoRequest(it) })
+                Tab.MUSIC -> MusicScreen(
+                    vm,
+                    visible = !covered,
+                    onLogin = onStartSsoLogin,
+                    onSponsor = { cloudSponsor = true; select(Tab.MINE) },
+                    onOpenBiliVideo = { VideoNow.openRequest = VideoRequest(it) }
+                )
                 Tab.VIDEO -> VideoScreen(onLogin = onStartSsoLogin)
                 Tab.SOCIAL -> SocialScreen(vm, onStartSsoLogin)
                 Tab.MINE -> MineScreen(
@@ -260,7 +325,9 @@ fun MainScaffold(
                     cloudShare = cloudShare,
                     onCloudShareOpened = { cloudShare = null },
                     cloudQuota = cloudQuota,
-                    onCloudQuotaOpened = { cloudQuota = false }
+                    onCloudQuotaOpened = { cloudQuota = false },
+                    cloudSponsor = cloudSponsor,
+                    onCloudSponsorOpened = { cloudSponsor = false }
                 )
             }
         }
@@ -437,7 +504,7 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    Modifier.weight(1f).clickableRow(rowLabel = "${song.nm}，${song.ar}", actionLabel = tr("打开播放器"), onClick = onOpen),
+                    Modifier.weight(1f).clickableRow(rowLabel = "${song.nm}，${songArtist(song)}", actionLabel = tr("打开播放器"), onClick = onOpen),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Artwork(song.pc, size = 44.dp, thumbnail = 100)
@@ -445,7 +512,7 @@ fun MiniPlayer(
                     Column(Modifier.weight(1f)) {
                         Text(song.nm, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall)
-                        Text(song.ar, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(songArtist(song), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }

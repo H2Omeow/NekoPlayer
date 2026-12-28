@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import top.nekoh2o.player.hotfix.Hotfix
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 /** 检查更新的界面状态。 */
@@ -16,6 +17,10 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data class UpToDate(val latest: String) : UpdateState
     data class Available(val release: ReleaseInfo) : UpdateState
+
+    /** 正在后台下载补丁；放好了，下次打开生效。 */
+    data class Patching(val version: String) : UpdateState
+    data class Patched(val version: String) : UpdateState
     data class Failed(val reason: String) : UpdateState
 }
 
@@ -107,7 +112,10 @@ object UpdateManager {
 
     private fun sources(context: Context) = sourcesFor(sourceSetting(context).value ?: SourceSetting())
 
-    fun currentVersion(context: Context): String = runCatching {
+    /** 正在运行的版本；打了补丁时比装着的新。 */
+    fun currentVersion(context: Context): String = Hotfix.running.ifEmpty { installedVersion(context) }
+
+    fun installedVersion(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty()
 
@@ -121,13 +129,14 @@ object UpdateManager {
 
     /** 手动检查：结果写进 [state]，忽略过的版本也照常显示。 */
     suspend fun checkNow(context: Context) {
-        if (_state.value == UpdateState.Checking) return
+        if (_state.value == UpdateState.Checking || _state.value is UpdateState.Patching) return
         val before = _state.value
         _state.value = UpdateState.Checking
         _state.value = try {
             val release = checker.latest(sources(context))
-            if (UpdateChecker.isNewer(release.version, currentVersion(context))) UpdateState.Available(release)
-            else UpdateState.UpToDate(release.version)
+            if (!UpdateChecker.isNewer(release.version, currentVersion(context))) UpdateState.UpToDate(release.version)
+            else if (patch(context, release)) UpdateState.Patched(release.version)
+            else UpdateState.Available(release)
         } catch (e: CancellationException) {
             // 离开了关于页：检查没做完，不能一直停在「正在检查…」，否则再也点不了
             _state.value = before
@@ -144,20 +153,33 @@ object UpdateManager {
         val now = SystemClock.elapsedRealtime()
         val elapsed = lastAutoCheckAt.takeIf { it > 0 }?.let { now - it }
         if (!shouldAutoCheck(p.getBoolean(KEY_AUTO, true), newlyOpened, elapsed)) return
+        if (_state.value is UpdateState.Patching) return
         lastAutoCheckAt = now
         UpdateInstaller.cleanUp(context, currentVersion(context))
         try {
             val release = checker.latest(sources(context))
             val current = currentVersion(context)
             if (UpdateChecker.isNewer(release.version, current)) {
+                if (patch(context, release)) {
+                    _state.value = UpdateState.Patched(release.version)
+                    return
+                }
                 _state.value = UpdateState.Available(release)
                 if (shouldPrompt(release.version, current, p.getString(KEY_IGNORED, null))) _prompt.value = release
             }
         } catch (e: CancellationException) {
+            if (_state.value is UpdateState.Patching) _state.value = UpdateState.Idle
             throw e
         } catch (e: Exception) {
             Log.i("UpdateManager", "自动检查更新失败：${e.message}")
         }
+    }
+
+    /** 小修复直接在后台打补丁，打不了才让用户装完整的新版本。 */
+    private suspend fun patch(context: Context, release: ReleaseInfo): Boolean {
+        if (!Hotfix.wants(release.version)) return false
+        _state.value = UpdateState.Patching(release.version)
+        return Hotfix.prepare(context.applicationContext, release, sources(context))
     }
 
     fun ignore(context: Context, version: String) {

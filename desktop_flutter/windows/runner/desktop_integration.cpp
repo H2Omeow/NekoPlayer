@@ -1,5 +1,5 @@
 #include "desktop_integration.h"
-#include "overlay_layout.h"
+#include "../../native/overlay_canvas.h"
 #include "resource.h"
 
 #include <flutter/encodable_value.h>
@@ -150,16 +150,9 @@ struct DesktopIntegration::State {
   winrt::event_token rate_token{};
   winrt::event_token loop_token{};
   winrt::event_token shuffle_token{};
-  std::wstring lyric;
-  std::wstring next_lyric;
-  std::wstring title_line;
-  int font_size = 30;
-  int64_t position = 0;
-  int64_t duration = 0;
-  bool playing = false;
-  bool show_title = false;
-  bool show_progress = false;
-  bool show_controls = false;
+  // 歌词画面由 Dart 画好送来，这里贴到分层窗口上。
+  OverlayCanvas canvas;
+  double lyrics_opacity = 1;
   bool locked = false;
   bool visible = false;
   // 正在用鼠标拖动悬浮歌词；这时不替用户改位置。
@@ -258,67 +251,116 @@ struct DesktopIntegration::State {
   }
 
 
-  OverlayLayout Layout(UINT dpi) const {
-    OverlayLayout layout;
-    if (dpi > 0) layout.dpi = static_cast<int>(dpi);
-    layout.font_size = font_size;
-    layout.show_title = show_title;
-    layout.show_progress = show_progress;
-    layout.show_controls = show_controls;
-    return layout;
+  HMONITOR LyricsMonitor() const {
+    return MonitorFromWindow(lyrics_window != nullptr ? lyrics_window : main_window, MONITOR_DEFAULTTONEAREST);
   }
 
-  OverlayLayout Layout() const { return Layout(GetDpiForWindow(lyrics_window)); }
+  // 还没有窗口时，看它会出现在哪台显示器上。
+  HMONITOR FirstMonitor() const {
+    if (!has_lyrics_position) return MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST);
+    const POINT saved{static_cast<LONG>(std::lround(lyrics_x)), static_cast<LONG>(std::lround(lyrics_y))};
+    return MonitorFromPoint(saved, MONITOR_DEFAULTTONEAREST);
+  }
 
-  // 按窗口所在显示器的缩放定大小。inside：整个窗口都要留在屏幕里。
-  void PlaceLyrics(int x, int y, bool inside) {
-    if (lyrics_window == nullptr) return;
-    const OverlayLayout layout = Layout();
-    RECT frame{x, y, x + layout.Px(760), y + layout.Height()};
+  // Dart 按这里的倍数画图；width 是屏幕有多少像素宽。
+  EncodableMap Metrics() const {
+    const HMONITOR monitor = lyrics_window == nullptr ? FirstMonitor() : LyricsMonitor();
     MONITORINFO info{};
     info.cbSize = sizeof(MONITORINFO);
-    if (!GetMonitorInfo(MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST), &info)) return;
-    const int width = layout.Width(info.rcMonitor.right - info.rcMonitor.left);
-    const int height = layout.Height();
-    if (inside) {
-      x = OverlayLayout::Inside(x, width, info.rcMonitor.left, info.rcMonitor.right);
-      y = OverlayLayout::Inside(y, height, info.rcMonitor.top, info.rcMonitor.bottom);
-    }
-    SetWindowPos(lyrics_window, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
-    InvalidateRect(lyrics_window, nullptr, FALSE);
+    GetMonitorInfo(monitor, &info);
+    const UINT dpi = lyrics_window == nullptr ? FlutterDesktopGetDpiForMonitor(monitor) : GetDpiForWindow(lyrics_window);
+    return EncodableMap{
+        {EncodableValue("scale"), EncodableValue(static_cast<double>(dpi == 0 ? 96 : dpi) / 96.)},
+        {EncodableValue("width"), EncodableValue(static_cast<double>(info.rcMonitor.right - info.rcMonitor.left))}};
   }
 
+  void ReportScale() {
+    channel->InvokeMethod("overlayScale", std::make_unique<EncodableValue>(Metrics()));
+  }
+
+  // 把画面交给系统合成：每个像素有自己的透明度，圆角和透明背景才画得出来。
+  void DrawLyrics() {
+    if (lyrics_window == nullptr || canvas.empty()) return;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = canvas.width;
+    info.bmiHeader.biHeight = -canvas.height;  // 负数：第一行在最上面
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    const HDC screen = GetDC(nullptr);
+    if (screen == nullptr) return;
+    void* pixels = nullptr;
+    const HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    const HDC memory = CreateCompatibleDC(screen);
+    if (bitmap != nullptr && memory != nullptr && pixels != nullptr) {
+      canvas.Compose(static_cast<uint32_t*>(pixels));
+      const HGDIOBJ previous = SelectObject(memory, bitmap);
+      SIZE size{canvas.width, canvas.height};
+      POINT origin{0, 0};
+      BLENDFUNCTION blend{};
+      blend.BlendOp = AC_SRC_OVER;
+      blend.SourceConstantAlpha = static_cast<BYTE>(std::lround(lyrics_opacity * 255));
+      blend.AlphaFormat = AC_SRC_ALPHA;
+      UpdateLayeredWindow(lyrics_window, screen, nullptr, &size, memory, &origin, 0, &blend, ULW_ALPHA);
+      SelectObject(memory, previous);
+    }
+    if (memory != nullptr) DeleteDC(memory);
+    if (bitmap != nullptr) DeleteObject(bitmap);
+    ReleaseDC(nullptr, screen);
+  }
+
+  // 按画面定窗口大小。inside：整个窗口都要留在屏幕里。
+  void PlaceLyrics(int x, int y, bool inside) {
+    if (lyrics_window == nullptr || canvas.empty()) return;
+    RECT frame{x, y, x + canvas.width, y + canvas.height};
+    MONITORINFO info{};
+    info.cbSize = sizeof(MONITORINFO);
+    if (inside && GetMonitorInfo(MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST), &info)) {
+      x = OverlayCanvas::Inside(x, canvas.width, info.rcMonitor.left, info.rcMonitor.right);
+      y = OverlayCanvas::Inside(y, canvas.height, info.rcMonitor.top, info.rcMonitor.bottom);
+    }
+    SetWindowPos(lyrics_window, nullptr, x, y, canvas.width, canvas.height, SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+
+  // 大小变了：左右以中间为准，底边不动；正在拖的时候左上角不动，免得从鼠标底下跑开。
   void ResizeLyrics() {
-    if (lyrics_window == nullptr) return;
     RECT frame{};
-    GetWindowRect(lyrics_window, &frame);
-    const int height = Layout().Height();
-    if (height == frame.bottom - frame.top) return;
-    PlaceLyrics(frame.left, frame.bottom - height, !moving_lyrics);
+    if (lyrics_window == nullptr || !GetWindowRect(lyrics_window, &frame)) return;
+    const int width = frame.right - frame.left;
+    const int height = frame.bottom - frame.top;
+    if (width == canvas.width && height == canvas.height) return;
+    if (moving_lyrics) {
+      PlaceLyrics(frame.left, frame.top, false);
+    } else {
+      PlaceLyrics(frame.left + (width - canvas.width) / 2, frame.bottom - canvas.height, true);
+    }
+  }
+
+  // 一开始的位置：屏幕下方中间。
+  POINT DefaultLyricsPosition(HMONITOR monitor) const {
+    MONITORINFO info{};
+    info.cbSize = sizeof(MONITORINFO);
+    GetMonitorInfo(monitor, &info);
+    const int margin = MulDiv(50, static_cast<int>(FlutterDesktopGetDpiForMonitor(monitor)), 96);
+    return POINT{info.rcWork.left + (info.rcWork.right - info.rcWork.left - canvas.width) / 2,
+                 info.rcWork.bottom - margin - canvas.height};
+  }
+
+  void ResetLyrics() {
+    has_lyrics_position = false;
+    if (lyrics_window == nullptr || canvas.empty()) return;
+    const POINT place = DefaultLyricsPosition(MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST));
+    PlaceLyrics(place.x, place.y, true);
   }
 
   // 按在悬浮歌词的某个按钮上时执行它。
   bool PressLyrics(POINT point) {
-    RECT area{};
-    GetClientRect(lyrics_window, &area);
-    switch (Layout().ButtonAt(point.x, point.y, area.right, area.bottom)) {
+    switch (canvas.ButtonAt(point.x, point.y)) {
       case 0: Action("previous"); return true;
       case 1: Action("toggle"); return true;
       case 2: Action("next"); return true;
       default: return false;
-    }
-  }
-
-  void PaintControls(HDC buffer, const RECT& area, const OverlayLayout& layout) {
-    const wchar_t* labels[OverlayLayout::kButtons] = {L"◀◀", playing ? L"II" : L"▶", L"▶▶"};
-    for (int index = 0; index < OverlayLayout::kButtons; index++) {
-      const auto box = layout.Button(index, area.right, area.bottom);
-      RECT button{box.left, box.top, box.right, box.bottom};
-      HBRUSH shade = CreateSolidBrush(index == 1 ? RGB(255, 140, 150) : RGB(46, 42, 54));
-      FillRect(buffer, &button, shade);
-      DeleteObject(shade);
-      SetTextColor(buffer, index == 1 ? RGB(20, 19, 27) : RGB(232, 226, 240));
-      DrawText(buffer, labels[index], -1, &button, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
   }
 
@@ -525,7 +567,9 @@ struct DesktopIntegration::State {
       case WM_DPICHANGED: {
         // 拖到了另一台显示器，或者用户改了缩放。
         const auto* suggested = reinterpret_cast<const RECT*>(lparam);
-        self->PlaceLyrics(suggested->left, suggested->top, !self->moving_lyrics);
+        SetWindowPos(window, nullptr, suggested->left, suggested->top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // Dart 按新的缩放重新画一张，到了以后窗口再变大小
+        self->ReportScale();
         return 0;
       }
       case WM_DISPLAYCHANGE:
@@ -549,155 +593,98 @@ struct DesktopIntegration::State {
       case WM_CLOSE:
         ShowWindow(window, SW_HIDE);
         self->visible = false;
+        self->canvas.Clear();
         self->channel->InvokeMethod("overlayClosed", nullptr);
         return 0;
       case WM_ERASEBKGND: return 1;
-      case WM_PAINT: {
-        PAINTSTRUCT paint;
-        HDC target = BeginPaint(window, &paint);
-        RECT area;
-        GetClientRect(window, &area);
-        HDC buffer = CreateCompatibleDC(target);
-        HBITMAP bitmap = CreateCompatibleBitmap(target, area.right, area.bottom);
-        const auto old_bitmap = SelectObject(buffer, bitmap);
-        HBRUSH background = CreateSolidBrush(RGB(17, 17, 22));
-        FillRect(buffer, &area, background);
-        DeleteObject(background);
-        SetBkMode(buffer, TRANSPARENT);
-        const OverlayLayout layout = self->Layout(GetDpiForWindow(window));
-        const auto font = [](int size, int weight) {
-          return CreateFont(-size, 0, 0, 0, weight, FALSE, FALSE, FALSE,
-                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei");
-        };
-        HFONT title_font = font(layout.TitleFont(), FW_NORMAL);
-        HFONT primary = font(layout.PrimaryFont(), FW_BOLD);
-        HFONT secondary = font(layout.SecondaryFont(), FW_NORMAL);
-        HFONT small_font = font(layout.SmallFont(), FW_NORMAL);
-        const int padding = layout.Padding();
-        int y = layout.Top();
-        const auto line = [&](const std::wstring& text, HFONT font_handle, COLORREF color, int height) {
-          const auto previous = SelectObject(buffer, font_handle);
-          SetTextColor(buffer, color);
-          RECT rect{padding, y, area.right - padding, y + height};
-          DrawText(buffer, text.c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-          SelectObject(buffer, previous);
-          y += height;
-        };
-        if (self->show_title) line(self->title_line, title_font, RGB(157, 148, 173), layout.TitleHeight());
-        line(self->lyric, primary, RGB(255, 140, 150), layout.PrimaryHeight());
-        line(self->next_lyric, secondary, RGB(202, 194, 220), layout.SecondaryHeight());
-        if (self->show_progress) {
-          const auto previous = SelectObject(buffer, small_font);
-          wchar_t left[16];
-          wchar_t right[16];
-          wchar_t both[40];
-          const auto clock = [](int64_t microseconds, wchar_t* out, size_t size) {
-            const int64_t seconds = std::max<int64_t>(0, microseconds) / 1000000;
-            swprintf_s(out, size, L"%lld:%02lld", static_cast<long long>(seconds / 60),
-                       static_cast<long long>(seconds % 60));
-          };
-          clock(self->position, left, 16);
-          clock(self->duration, right, 16);
-          swprintf_s(both, L"%s / %s", left, right);
-          RECT measured{};
-          DrawText(buffer, both, -1, &measured, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-          const int text_width = std::max(layout.Px(96), static_cast<int>(measured.right - measured.left));
-          RECT time_rect{area.right - padding - text_width, y, area.right - padding, y + layout.Px(20)};
-          SetTextColor(buffer, RGB(157, 148, 173));
-          DrawText(buffer, both, -1, &time_rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-          RECT track{padding, y + layout.Px(8), area.right - padding - text_width - layout.Px(8), y + layout.Px(14)};
-          HBRUSH back = CreateSolidBrush(RGB(60, 55, 70));
-          FillRect(buffer, &track, back);
-          DeleteObject(back);
-          const double progress = self->duration > 0
-              ? std::clamp(static_cast<double>(self->position) / static_cast<double>(self->duration), 0., 1.)
-              : 0.;
-          RECT filled{track.left, track.top,
-                      track.left + static_cast<int>((track.right - track.left) * progress), track.bottom};
-          HBRUSH accent = CreateSolidBrush(RGB(255, 140, 150));
-          FillRect(buffer, &filled, accent);
-          DeleteObject(accent);
-          SelectObject(buffer, previous);
-        }
-        if (self->show_controls) {
-          const auto previous = SelectObject(buffer, small_font);
-          self->PaintControls(buffer, area, layout);
-          SelectObject(buffer, previous);
-        }
-        BitBlt(target, 0, 0, area.right, area.bottom, buffer, 0, 0, SRCCOPY);
-        DeleteObject(title_font); DeleteObject(primary); DeleteObject(secondary); DeleteObject(small_font);
-        SelectObject(buffer, old_bitmap); DeleteObject(bitmap); DeleteDC(buffer);
-        EndPaint(window, &paint);
-        return 0;
-      }
     }
     return DefWindowProc(window, message, wparam, lparam);
   }
 
   void Lyrics(const EncodableMap& values) {
     visible = Boolean(values, "lyricsVisible");
-    if (!visible) { if (lyrics_window != nullptr) ShowWindow(lyrics_window, SW_HIDE); return; }
-    lyric = Wide(Text(values, "lyric"));
-    next_lyric = Wide(Text(values, "nextLyric"));
-    if (Find(values, "lyricsX") != nullptr && Find(values, "lyricsY") != nullptr) {
-      const double x = Number(values, "lyricsX");
-      const double y = Number(values, "lyricsY");
-      if (!has_lyrics_position || std::abs(x - lyrics_x) > 1 || std::abs(y - lyrics_y) > 1) {
-        has_lyrics_position = true;
-        lyrics_x = x;
-        lyrics_y = y;
-        PlaceLyrics(static_cast<int>(std::lround(lyrics_x)), static_cast<int>(std::lround(lyrics_y)), true);
-      }
+    // 位置只在一开始用一次：之后窗口自己最清楚在哪，晚到的旧位置会把正在拖的窗口拉回去
+    if (lyrics_window == nullptr && !has_lyrics_position &&
+        Find(values, "lyricsX") != nullptr && Find(values, "lyricsY") != nullptr) {
+      has_lyrics_position = true;
+      lyrics_x = Number(values, "lyricsX");
+      lyrics_y = Number(values, "lyricsY");
     }
-    const std::wstring artist = Wide(Text(values, "artist"));
-    title_line = Wide(Text(values, "title"));
-    if (!artist.empty()) title_line += L" · " + artist;
-    font_size = static_cast<int>(std::clamp(Number(values, "lyricsSize"), 18., 64.));
-    position = static_cast<int64_t>(Number(values, "position"));
-    duration = static_cast<int64_t>(Number(values, "duration"));
-    playing = Boolean(values, "playing");
-    show_title = Boolean(values, "showTitle");
-    show_progress = Boolean(values, "showProgress");
-    show_controls = Boolean(values, "showControls");
+    if (!visible) {
+      if (lyrics_window != nullptr) ShowWindow(lyrics_window, SW_HIDE);
+      // 下次打开时别先闪一下旧的歌词
+      canvas.Clear();
+      return;
+    }
+    const double opacity = std::clamp(Number(values, "lyricsOpacity"), .25, 1.);
+    const bool faded = std::abs(opacity - lyrics_opacity) > .001;
+    lyrics_opacity = opacity;
+    if (faded) DrawLyrics();
     locked = Boolean(values, "lyricsLocked");
-    if (lyrics_window == nullptr) {
-      WNDCLASS registration{};
-      registration.lpfnWndProc = LyricsProc;
-      registration.hInstance = GetModuleHandle(nullptr);
-      registration.lpszClassName = kLyricsClass;
-      registration.style = CS_DBLCLKS;
-      registration.hCursor = LoadCursor(nullptr, IDC_ARROW);
-      RegisterClass(&registration);
-      const POINT saved{static_cast<LONG>(std::lround(lyrics_x)), static_cast<LONG>(std::lround(lyrics_y))};
-      const HMONITOR monitor = has_lyrics_position
-          ? MonitorFromPoint(saved, MONITOR_DEFAULTTONEAREST)
-          : MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST);
-      MONITORINFO info{};
-      info.cbSize = sizeof(MONITORINFO);
-      GetMonitorInfo(monitor, &info);
-      const OverlayLayout layout = Layout(FlutterDesktopGetDpiForMonitor(monitor));
-      const int width = layout.Width(info.rcWork.right - info.rcWork.left);
-      const int height = layout.Height();
-      const int x = has_lyrics_position
-          ? saved.x
-          : info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
-      const int y = has_lyrics_position
-          ? saved.y
-          : info.rcWork.bottom - layout.Px(50) - height;
-      lyrics_window = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kLyricsClass, Wide(lyrics_window_title).c_str(), WS_POPUP,
-        x, y, width, height, nullptr, nullptr, registration.hInstance, this);
-      // 上次的位置可能来自另一台显示器，或者分辨率、缩放已经变了。
-      PlaceLyrics(x, y, true);
-    }
+    ApplyLock();
+  }
+
+  void ApplyLock() {
     if (lyrics_window == nullptr) return;
-    LONG_PTR style = GetWindowLongPtr(lyrics_window, GWL_EXSTYLE);
-    style = locked ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT;
-    SetWindowLongPtr(lyrics_window, GWL_EXSTYLE, style);
-    SetLayeredWindowAttributes(lyrics_window, 0, static_cast<BYTE>(std::clamp(Number(values, "lyricsOpacity"), .25, 1.) * 255), LWA_ALPHA);
+    const LONG_PTR style = GetWindowLongPtr(lyrics_window, GWL_EXSTYLE);
+    const LONG_PTR next = locked ? style | WS_EX_TRANSPARENT : style & ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT);
+    if (next != style) SetWindowLongPtr(lyrics_window, GWL_EXSTYLE, next);
+  }
+
+  static const std::vector<uint8_t>* Bytes(const EncodableMap& values, const char* key) {
+    const auto* value = Find(values, key);
+    return value == nullptr ? nullptr : std::get_if<std::vector<uint8_t>>(value);
+  }
+
+  // 整张歌词图。窗口在第一张图到了以后才建，不会先出现一块空的。
+  void ShowFrame(const EncodableMap& values) {
+    if (!visible) return;
+    const auto* pixels = Bytes(values, "pixels");
+    if (pixels == nullptr || !canvas.SetFrame(static_cast<int>(Number(values, "width")), static_cast<int>(Number(values, "height")),
+                                              pixels->data(), pixels->size())) {
+      return;
+    }
+    if (const auto* sung = Bytes(values, "sung")) {
+      canvas.SetSung(static_cast<int>(Number(values, "sungTop")), static_cast<int>(Number(values, "sungHeight")), sung->data(), sung->size());
+    }
+    canvas.SetFill(static_cast<int>(Number(values, "fill")));
+    const auto* buttons = Find(values, "buttons");
+    const auto* edges = buttons == nullptr ? nullptr : std::get_if<std::vector<int32_t>>(buttons);
+    canvas.SetButtons(edges == nullptr ? nullptr : edges->data(), edges == nullptr ? 0 : edges->size());
+    if (lyrics_window == nullptr) CreateLyrics();
+    if (lyrics_window == nullptr) return;
     ResizeLyrics();
-    SetWindowPos(lyrics_window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(lyrics_window, nullptr, FALSE);
+    DrawLyrics();
+    ApplyLock();
+    if (!IsWindowVisible(lyrics_window)) {
+      SetWindowPos(lyrics_window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+  }
+
+  void PatchFrame(const EncodableMap& values) {
+    const auto* pixels = Bytes(values, "pixels");
+    if (pixels != nullptr && canvas.Patch(static_cast<int>(Number(values, "top")), static_cast<int>(Number(values, "height")),
+                                          pixels->data(), pixels->size())) {
+      DrawLyrics();
+    }
+  }
+
+  void CreateLyrics() {
+    WNDCLASS registration{};
+    registration.lpfnWndProc = LyricsProc;
+    registration.hInstance = GetModuleHandle(nullptr);
+    registration.lpszClassName = kLyricsClass;
+    registration.style = CS_DBLCLKS;
+    registration.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    RegisterClass(&registration);
+    const POINT place = has_lyrics_position
+        ? POINT{static_cast<LONG>(std::lround(lyrics_x)), static_cast<LONG>(std::lround(lyrics_y))}
+        : DefaultLyricsPosition(FirstMonitor());
+    lyrics_window = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kLyricsClass,
+                                   Wide(lyrics_window_title).c_str(), WS_POPUP, place.x, place.y, canvas.width, canvas.height,
+                                   nullptr, nullptr, registration.hInstance, this);
+    // 上次的位置可能来自另一台显示器，或者分辨率、缩放已经变了。
+    PlaceLyrics(place.x, place.y, true);
   }
 
   void Update(const EncodableMap& values) {
@@ -755,6 +742,26 @@ DesktopIntegration::DesktopIntegration(flutter::FlutterEngine* engine, HWND wind
         const auto* values = call.arguments() == nullptr ? nullptr : std::get_if<EncodableMap>(call.arguments());
         if (values == nullptr) { result->Error("invalid_state", "Expected state map"); return; }
         state_->Update(*values); result->Success();
+      } else if (call.method_name() == "overlayMetrics") {
+        result->Success(EncodableValue(state_->Metrics()));
+      } else if (call.method_name() == "overlayFrame" || call.method_name() == "overlayPatch" || call.method_name() == "overlayFill") {
+        const auto* values = call.arguments() == nullptr ? nullptr : std::get_if<EncodableMap>(call.arguments());
+        if (values == nullptr) { result->Error("invalid_overlay", "Expected overlay map"); return; }
+        if (call.method_name() == "overlayFrame") {
+          state_->ShowFrame(*values);
+          result->Success(EncodableValue(state_->Metrics()));
+          return;
+        }
+        if (call.method_name() == "overlayPatch") {
+          state_->PatchFrame(*values);
+        } else {
+          state_->canvas.SetFill(static_cast<int>(Number(*values, "fill")));
+          state_->DrawLyrics();
+        }
+        result->Success();
+      } else if (call.method_name() == "overlayReset") {
+        state_->ResetLyrics();
+        result->Success();
       } else if (call.method_name() == "show") {
         state_->ShowMain();
         result->Success();

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Code
@@ -65,6 +66,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.nekoh2o.player.R
 import top.nekoh2o.player.diagnostics.DiagnosticsReporter
+import top.nekoh2o.player.hotfix.Hotfix
+import top.nekoh2o.player.hotfix.HotfixNews
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.SettingsSection
@@ -126,6 +129,8 @@ fun AboutSettings() {
             UpdateState.Checking -> tr("正在检查…") to null
             is UpdateState.UpToDate -> tr("已是最新版本") to s.latest
             is UpdateState.Available -> tr("发现新版本，点按查看") to s.release.version
+            is UpdateState.Patching -> tr("正在下载修复版 {version}…", "version" to s.version) to null
+            is UpdateState.Patched -> tr("修复版已下载，下次打开软件时生效，点按立即重启") to s.version
             is UpdateState.Failed -> s.reason to null
         }
         SettingsTile(
@@ -133,11 +138,13 @@ fun AboutSettings() {
             icon = Icons.Outlined.SystemUpdate,
             subtitle = subtitle,
             value = value,
-            enabled = state != UpdateState.Checking,
+            enabled = state != UpdateState.Checking && state !is UpdateState.Patching,
             onClick = {
                 val current = state
                 if (current is UpdateState.Available) {
                     dialog = current.release
+                } else if (current is UpdateState.Patched) {
+                    Hotfix.restart(context)
                 } else {
                     scope.launch {
                         UpdateManager.checkNow(context)
@@ -153,6 +160,16 @@ fun AboutSettings() {
             checked = autoCheck ?: true,
             onCheckedChange = { UpdateManager.setAutoCheck(context, it) }
         )
+        if (Hotfix.supported) {
+            val hotfix by Hotfix.enabled.collectAsState()
+            SettingsSwitchTile(
+                title = tr("热更新"),
+                subtitle = tr("小修复在后台下载，下次打开时生效，不用重新安装"),
+                icon = Icons.Outlined.Bolt,
+                checked = hotfix == true,
+                onCheckedChange = { Hotfix.setEnabled(context, it) }
+            )
+        }
         val setting = sourceSetting ?: UpdateManager.SourceSetting()
         SettingsTile(
             title = tr("更新源"),
@@ -221,9 +238,9 @@ fun AboutSettings() {
     }
 }
 
-/** 主界面挂一个：每次打开软件检查一次更新，有新版本时弹窗。 */
+/** 主界面挂一个：每次打开软件检查一次更新，有新版本时弹窗。第一次打开先问要不要开热更新。 */
 @Composable
-fun UpdatePrompt() {
+fun UpdatePrompt(onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var newlyOpened by remember { mutableStateOf(true) }
@@ -236,6 +253,27 @@ fun UpdatePrompt() {
             UpdateManager.autoCheck(context, fresh)
         }
     }
+    val hotfix by Hotfix.enabled.collectAsState()
+    val news by Hotfix.news.collectAsState()
+    LaunchedEffect(news) {
+        when (val n = news) {
+            is HotfixNews.Updated -> onMessage(tr("已更新到 {version}", "version" to n.version))
+            is HotfixNews.RolledBack ->
+                onMessage(tr("修复版 {version} 没能正常启动，已换回 {installed}", "version" to n.version, "installed" to n.installed))
+            null -> return@LaunchedEffect
+        }
+        Hotfix.newsShown()
+    }
+    val ready by Hotfix.ready.collectAsState()
+    // 只说这次打开之后下好的
+    val before = remember { ready }
+    LaunchedEffect(ready) {
+        if (ready.isNotEmpty() && ready != before) onMessage(tr("修复版 {version} 已下载，下次打开软件时生效", "version" to ready))
+    }
+    if (Hotfix.supported && hotfix == null) {
+        HotfixAsk { Hotfix.setEnabled(context, it) }
+        return
+    }
     val release by UpdateManager.prompt.collectAsState()
     val sourceSetting by UpdateManager.sourceSetting(context).collectAsState()
     release?.let {
@@ -247,6 +285,18 @@ fun UpdatePrompt() {
             onIgnore = { UpdateManager.ignore(context, it.version) }
         )
     }
+}
+
+/** 点旁边关不掉：不选的话下次还会问，不如一次问清楚。 */
+@Composable
+internal fun HotfixAsk(onAnswer: (Boolean) -> Unit) {
+    NekoAlertDialog(
+        onDismissRequest = {},
+        title = { Text(tr("开启热更新？")) },
+        text = { Text(tr("修好小问题时，会在后台下载几 MB 的补丁，下次打开软件就生效，不用重新安装。以后可以在「关于」页更改。")) },
+        confirmButton = { Button(onClick = { onAnswer(true) }) { Text(tr("开启（推荐）")) } },
+        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text(tr("暂不开启")) } }
+    )
 }
 
 /** 新版本弹窗：看更新说明，在软件里直接下载并安装。 */

@@ -111,6 +111,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(catalog.pages, [1, 2]);
     expect(find.text('夜晚 2'), findsOneWidget);
+    await tester.tap(find.text('选择源'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('酷狗'));
     await tester.pumpAndSettle();
     expect(find.text('夜晚 1'), findsNothing);

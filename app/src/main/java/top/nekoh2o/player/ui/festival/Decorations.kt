@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import top.nekoh2o.player.ui.inSaveMode
 
 private val Gold = Color(0xFFFFC24B)
 
@@ -124,7 +125,7 @@ internal fun Fireworks(show: FireworkShow, modifier: Modifier = Modifier, onEnd:
 
 /** 开了省电，或者系统设置里关掉了动画：不放烟花。 */
 internal fun savesPower(context: Context): Boolean =
-    (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true ||
+    (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.inSaveMode == true ||
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 internal fun DrawScope.fireworks(show: FireworkShow, seconds: Float) {

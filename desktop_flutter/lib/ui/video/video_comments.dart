@@ -5,12 +5,17 @@ import 'package:flutter/material.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
 import '../../video/bili_replies.dart';
+import '../../video/bili_upload.dart';
+import '../../video/reply_locator.dart';
 import '../neko_theme.dart';
 import 'video_badges.dart';
 import 'video_comment_text.dart';
 import 'video_feedback.dart';
+import 'video_feedback_menu.dart';
 import 'video_hub.dart';
 import 'video_images.dart';
+import 'video_music_actions.dart';
+import 'video_skeletons.dart';
 import 'video_widgets.dart';
 
 /// 楼中楼展开后的状态。
@@ -21,7 +26,23 @@ class _Thread {
   bool loading = false;
   bool failed = false;
 
-  bool get hasMore => items.length < total;
+  /// 从中间某条开始看时，前面还有这么多页没取。
+  int earlierPages = 0;
+
+  /// 和点的那条在同一页、排在它前面的；已经取到，点「查看前面的回复」就露出来。
+  List<BiliReply> held = const [];
+  bool loadingEarlier = false;
+  bool earlierFailed = false;
+
+  /// 点的那一条，刚出现时亮一下。
+  int focused = 0;
+
+  /// 点的那条没找到。
+  bool missing = false;
+
+  bool get hasEarlier => earlierPages > 0 || held.isNotEmpty;
+  int get skipped => earlierPages * BiliReplyApi.pageSize + held.length;
+  bool get hasMore => skipped + items.length < total;
 }
 
 /// 视频下面的评论区：发评论、热门 / 最新、点赞、回复、楼中楼。
@@ -76,11 +97,25 @@ class _VideoCommentsState extends State<VideoComments> {
       _member = account.isLogin;
       unawaited(_load(reset: true));
     });
+    widget.hub.local.addListener(_onHidden);
     unawaited(_load(reset: true));
+  }
+
+  void _onHidden() => setState(() {});
+
+  bool _shown(BiliReply reply) => !widget.hub.local.comments.contains(reply.rpid);
+
+  @override
+  void didUpdateWidget(VideoComments old) {
+    super.didUpdateWidget(old);
+    // 评论比视频信息先到时，信息里的内容后补上
+    if (total == 0) total = widget.count;
+    if (upMid == 0) upMid = widget.upMid;
   }
 
   @override
   void dispose() {
+    widget.hub.local.removeListener(_onHidden);
     unawaited(_accounts.cancel());
     super.dispose();
   }
@@ -183,12 +218,18 @@ class _VideoCommentsState extends State<VideoComments> {
   }
 
   /// 发出去返回 true，输入框据此清空。
-  Future<bool> _send(String text, {BiliReply? target, int root = 0}) async {
+  Future<bool> _send(String text, List<UploadedPicture> pictures, {BiliReply? target, int root = 0}) async {
     final action = target == null ? tr('评论') : tr('回复');
     if (!_requireLogin(action)) return false;
     try {
       final message = _messageFor(text, target);
-      final added = await client.replies.add(widget.aid, message, root: root, parent: target?.rpid ?? 0);
+      final added = await client.replies.add(
+        widget.aid,
+        message,
+        root: root,
+        parent: target?.rpid ?? 0,
+        pictures: pictures,
+      );
       if (!mounted) return true;
       setState(() {
         total += 1;
@@ -204,7 +245,16 @@ class _VideoCommentsState extends State<VideoComments> {
           _replyTarget = null;
         }
       });
-      showVideoToast(context, target == null ? tr('评论已发送') : tr('回复已发送'));
+      // 有的地方不收图片：文字发出去了，图没了，要说清楚
+      final lost = pictures.isNotEmpty && added.pictures.isEmpty;
+      showVideoToast(
+        context,
+        lost
+            ? tr('评论已发送，但 B 站没有收下图片')
+            : target == null
+            ? tr('评论已发送')
+            : tr('回复已发送'),
+      );
       return true;
     } catch (error) {
       if (mounted) showBiliActionError(context, client, action, error);
@@ -237,7 +287,7 @@ class _VideoCommentsState extends State<VideoComments> {
           ]
           ..page += 1
           // 有的回复被删了或折叠了，总数永远凑不齐；这一页没有新内容就算到底
-          ..total = page.items.isEmpty ? thread.items.length : page.total
+          ..total = page.items.isEmpty ? thread.skipped + thread.items.length : page.total
           ..loading = false;
       });
     } catch (_) {
@@ -247,6 +297,86 @@ class _VideoCommentsState extends State<VideoComments> {
         thread.failed = true;
       });
     }
+  }
+
+  /// 点了预览里的 [target]：从它那里开始显示。
+  Future<void> _openThreadAt(BiliReply root, BiliReply target) async {
+    if (threads.containsKey(root.rpid)) return;
+    final thread = threads[root.rpid] = _Thread();
+    final generation = _generation;
+    bool stale() => !mounted || generation != _generation || threads[root.rpid] != thread;
+    setState(() => thread.loading = true);
+    try {
+      final found = await locateReply(
+        target,
+        root.replyCount,
+        (page) => client.replies.thread(widget.aid, root.rpid, page: page),
+      );
+      if (stale()) return;
+      if (found == null) {
+        // 被删了之类的：从头显示，说明一声
+        thread
+          ..missing = true
+          ..loading = false;
+        await _loadThread(root);
+        return;
+      }
+      setState(
+        () => thread
+          ..items = found.content.items.sublist(found.index)
+          ..held = found.content.items.sublist(0, found.index)
+          ..earlierPages = found.page - 1
+          ..page = found.page
+          ..total = found.content.total
+          ..focused = target.rpid
+          ..loading = false,
+      );
+    } catch (_) {
+      if (!mounted || stale()) return;
+      setState(() => threads.remove(root.rpid));
+      showVideoToast(context, tr('没加载出来，再点一次试试'));
+    }
+  }
+
+  Future<void> _loadEarlier(BiliReply root, _Thread thread) async {
+    if (thread.loadingEarlier) return;
+    if (thread.held.isNotEmpty) {
+      setState(() {
+        thread.items = [...thread.held, ...thread.items];
+        thread.held = const [];
+      });
+      return;
+    }
+    setState(() {
+      thread.loadingEarlier = true;
+      thread.earlierFailed = false;
+    });
+    try {
+      final page = await client.replies.thread(widget.aid, root.rpid, page: thread.earlierPages);
+      if (!mounted) return;
+      setState(() {
+        final known = {for (final reply in thread.items) reply.rpid};
+        thread
+          ..items = [
+            for (final reply in page.items)
+              if (known.add(reply.rpid)) reply,
+            ...thread.items,
+          ]
+          ..earlierPages -= 1;
+      });
+    } catch (_) {
+      if (mounted) setState(() => thread.earlierFailed = true);
+    }
+    if (mounted) setState(() => thread.loadingEarlier = false);
+  }
+
+  void _hide(BiliReply reply) {
+    widget.hub.local.hideComment(reply.rpid);
+    showVideoToast(context, tr('不再显示这条评论，可以在视频设置里清空记录'));
+  }
+
+  void _report(BiliReply reply) {
+    if (_requireLogin(tr('举报'))) unawaited(reportComment(context, client, widget.aid, reply));
   }
 
   void _collapse(BiliReply root) => setState(() => threads.remove(root.rpid));
@@ -265,17 +395,23 @@ class _VideoCommentsState extends State<VideoComments> {
           key: const ValueKey('comment-composer'),
           face: client.session.account.face,
           hint: client.session.account.isLogin ? tr('发一条友善的评论') : tr('登录后可以发评论'),
-          onSend: (text) => _send(text),
+          client: client,
+          canAttach: () => _requireLogin(tr('评论')),
+          onSend: _send,
         ),
         const SizedBox(height: NekoSpace.sm),
-        if (empty)
+        if (empty && loading)
+          const CommentsSkeleton()
+        else if (empty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: NekoSpace.xxl),
             child: Center(child: _buildEmpty(context)),
           )
         else ...[
-          for (final reply in top) _buildComment(context, reply, pinned: true),
-          for (final reply in items) _buildComment(context, reply),
+          for (final reply in top)
+            if (_shown(reply)) _buildComment(context, reply, pinned: true),
+          for (final reply in items)
+            if (_shown(reply)) _buildComment(context, reply),
           _buildFooter(context),
         ],
       ],
@@ -322,7 +458,6 @@ class _VideoCommentsState extends State<VideoComments> {
   }
 
   Widget _buildEmpty(BuildContext context) {
-    if (loading) return const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2));
     if (failure != null) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -400,6 +535,7 @@ class _VideoCommentsState extends State<VideoComments> {
                   CommentText(
                     message: reply.message,
                     emotes: reply.emotes,
+                    animatedEmotes: reply.animatedEmotes,
                     pinned: pinned,
                     onSeek: widget.onSeek,
                     style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
@@ -426,7 +562,8 @@ class _VideoCommentsState extends State<VideoComments> {
                         autofocus: true,
                         reserved: _messageFor('', _replyTarget).length,
                         onCancel: () => setState(() => _replyTarget = null),
-                        onSend: (text) => _send(text, target: _replyTarget, root: _replyRoot),
+                        client: client,
+                        onSend: (text, pictures) => _send(text, pictures, target: _replyTarget, root: _replyRoot),
                       ),
                     ),
                 ],
@@ -520,6 +657,22 @@ class _VideoCommentsState extends State<VideoComments> {
             child: Text(tr('回复'), style: style),
           ),
         ),
+        SizedBox(
+          width: 28,
+          height: 24,
+          child: PopupMenuButton<VoidCallback>(
+            key: ValueKey('more-${reply.rpid}'),
+            tooltip: tr('更多'),
+            padding: EdgeInsets.zero,
+            iconSize: 16,
+            icon: Icon(Icons.more_vert, color: colors.onSurfaceVariant),
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [
+              musicMenuItem(context, Icons.visibility_off_outlined, tr('不看这条'), () => _hide(reply)),
+              musicMenuItem(context, Icons.flag_outlined, tr('举报'), () => _report(reply)),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -555,7 +708,8 @@ class _VideoCommentsState extends State<VideoComments> {
     );
 
     // 展开后第一页还没到时，先继续显示预览的几条
-    final shown = thread == null || thread.items.isEmpty ? root.replies : thread.items;
+    final preview = thread == null || thread.items.isEmpty;
+    final shown = (preview ? root.replies : thread.items).where(_shown);
     return Container(
       margin: const EdgeInsets.only(top: NekoSpace.sm),
       padding: const EdgeInsets.fromLTRB(NekoSpace.md, NekoSpace.sm, NekoSpace.md, NekoSpace.sm),
@@ -566,10 +720,34 @@ class _VideoCommentsState extends State<VideoComments> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final reply in shown)
+          if (thread != null && thread.missing)
             Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                tr('没找到这条回复，可能已经被删了，从头开始显示'),
+                style: theme.textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            ),
+          if (thread != null && thread.hasEarlier)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: button(
+                thread.loadingEarlier
+                    ? tr('加载中…')
+                    : thread.earlierFailed
+                    ? tr('加载失败，点击重试')
+                    : tr('查看前面的回复'),
+                thread.loadingEarlier ? null : () => unawaited(_loadEarlier(root, thread)),
+              ),
+            ),
+          for (final reply in shown)
+            _ReplyRow(
               key: ValueKey('sub-${reply.rpid}'),
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              highlighted: thread?.focused == reply.rpid,
+              // 只露出几条时，点哪条就从哪条开始看
+              onTap: thread == null && root.replyCount > root.replies.length
+                  ? () => unawaited(_openThreadAt(root, reply))
+                  : null,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -584,6 +762,7 @@ class _VideoCommentsState extends State<VideoComments> {
                         CommentText(
                           message: reply.message,
                           emotes: reply.emotes,
+                          animatedEmotes: reply.animatedEmotes,
                           onSeek: widget.onSeek,
                           style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13.5, height: 1.55),
                         ),
@@ -620,6 +799,35 @@ class _VideoCommentsState extends State<VideoComments> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 一条楼中楼回复；从它开始看时底色亮一下再褪掉。
+class _ReplyRow extends StatelessWidget {
+  const _ReplyRow({super.key, required this.highlighted, required this.onTap, required this.child});
+
+  final bool highlighted;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final padded = Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: child);
+    final row = onTap == null
+        ? padded
+        : InkWell(borderRadius: BorderRadius.circular(6), onTap: onTap, child: padded);
+    if (!highlighted) return row;
+    final color = Theme.of(context).colorScheme.primary;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: .2, end: 0),
+      duration: const Duration(milliseconds: 2400),
+      curve: const Interval(.5, 1),
+      builder: (_, alpha, child) => DecoratedBox(
+        decoration: BoxDecoration(color: color.withValues(alpha: alpha), borderRadius: BorderRadius.circular(6)),
+        child: child,
+      ),
+      child: row,
     );
   }
 }

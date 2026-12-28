@@ -47,7 +47,11 @@ class OnlineSong {
     this.artwork = '',
     this.pluginSource,
     this.pluginData = const {},
+    this.via = '',
   });
+
+  /// [via] 的取值：地址由 Cit 音源来取。
+  static const cit = 'cit';
 
   final MusicProvider provider;
   final String id;
@@ -60,6 +64,24 @@ class OnlineSong {
   final String artwork;
   final MusicPluginSource? pluginSource;
   final Map<String, dynamic> pluginData;
+
+  /// 从哪里取播放地址，空的是官方。不算进 [key]：歌还是同一首，收藏、评论、歌词和旧版本都认得。
+  final String via;
+
+  OnlineSong withVia(String value) => OnlineSong(
+    provider: provider,
+    id: id,
+    title: title,
+    artist: artist,
+    album: album,
+    hash: hash,
+    albumId: albumId,
+    albumAudioId: albumAudioId,
+    artwork: artwork,
+    pluginSource: pluginSource,
+    pluginData: pluginData,
+    via: value,
+  );
 
   factory OnlineSong.fromJson(Map<String, dynamic> json) => OnlineSong(
     provider: MusicProvider.values.byName(json['provider'] as String),
@@ -78,6 +100,7 @@ class OnlineSong {
             reference: true,
           ),
     pluginData: Map<String, dynamic>.from(json['pluginData'] as Map? ?? {}),
+    via: json['via'] == cit ? cit : '',
   );
 
   Map<String, dynamic> toJson() => {
@@ -93,6 +116,7 @@ class OnlineSong {
     if (pluginSource != null)
       'pluginSource': pluginSource!.toJson(includeScript: false),
     if (pluginData.isNotEmpty) 'pluginData': pluginData,
+    if (via.isNotEmpty) 'via': via,
   };
 
   String get key =>
@@ -210,6 +234,11 @@ String describeAudioQuality(String quality, {String format = ''}) {
 
 abstract interface class MusicCatalog {
   Future<SearchPage> search(MusicProvider provider, String keyword, int page);
+}
+
+/// 能经 Cit 搜歌的目录。
+abstract interface class CitMusicCatalog {
+  Future<SearchPage> searchCit(MusicProvider provider, String keyword);
 }
 
 abstract interface class PluginMusicCatalog {

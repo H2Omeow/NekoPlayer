@@ -1,5 +1,6 @@
 package top.nekoh2o.player.ui.screens
 
+import android.os.Build
 import top.nekoh2o.player.ui.PlaybackProgress
 
 import top.nekoh2o.player.i18n.NekoI18n.tr
@@ -150,6 +151,12 @@ private fun DynamicLyricsWebView(state: UiState, progress: PlaybackProgress, mod
                             error: android.webkit.WebResourceError) {
                             if (request.isForMainFrame) failed = true
                         }
+
+                        // Android 5 只会调用这个旧版本
+                        @Deprecated("Deprecated in Java")
+                        override fun onReceivedError(view: WebView, code: Int, description: String?, url: String?) {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) failed = true
+                        }
                     }
                     loadUrl(LyricsPage)
                 }
@@ -181,7 +188,7 @@ internal fun lyricAsset(assets: android.content.res.AssetManager, uri: Uri, meth
     val path = parts.joinToString("/")
     if (!(path in setOf("lyric_engine/index.html", "lyric_engine/host.js", "lyric_engine/host.css",
             "fonts/NotoSansCJKsc-Regular.otf") || path.startsWith("lyric_engine/assets/"))) return denied()
-    val stream = try { assets.open(path) } catch (_: java.io.IOException) { return denied() }
+    val stream = try { top.nekoh2o.player.hotfix.Hotfix.open(assets, path) } catch (_: java.io.IOException) { return denied() }
     val mime = when (path.substringAfterLast('.')) {
         "html" -> "text/html"
         "js" -> "text/javascript"

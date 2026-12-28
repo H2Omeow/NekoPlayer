@@ -1,0 +1,5 @@
+config("swiftshader_config") {
+}
+
+group("swiftshader") {
+}

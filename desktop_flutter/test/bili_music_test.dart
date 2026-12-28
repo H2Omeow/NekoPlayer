@@ -24,7 +24,7 @@ class _MusicClient extends FakeBiliClient {
   final searches = <(String, int)>[];
 
   @override
-  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank'}) async {
+  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank', int duration = 0}) async {
     if (failure != null) throw failure!;
     searches.add((keyword, page));
     return [for (var i = 0; i < (page == 1 ? 20 : 3); i++) sampleVideo];

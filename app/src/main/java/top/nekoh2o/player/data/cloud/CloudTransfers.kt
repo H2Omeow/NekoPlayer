@@ -28,6 +28,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.nekoh2o.player.data.repo.DeviceDownloads
 import top.nekoh2o.player.data.repo.PlainException
+import top.nekoh2o.player.data.storage.StorageCenter
 import top.nekoh2o.player.data.store.SettingsStore
 import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.i18n.NekoI18n.tr
@@ -41,8 +42,10 @@ data class CloudTransfer(
     val name: String,
     val size: Long,
     val upload: Boolean,
+    /** 上传的要传完才有。 */
     val fileId: String? = null,
     val shareToken: String? = null,
+    val publicId: String? = null,
     /** 上传时是源文件，下载完成后是存好的文件。 */
     val uri: String = "",
     val phase: TransferPhase = TransferPhase.QUEUED,
@@ -57,19 +60,20 @@ data class CloudTransfer(
 
 /** 传输要用到的服务器接口，测试里换成假的。 */
 interface CloudRemote {
-    suspend fun chunk(fileId: String?, shareToken: String?, offset: Long): CloudChunk
+    suspend fun chunk(fileId: String?, shareToken: String?, publicId: String?, offset: Long): CloudChunk
     fun fetch(chunk: CloudChunk, onBytes: (ByteArray, Int) -> Unit)
     suspend fun uploadUrl(name: String, size: Long, category: String): Pair<String, String>
-    suspend fun complete(fileId: String)
+    suspend fun complete(fileId: String): String
     suspend fun createMultipart(name: String, size: Long, category: String): CloudApi.Multipart
     suspend fun partUrl(fileId: String, index: Int): String
     fun putBytes(url: String, bytes: ByteArray): String
-    suspend fun completeMultipart(fileId: String, etags: List<String>)
+    suspend fun completeMultipart(fileId: String, etags: List<String>): String
     suspend fun abortMultipart(fileId: String)
 }
 
 private object LiveRemote : CloudRemote {
-    override suspend fun chunk(fileId: String?, shareToken: String?, offset: Long) = CloudApi.chunk(fileId, shareToken, offset)
+    override suspend fun chunk(fileId: String?, shareToken: String?, publicId: String?, offset: Long) =
+        CloudApi.chunk(fileId, shareToken, publicId, offset)
     override fun fetch(chunk: CloudChunk, onBytes: (ByteArray, Int) -> Unit) = CloudApi.fetch(chunk, onBytes)
     override suspend fun uploadUrl(name: String, size: Long, category: String) = CloudApi.uploadUrl(name, size, category)
     override suspend fun complete(fileId: String) = CloudApi.complete(fileId)
@@ -88,7 +92,9 @@ class CloudTransfers(
     private val open: (uri: String) -> InputStream,
     /** 把下好的文件交给系统的下载文件夹，返回它的地址。 */
     private val keep: (name: String, file: File) -> String,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** 上传完以后顺手做的事，比如交缩略图；做成了返回 true。成不成都不影响上传。 */
+    private val after: suspend (task: CloudTransfer) -> Boolean = { false }
 ) {
     private class Session(val info: CloudApi.Multipart, val etags: MutableList<String> = mutableListOf())
 
@@ -103,11 +109,18 @@ class CloudTransfers(
 
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val sessions = ConcurrentHashMap<Long, Session>()
+
+    /** 传完后拿文件编号接着做的事，做完才算传完。 */
+    private val follow = ConcurrentHashMap<Long, suspend (String) -> Unit>()
+
+    /** 文件已经传好、只剩 [follow] 没做完的；重试时不用再传一遍。 */
+    private val uploaded = ConcurrentHashMap<Long, String>()
     private val uploads = Mutex()
     private val downloads = Mutex()
     private var nextId = System.currentTimeMillis()
 
-    private fun partial(id: Long) = File(folder, "$id.part")
+    /** 没下完的临时文件。 */
+    internal fun partial(id: Long) = File(folder, "$id.part")
 
     private fun restore(): List<CloudTransfer> {
         folder.mkdirs()
@@ -134,21 +147,27 @@ class CloudTransfers(
     private fun find(id: Long) = _tasks.value.firstOrNull { it.id == id }
 
     @Synchronized
-    private fun add(task: CloudTransfer) {
+    private fun add(task: CloudTransfer, then: (suspend (String) -> Unit)? = null): Long {
         val created = task.copy(id = nextId++)
+        if (then != null) follow[created.id] = then
         _tasks.update { listOf(created) + it }
         persist()
         start(created.id)
+        return created.id
     }
 
-    fun download(name: String, size: Long, fileId: String? = null, shareToken: String? = null) {
+    fun download(name: String, size: Long, fileId: String? = null, shareToken: String? = null, publicId: String? = null) {
         val same = _tasks.value.firstOrNull {
-            !it.upload && it.phase != TransferPhase.DONE && it.fileId == fileId && it.shareToken == shareToken
+            !it.upload && it.phase != TransferPhase.DONE &&
+                it.fileId == fileId && it.shareToken == shareToken && it.publicId == publicId
         }
-        if (same != null) resume(same) else add(CloudTransfer(0, name, size, upload = false, fileId = fileId, shareToken = shareToken))
+        if (same != null) resume(same)
+        else add(CloudTransfer(0, name, size, upload = false, fileId = fileId, shareToken = shareToken, publicId = publicId))
     }
 
-    fun upload(uri: String, name: String, size: Long) = add(CloudTransfer(0, name, size, upload = true, uri = uri))
+    /** 返回任务编号。[then] 拿到的是文件在云存储里的编号。 */
+    fun upload(uri: String, name: String, size: Long, then: (suspend (String) -> Unit)? = null): Long =
+        add(CloudTransfer(0, name, size, upload = true, uri = uri), then)
 
     fun pause(task: CloudTransfer) {
         if (find(task.id)?.active != true) return
@@ -177,6 +196,8 @@ class CloudTransfers(
             job?.join()
             partial(task.id).delete()
             ticks.remove(task.id)
+            follow.remove(task.id)
+            uploaded.remove(task.id)
             sessions.remove(task.id)?.let { session -> runCatching { remote.abortMultipart(session.info.fileId) } }
         }
     }
@@ -193,9 +214,18 @@ class CloudTransfers(
             (if (task.upload) uploads else downloads).withLock {
                 change(id) { it.copy(phase = TransferPhase.RUNNING) }
                 try {
-                    val uri = if (task.upload) { upload(task); task.uri } else download(task)
-                    change(id) { it.copy(phase = TransferPhase.DONE, transferred = it.size, speed = 0, uri = uri) }
+                    val done = if (task.upload) {
+                        val file = uploaded[id] ?: upload(task).also { uploaded[id] = it }
+                        follow[id]?.invoke(file)
+                        follow.remove(id)
+                        uploaded.remove(id)
+                        task.copy(fileId = file)
+                    } else task.copy(uri = download(task))
+                    change(id) {
+                        it.copy(phase = TransferPhase.DONE, transferred = it.size, speed = 0, uri = done.uri, fileId = done.fileId)
+                    }
                     _completed.update { it + 1 }
+                    if (task.upload) finish(done)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -214,6 +244,17 @@ class CloudTransfers(
                 }
                 persist()
             }
+        }
+    }
+
+    /** 不占着上传的队伍，下一个文件照常传。 */
+    private fun finish(task: CloudTransfer) = scope.launch {
+        try {
+            if (after(task)) _completed.update { it + 1 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.warn("cloud", "上传后的收尾没做完", e)
         }
     }
 
@@ -263,7 +304,7 @@ class CloudTransfers(
                 context.ensureActive()
                 val end = retrying {
                     try {
-                        val chunk = remote.chunk(task.fileId, task.shareToken, offset)
+                        val chunk = remote.chunk(task.fileId, task.shareToken, task.publicId, offset)
                         out.seek(offset)
                         var position = chunk.start
                         remote.fetch(chunk) { bytes, n ->
@@ -289,7 +330,8 @@ class CloudTransfers(
         return uri
     }
 
-    private suspend fun upload(task: CloudTransfer) {
+    /** 传完返回云存储里的文件编号。 */
+    private suspend fun upload(task: CloudTransfer): String {
         val context = kotlin.coroutines.coroutineContext
         val category = cloudCategoryOf(task.name)
         if (task.size <= SINGLE_LIMIT) {
@@ -297,8 +339,7 @@ class CloudTransfers(
             val (fileId, url) = remote.uploadUrl(task.name, bytes.size.toLong(), category)
             retrying { remote.putBytes(url, bytes) }
             context.ensureActive()
-            remote.complete(fileId)
-            return
+            return remote.complete(fileId)
         }
         val session = sessions.getOrPut(task.id) { Session(remote.createMultipart(task.name, task.size, category)) }
         val info = session.info
@@ -322,8 +363,7 @@ class CloudTransfers(
                 }
             }
             context.ensureActive()
-            remote.completeMultipart(info.fileId, session.etags)
-            sessions.remove(task.id)
+            return remote.completeMultipart(info.fileId, session.etags).also { sessions.remove(task.id) }
         } catch (e: CloudApi.CloudException) {
             // 会话在服务器上过期了，或文件被拒绝：下次从头传
             if (e.code == 404 || e.code == 400) sessions.remove(task.id)
@@ -344,6 +384,9 @@ class CloudTransfers(
 
         @Volatile private var shared: CloudTransfers? = null
 
+        /** 用过才有。 */
+        internal val started: CloudTransfers? get() = shared
+
         /** 全应用一份，离开页面也接着传。 */
         fun get(context: Context): CloudTransfers = shared ?: synchronized(this) {
             shared ?: context.applicationContext.let { app ->
@@ -354,8 +397,9 @@ class CloudTransfers(
                     keep = { name, file ->
                         DeviceDownloads.save(app, SettingsStore(app).load().downloadDirUri, safeName(name), mimeOf(name)) { out ->
                             file.inputStream().use { it.copyTo(out) }
-                        }.uri.toString()
-                    }
+                        }.also { StorageCenter.saved(it) }.uri.toString()
+                    },
+                    after = { CloudThumbs.send(app, Uri.parse(it.uri), it.name, it.fileId.orEmpty()) }
                 )
             }.also { shared = it }
         }

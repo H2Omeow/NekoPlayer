@@ -6,20 +6,10 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.activity.compose.setContent
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -29,111 +19,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
-import retrofit2.Retrofit
 import top.nekoh2o.player.data.model.Song
-import top.nekoh2o.player.data.repo.LocalStore
-import top.nekoh2o.player.data.social.SocialApi
 import top.nekoh2o.player.data.social.SocialListening
 import top.nekoh2o.player.data.social.SocialProfile
-import top.nekoh2o.player.data.social.SocialRepository
 import top.nekoh2o.player.data.social.SocialSong
-import top.nekoh2o.player.data.social.SocialSseConnection
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** 对着本地假服务器跑真实的接口层：地址、请求内容和返回格式都一起核对。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28], application = Application::class)
-class SocialViewModelTest {
-    private val server = MockWebServer()
-    private val replies = ConcurrentHashMap<String, (RecordedRequest) -> MockResponse>()
-    private val requests = CopyOnWriteArrayList<RecordedRequest>()
-    private val app = RuntimeEnvironment.getApplication()
-    private val local = LocalStore(app)
-    private val played = mutableListOf<Triple<List<String>, Int, Long>>()
-    private val social: SocialViewModel
-    private val state get() = social.state.value
-    private val released = CountDownLatch(1)
-
-    init {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                requests += request
-                return replies["${request.method} ${request.requestUrl!!.encodedPath}"]?.invoke(request)
-                    ?: MockResponse().setResponseCode(404).setBody("""{"code":404,"msg":"没有这个接口"}""")
-            }
-        }
-        server.start()
-        on("GET /social/conversations") { """{"code":0,"conversations":[]}""" }
-        on("GET /social/presence") { """{"code":0,"online":{}}""" }
-        on("GET /social/playlists/mine") { """{"code":0,"playlists":[]}""" }
-        val client = OkHttpClient()
-        val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
-        val api = Retrofit.Builder().baseUrl(server.url("/")).client(client)
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-            .build().create(SocialApi::class.java)
-        social = SocialViewModel(
-            app, local,
-            object : SocialHost {
-                override fun play(songs: List<Song>, index: Int, positionMs: Long) {
-                    played += Triple(songs.map { it.nm }, index, positionMs)
-                }
-                override fun keepPlaylist(name: String, songs: List<Song>) { local.createPlaylist(name, songs) }
-            },
-            SocialRepository(api),
-            connect = { SocialSseConnection(client.newCall(Request.Builder().url(server.url("/social/events")).build())) }
-        )
-    }
-
-    @After
-    fun tearDown() {
-        released.countDown()
-        social.stop()
-        idle()
-        server.shutdown()
-    }
-
-    private fun on(route: String, body: (RecordedRequest) -> String) {
-        replies[route] = { MockResponse().setBody(body(it)) }
-    }
-
-    private fun fail(route: String, status: Int, msg: String) {
-        replies[route] = { MockResponse().setResponseCode(status).setBody("""{"code":$status,"msg":"$msg"}""") }
-    }
-
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
-
-    private fun waitFor(what: String, millis: Long = 5_000, done: () -> Boolean) {
-        val end = System.nanoTime() + millis * 1_000_000
-        while (true) {
-            idle()
-            if (done()) return
-            check(System.nanoTime() < end) { "没等到：$what；提示=${state.toast}；请求=${requests.map { "${it.method} ${it.path}" }}" }
-            Thread.sleep(5)
-        }
-    }
-
-    /** 让主线程的时钟往前走，触发到点的任务。 */
-    private fun advance(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
-
-    private fun sent(method: String, path: String) =
-        requests.filter { it.method == method && it.requestUrl!!.encodedPath == path }
-
-    private fun body(request: RecordedRequest): JsonObject =
-        Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-
-    private fun start() {
-        social.start("me")
-        waitFor("登录后的第一轮请求") { !state.loadingConversations && state.published != null }
-    }
-
+class SocialViewModelTest : SocialServerTest() {
     private fun conversation(unread: Int = 0) =
         """{"id":"c1","peerId":"1","peer":{"id":"1","nickname":"小鱼干"},"unread":$unread,"updatedAt":5}"""
 

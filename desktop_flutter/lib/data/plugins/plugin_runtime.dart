@@ -12,6 +12,7 @@ import '../../domain/music_plugin.dart';
 import '../library_store.dart';
 import 'plugin_http.dart';
 import 'plugin_vm.dart';
+import '../../shared_assets.dart';
 
 abstract interface class PluginScriptRuntime {
   Future<Map<String, dynamic>> inspect(
@@ -33,7 +34,7 @@ class NativePluginRuntime implements PluginScriptRuntime {
     Future<String> Function()? bundle,
   }) : _bundle =
            bundle ??
-           (() => rootBundle.loadString('assets/music_plugins/runtime.js'));
+           (() => rootBundle.loadString('$sharedAssets/music_plugins/runtime.js'));
 
   final LibraryStore? store;
   final String? libraryPath;

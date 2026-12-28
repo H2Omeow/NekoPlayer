@@ -12,6 +12,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Tags, to see what has changed since the versions a patch should work on
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -25,10 +28,13 @@ jobs:
       - name: Verify i18n catalog, generated tables and tr() coverage
         run: python3 -m unittest discover -s tools/i18n -p 'test_*.py' -v
 
+      - name: Verify the patch tools for hot updates
+        run: python3 -m unittest discover -s tools/hotfix -p 'test_*.py' -v
+
       - name: Verify native audio regression tests
         run: |
           for test in audio-engine-test audio-distortion-test; do
-            g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iapp/src/main/cpp "app/src/test/cpp/$test.cpp" -o "$RUNNER_TEMP/$test"
+            g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Inative_audio "native_audio/test/$test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
 
@@ -42,9 +48,9 @@ jobs:
 
       - name: Verify shared plugin runtime
         run: |
-          npm ci --prefix desktop_flutter/tool/plugin_runtime
-          npm run build --prefix desktop_flutter/tool/plugin_runtime
-          npm test --prefix desktop_flutter/tool/plugin_runtime
+          npm ci --prefix tools/plugin_runtime
+          npm run build --prefix tools/plugin_runtime
+          npm test --prefix tools/plugin_runtime
           cmake -S native_plugins -B build/plugin-tests -DCMAKE_BUILD_TYPE=Release
           cmake --build build/plugin-tests --parallel
           python3 native_plugins/test_vm.py build/plugin-tests/libnekoplayer_plugins.so
@@ -54,6 +60,8 @@ jobs:
         run: |
           echo "y" | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.1.10909125"
           echo "NDK installed at: ${ANDROID_HOME}/ndk/26.1.10909125"
+          # The last one that can build for Android 4.4
+          echo "y" | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653"
 
       - name: Decode keystore
         env:
@@ -64,7 +72,7 @@ jobs:
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew :app:testDebugUnitTest --no-daemon; then exit 0; fi
+            if ./gradlew :app:testDebugUnitTest --no-daemon && (cd kitkat && ../gradlew test --no-daemon); then exit 0; fi
             echo "Gradle attempt $attempt failed; retrying..." >&2
             sleep 20
           done
@@ -104,9 +112,58 @@ jobs:
           version=$(sed -n 's/^versionName=//p' app/version.properties)
           cp app/build/outputs/apk/release/app-release.apk "dist/NekoPlayer-v${version}.apk"
 
+      - name: Build the hot update patch of a -fix release
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^versionName=//p' app/version.properties)
+          old=()
+          for base in $(python3 tools/hotfix/plan.py "$version" | python3 -c "import json, sys; print(*json.load(sys.stdin)['android'])"); do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$base.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$base/NekoPlayer-v$base.apk"
+            old+=("$base=$RUNNER_TEMP/$base.apk")
+          done
+          if [ "${#old[@]}" = 0 ]; then
+            echo "Nothing to patch."
+          else
+            python3 tools/hotfix/android_patch.py "dist/NekoPlayer-v$version.apk" "dist/NekoPlayer-v$version-android.patch" "${old[@]}"
+          fi
+
       - name: Upload signed APK for coordinated release
         uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: dist/NekoPlayer-*.apk
+          path: dist/NekoPlayer-*
+          if-no-files-found: error
+
+      - name: Build signed APK for Android 4.4
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew clean assembleRelease -Pkitkat --no-daemon; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "Gradle attempt $attempt failed; retrying..." >&2
+            sleep 20
+          done
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2" dump badging "$apk" | tee badging.txt | grep -x "sdkVersion:'19'\|minSdkVersion:'19'"
+          grep -x "native-code: 'armeabi-v7a' 'x86'" badging.txt
+          mkdir -p kitkat-dist
+          version=$(sed -n 's/^versionName=//p' app/version.properties)
+          cp "$apk" "kitkat-dist/NekoPlayer-v${version}-android4.4.apk"
+
+      - name: Upload signed APK for Android 4.4
+        uses: actions/upload-artifact@v4
+        with:
+          name: kitkat-android
+          path: kitkat-dist/NekoPlayer-*.apk
           if-no-files-found: error

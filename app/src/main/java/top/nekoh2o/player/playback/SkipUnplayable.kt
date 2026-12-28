@@ -8,9 +8,11 @@ import androidx.media3.common.util.UnstableApi
 import java.io.IOException
 
 /** 这首歌没有能放的地址（下架、要会员等），再试也没用。 */
-internal class UnplayableSongException(message: String) : IOException(message)
+internal open class UnplayableSongException(message: String) : IOException(message)
 
-internal fun Throwable.isUnplayableSong() = generateSequence(this) { it.cause }.any { it is UnplayableSongException }
+internal fun Throwable.isUnplayableSong() = causes().any { it is UnplayableSongException }
+internal fun Throwable.isMissingFile() = causes().any { it is LocalFileMissing }
+private fun Throwable.causes() = generateSequence(this) { it.cause }
 
 /**
  * 一首放不了就放下一首，不让整个列表停在这里。
@@ -23,7 +25,7 @@ internal class SkipUnplayable(
     private val player: Player,
     /** 和视频换声音的途中不能换歌。 */
     private val allowed: () -> Boolean = { true },
-    private val onSkipped: (index: Int) -> Unit = {}
+    private val onSkipped: (index: Int, error: PlaybackException) -> Unit = { _, _ -> }
 ) : Player.Listener {
     private var first: Pair<Int, Long>? = null
     private var skipped = 0
@@ -43,7 +45,7 @@ internal class SkipUnplayable(
         if (player.repeatMode != Player.REPEAT_MODE_ONE && next != C.INDEX_UNSET && next != index &&
             ++skipped < player.mediaItemCount && unreachable < LIMIT
         ) {
-            onSkipped(index)
+            onSkipped(index, error)
             player.seekTo(next, 0)
             player.prepare()
         } else {

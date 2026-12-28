@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const supportedLanguageTags = ['zh-CN', 'zh-TW', 'en', 'ja'];
@@ -29,12 +32,28 @@ String resolveLanguageTag(String saved, List<Locale> systemLocales) {
   return 'zh-CN';
 }
 
+/// 在 Windows 安装程序第一页选的语言（见 windows/installer/language_page.pas）；没有时为 null。
+String? installerLanguageTag([String? programFolder]) {
+  if (programFolder == null && !Platform.isWindows) return null;
+  final folder = programFolder ?? p.dirname(Platform.resolvedExecutable);
+  try {
+    final text = File(p.join(folder, 'installer.ini')).readAsStringSync();
+    final tag = RegExp(r'^Language=(\w+)\s*$', multiLine: true).firstMatch(text)?[1]?.replaceAll('_', '-');
+    return supportedLanguageTags.contains(tag) ? tag : null;
+  } on FileSystemException {
+    return null;
+  }
+}
+
 /// Persisted UI language. `system` means follow the platform locale.
 class AppLanguage extends ChangeNotifier {
-  AppLanguage({SharedPreferencesAsync? preferences})
+  AppLanguage({SharedPreferencesAsync? preferences, this.installed = installerLanguageTag})
     : _preferences = preferences ?? SharedPreferencesAsync() {
     instance = this;
   }
+
+  /// 还没在软件里选过语言时，用安装时选的那个。
+  final String? Function() installed;
 
   static const storageKey = 'nekoplayer.language.v1';
   static AppLanguage? instance;
@@ -57,7 +76,7 @@ class AppLanguage extends ChangeNotifier {
   Future<void> initialize() async {
     _systemLocales = WidgetsBinding.instance.platformDispatcher.locales;
     try {
-      _tag = await _preferences.getString(storageKey) ?? systemLanguageTag;
+      _tag = await _preferences.getString(storageKey) ?? installed() ?? systemLanguageTag;
     } catch (_) {
       _tag = systemLanguageTag;
     }

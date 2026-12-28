@@ -7,6 +7,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "desktop_integration.h"
+#include "hotfix.h"
 #include "lyrics_view.h"
 #include "web_login.h"
 
@@ -242,6 +243,9 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
+  if (hotfix_library() != nullptr) {
+    fl_dart_project_set_aot_library_path(project, hotfix_library());
+  }
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;

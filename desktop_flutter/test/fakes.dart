@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:nekoplayer_desktop/data/library_store.dart';
 import 'package:nekoplayer_desktop/domain/library.dart';
 import 'package:nekoplayer_desktop/domain/online_music.dart';
 import 'package:nekoplayer_desktop/playback/playback_engine.dart';
 import 'package:nekoplayer_desktop/playback/queued_engine.dart';
+import 'package:nekoplayer_desktop/storage/storage_rules.dart';
+import 'package:nekoplayer_desktop/storage/storage_shelves.dart';
 
 class MemoryStore implements LibraryStore {
   String? value;
@@ -19,6 +22,42 @@ class MemoryStore implements LibraryStore {
     if (failWrite) throw StateError('disk full');
     writes++;
     this.value = value;
+  }
+}
+
+/// 把东西放在内存里的架子，[stuck] 里的删不掉。
+class MemoryShelf extends StorageShelf {
+  MemoryShelf(this.kind, this.rows);
+  @override
+  final StorageKind kind;
+  List<StorageItem> rows;
+  final stuck = <String>{};
+  int counted = 0;
+
+  /// 不为 null 时「保留」由架子自己记，记在这里。
+  Map<String, bool>? marks;
+
+  @override
+  Future<List<StorageItem>> list() async {
+    counted++;
+    final marks = this.marks;
+    if (marks == null) return rows;
+    return [
+      for (final row in rows) row.marked(kept: marks[row.id] ?? false, uses: row.uses, used: row.used),
+    ];
+  }
+
+  @override
+  bool keep(StorageItem item, bool kept) {
+    marks?[item.id] = kept;
+    return marks != null;
+  }
+
+  @override
+  Future<void> remove(List<StorageItem> items) async {
+    final ids = {for (final item in items) item.id}.difference(stuck);
+    rows = rows.where((row) => !ids.contains(row.id)).toList();
+    if (stuck.isNotEmpty) throw const FileSystemException('busy');
   }
 }
 

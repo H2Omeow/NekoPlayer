@@ -24,17 +24,24 @@ import top.nekoh2o.player.data.bilibili.DanmakuAss
 import top.nekoh2o.player.data.bilibili.DanmakuItem
 import top.nekoh2o.player.data.bilibili.Mp4Merge
 import top.nekoh2o.player.data.bilibili.PlaySource
+import top.nekoh2o.player.data.bilibili.SubtitleSrt
+import top.nekoh2o.player.data.attempt
+import top.nekoh2o.player.data.storage.StorageCenter
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.i18n.NekoI18n.tr
+import top.nekoh2o.player.lyric.SubtitleCue
 
 /** 下载视频时要哪几样；[merge] 只有画面和声音都要时才有意义。 */
 data class VideoDownloadChoice(
     val video: Boolean = true,
     val audio: Boolean = true,
     val danmaku: Boolean = false,
-    val merge: Boolean = true
+    val merge: Boolean = true,
+    /** B 站给的字幕；视频没有字幕就跳过。 */
+    val subtitles: Boolean = true
 ) {
-    val empty: Boolean get() = !video && !audio && !danmaku
+    val empty: Boolean get() = !video && !audio && !danmaku && !subtitles
     val merging: Boolean get() = video && audio && merge
 
     companion object {
@@ -42,12 +49,13 @@ data class VideoDownloadChoice(
 
         /** 用户记为默认的选择。 */
         fun loadDefault(context: Context): VideoDownloadChoice = prefs(context).run {
-            VideoDownloadChoice(getBoolean("video", true), getBoolean("audio", true), getBoolean("danmaku", false), getBoolean("merge", true))
+            VideoDownloadChoice(getBoolean("video", true), getBoolean("audio", true), getBoolean("danmaku", false), getBoolean("merge", true), getBoolean("subtitles", true))
         }
     }
 
     fun saveAsDefault(context: Context) = prefs(context).edit()
-        .putBoolean("video", video).putBoolean("audio", audio).putBoolean("danmaku", danmaku).putBoolean("merge", merge).apply()
+        .putBoolean("video", video).putBoolean("audio", audio).putBoolean("danmaku", danmaku).putBoolean("merge", merge)
+        .putBoolean("subtitles", subtitles).apply()
 }
 
 data class VideoDownloadRequest(
@@ -73,10 +81,13 @@ data class VideoDownloadTask(
     val qualityLabel: String = "",
     val received: Long = 0,
     val total: Long = 0,
+    /** 失败的原因；视频下好了、只差字幕时也写在这里。 */
     val error: String? = null,
     /** 存好的文件名。 */
     val files: List<String> = emptyList()
-)
+) {
+    val active: Boolean get() = phase != VideoDownloadPhase.DONE && phase != VideoDownloadPhase.FAILED
+}
 
 /** 存文件的地方，测试里换成普通文件夹。 */
 fun interface VideoDownloadTarget {
@@ -91,6 +102,8 @@ class VideoDownloader(
     private val playUrl: suspend (bvid: String, cid: Long, quality: Int) -> PlaySource,
     private val danmaku: suspend (cid: Long, aid: Long, durationSec: Int) -> List<DanmakuItem>,
     private val target: (folder: String) -> VideoDownloadTarget,
+    /** 要存的字幕：文件名最后那一段和内容。 */
+    private val subtitles: suspend (bvid: String, aid: Long, cid: Long) -> List<Pair<String, List<SubtitleCue>>> = { _, _, _ -> emptyList() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     private val _tasks = MutableStateFlow<List<VideoDownloadTask>>(emptyList())
@@ -125,7 +138,8 @@ class VideoDownloader(
         scope.launch { job?.join(); folder(task.id).deleteRecursively() }
     }
 
-    private fun folder(id: Long) = File(cache, id.toString())
+    /** 没下完的临时文件放在哪。 */
+    internal fun folder(id: Long) = File(cache, id.toString())
 
     private fun change(id: Long, block: (VideoDownloadTask) -> VideoDownloadTask) =
         _tasks.update { list -> list.map { if (it.id == id) block(it) else it } }
@@ -155,7 +169,7 @@ class VideoDownloader(
 
     private suspend fun run(task: VideoDownloadTask) {
         val (bvid, aid, cid, title, durationSec, quality, choice, place) = task.request
-        change(task.id) { it.copy(phase = VideoDownloadPhase.DOWNLOADING, received = 0, total = 0, files = emptyList()) }
+        change(task.id) { it.copy(phase = VideoDownloadPhase.DOWNLOADING, received = 0, total = 0, files = emptyList(), error = null) }
         folder(task.id).mkdirs()
         val name = fileName(title, bvid)
         val out = target(place)
@@ -192,6 +206,18 @@ class VideoDownloader(
         if (choice.danmaku) {
             val text = DanmakuAss.write(danmaku(cid, aid, durationSec), title)
             keep("", "ass", "application/octet-stream") { it.write(text.toByteArray()) }
+        }
+        if (choice.subtitles) {
+            // 没有字幕是常事，不算失败；没取到也不连累已经存好的视频，说一声就行
+            val only = !choice.video && !choice.audio && !choice.danmaku
+            val found = attempt { subtitles(bvid, aid, cid) }.getOrElse { failure ->
+                if (only) throw failure
+                AppLog.warn("download", "字幕下载失败", failure)
+                change(task.id) { it.copy(error = tr("字幕没有下载成功，可以播放时在字幕菜单里保存")) }
+                emptyList()
+            }
+            if (only && found.isEmpty()) throw PlainException(tr("这个视频没有字幕"))
+            for ((suffix, cues) in found) keep("", suffix, SubtitleSrt.MIME) { it.write(SubtitleSrt.write(cues).toByteArray()) }
         }
     }
 
@@ -260,6 +286,9 @@ class VideoDownloader(
 
         @Volatile private var shared: VideoDownloader? = null
 
+        /** 用过才有。 */
+        internal val started: VideoDownloader? get() = shared
+
         /** 全应用一份，离开播放页也接着下。 */
         fun get(context: Context): VideoDownloader = shared ?: synchronized(this) {
             shared ?: context.applicationContext.let { app ->
@@ -267,10 +296,13 @@ class VideoDownloader(
                 VideoDownloader(
                     cache = File(app.cacheDir, "video-download"),
                     // 视频放在 B 站的 CDN 上，不带本站的登录信息
-                    http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build(),
+                    http = OkHttpClient.Builder().withModernRoots().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build(),
                     playUrl = { bvid, cid, quality -> repo.play(bvid, cid, quality) },
                     danmaku = { cid, aid, seconds -> repo.danmaku(cid, aid, seconds) },
-                    target = { folder -> deviceTarget(app, folder) }
+                    target = { folder -> deviceTarget(app, folder) },
+                    subtitles = { bvid, aid, cid ->
+                        SubtitleSrt.pick(repo.subtitles(bvid, aid, cid)).map { SubtitleSrt.suffix(it) to repo.subtitleCues(it) }
+                    }
                 )
             }.also { shared = it }
         }
@@ -286,7 +318,7 @@ class VideoDownloader(
 
         /** 存到「下载/NekoPlayer」：系统的影片文件夹不收字幕，而字幕和视频要放在一起播放器才会自动加载。 */
         private fun deviceTarget(context: Context, folder: String) = VideoDownloadTarget { name, mime, write ->
-            DeviceDownloads.save(context, folder, name, mime, write).name
+            DeviceDownloads.save(context, folder, name, mime, write).also { StorageCenter.saved(it) }.name
         }
     }
 }

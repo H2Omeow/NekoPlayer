@@ -120,6 +120,21 @@ void main() {
     expect(copied, 'https://player.nekoh2o.top/d/Token1234567');
   });
 
+  testWidgets('分享可以选永不过期，列表里也这样写', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('分享').first);
+    await tester.pumpAndSettle();
+    expect(find.text('365 天'), findsNothing);
+    await tester.tap(find.text('永不'));
+    await tester.tap(find.text('生成链接'));
+    await tester.pumpAndSettle();
+    expect(client.calls.last, 'share f0 false 0 0');
+    await tester.tap(find.widgetWithText(Tab, '分享'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('永不过期'), findsOneWidget);
+    expect(find.textContaining('到期'), findsOneWidget);
+  });
+
   testWidgets('额度用完时停在传输页，手动预支后才接着下', (tester) async {
     await open(tester);
     await tester.runAsync(() async {
@@ -290,9 +305,9 @@ void main() {
     expect(find.text('填写邀请码'), findsNothing);
   });
 
-  testWidgets('窄窗口五个页都不溢出', (tester) async {
+  testWidgets('窄窗口六个页都不溢出', (tester) async {
     await open(tester, size: const Size(400, 900));
-    for (final tab in ['传输', '分享', '额度', '赞赏']) {
+    for (final tab in ['公开文件库', '传输', '分享', '额度', '赞赏']) {
       await tester.ensureVisible(find.widgetWithText(Tab, tab));
       await tester.tap(find.widgetWithText(Tab, tab));
       await tester.pumpAndSettle();

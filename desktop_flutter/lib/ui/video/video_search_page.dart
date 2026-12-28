@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_find.dart';
 import '../../video/bili_suggest.dart';
 import '../neko_theme.dart';
 import 'video_badges.dart';
 import 'video_hub.dart';
+import 'video_paging.dart';
+import 'video_search_results.dart';
 import 'video_widgets.dart';
 
 /// 独立的搜索结果页：关键词、搜索推荐、排序、热搜、分页都在这里。
@@ -26,20 +29,25 @@ class VideoSearchPage extends StatefulWidget {
 }
 
 class _VideoSearchPageState extends State<VideoSearchPage> {
-  static const _orders = [
-    ('totalrank', '综合'),
-    ('click', '最多播放'),
-    ('pubdate', '最新发布'),
-    ('dm', '最多弹幕'),
-  ];
-
   BiliClient get client => widget.hub.client;
   late final TextEditingController controller;
   final inputFocus = FocusNode();
   final scrollController = ScrollController();
 
   String query = '';
-  String order = 'totalrank';
+
+  /// 正在看哪一类结果。每一类的内容、排序和滚动位置各管各的，换过去才加载。
+  SearchKind kind = SearchKind.video;
+  final _orders = <SearchKind, String>{};
+  String get order => _orderOf(kind);
+  String _orderOf(SearchKind kind) => _orders[kind] ?? kind.orders.firstOrNull?.$1 ?? '';
+  int duration = 0;
+
+  /// 看过的其他类；搜新词就全部重来。
+  final _finders = <SearchKind, PagedLoader<Object>>{};
+
+  /// 现在这些视频是搜哪个词得到的。
+  String? _videosFor;
   List<BiliVideo> results = const [];
   List<String> hotWords = const [];
   bool loading = false;
@@ -67,11 +75,37 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
 
   @override
   void dispose() {
+    _dropFinders();
     _debounce?.cancel();
     inputFocus.dispose();
     controller.dispose();
     scrollController.dispose();
     super.dispose();
+  }
+
+  void _dropFinders() {
+    for (final loader in _finders.values) {
+      loader.dispose();
+    }
+    _finders.clear();
+  }
+
+  /// 搜的词变了，或者换到了还没加载的一类。
+  void _show(SearchKind next) {
+    setState(() {
+      kind = next;
+      if (next != SearchKind.video && query.trim().isNotEmpty) {
+        _finders[next] ??= SearchResultList.loaderFor(client, next, query.trim(), () => _orderOf(next));
+      }
+    });
+    if (next == SearchKind.video && query.trim().isNotEmpty && _videosFor != query) unawaited(_search(reset: true));
+  }
+
+  void _sortBy(String next) {
+    if (order == next) return;
+    setState(() => _orders[kind] = next);
+    if (query.trim().isEmpty) return;
+    kind == SearchKind.video ? unawaited(_search(reset: true)) : unawaited(_finders[kind]?.refresh());
   }
 
   Future<void> _loadHotWords() async {
@@ -101,13 +135,19 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
         results = const [];
         page = 0;
         hasMore = true;
+        _videosFor = query;
       } else {
         loadingMore = true;
       }
     });
     try {
       final next = reset ? 1 : page + 1;
-      final list = await client.search(keyword, page: next, order: order);
+      final list = await client.search(
+        keyword,
+        page: next,
+        order: _orderOf(SearchKind.video),
+        duration: duration,
+      );
       if (!mounted || token != _searchToken) return;
       setState(() {
         page = next;
@@ -178,7 +218,9 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     if (word.isEmpty) return;
     setState(_closeSuggestions);
     query = word;
-    unawaited(_search(reset: true));
+    _dropFinders();
+    _videosFor = null;
+    _show(kind);
   }
 
   void _pickWord(String word) {
@@ -222,7 +264,7 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                hintText: tr('搜索视频、UP 主，或直接粘贴 BV 号'),
+                hintText: tr('搜索视频、直播、用户和专栏'),
                 prefixIcon: const Icon(Icons.search, size: 20),
                 suffixIcon: controller.text.isEmpty
                     ? null
@@ -251,30 +293,69 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
     );
   }
 
+  /// 分类一行，排序和时长一行。窗口变窄时横向滚动，不溢出。
   Widget _buildSortRow(BuildContext context, ColorScheme colors) {
-    return SingleChildScrollView(
-      // 窗口变窄时横向滚动，不溢出
+    Widget row(List<Widget> children) => SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: NekoSpace.lg),
-      child: Row(
-        children: [
-          for (final item in _orders)
+      child: Row(children: children),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row([
+          for (final item in SearchKind.values)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: NekoSpace.sm),
               child: ChoiceChip(
-                label: Text(tr(item.$2)),
-                selected: order == item.$1,
-                onSelected: (_) {
-                  if (order == item.$1) return;
-                  setState(() => order = item.$1);
-                  if (query.trim().isNotEmpty) unawaited(_search(reset: true));
-                },
+                label: Text(tr(item.label)),
+                selected: kind == item,
+                onSelected: (_) => _show(item),
                 visualDensity: VisualDensity.compact,
                 showCheckmark: false,
               ),
             ),
-        ],
-      ),
+        ]),
+        if (kind.orders.isNotEmpty)
+          row([
+            for (final (value, label) in kind.orders)
+              TextButton(
+                onPressed: () => _sortBy(value),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: order == value ? colors.primary : colors.onSurfaceVariant,
+                ),
+                child: Text(tr(label)),
+              ),
+            if (kind == SearchKind.video)
+              PopupMenuButton<int>(
+                tooltip: tr('视频时长'),
+                initialValue: duration,
+                onSelected: (value) {
+                  if (value == duration) return;
+                  setState(() => duration = value);
+                  if (query.trim().isNotEmpty) unawaited(_search(reset: true));
+                },
+                itemBuilder: (_) => [
+                  for (final (value, label) in searchDurations) PopupMenuItem(value: value, child: Text(tr(label))),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: NekoSpace.sm, vertical: 6),
+                  child: Row(
+                    children: [
+                      Text(
+                        tr(searchDurations.firstWhere((item) => item.$1 == duration).$2),
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: duration == 0 ? colors.onSurfaceVariant : colors.primary,
+                        ),
+                      ),
+                      Icon(Icons.arrow_drop_down, size: 20, color: colors.onSurfaceVariant),
+                    ],
+                  ),
+                ),
+              ),
+          ]),
+      ],
     );
   }
 
@@ -322,9 +403,6 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
 
   Widget _buildBody(BuildContext context, ColorScheme colors) {
     if (suggesting && suggestions.isNotEmpty) return _buildSuggestions(context, colors);
-    if (loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
     if (query.trim().isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(NekoSpace.lg),
@@ -345,6 +423,23 @@ class _VideoSearchPageState extends State<VideoSearchPage> {
         ],
       );
     }
+    return IndexedStack(
+      index: kind.index,
+      sizing: StackFit.expand,
+      children: [
+        for (final item in SearchKind.values)
+          if (item == SearchKind.video)
+            _buildVideos(context, colors)
+          else if (_finders[item] case final loader?)
+            SearchResultList(key: ValueKey(item), kind: item, loader: loader, hub: widget.hub)
+          else
+            const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  Widget _buildVideos(BuildContext context, ColorScheme colors) {
+    if (loading || _videosFor == null) return const Center(child: CircularProgressIndicator());
     if (error != null && results.isEmpty) {
       return Center(
         child: Column(

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../asr/lyric_maker.dart';
 import '../../domain/library.dart';
 import '../../domain/lyric_source.dart';
 import '../../i18n/tr.dart';
 import '../../player_controller.dart';
+import '../lyric_request.dart';
 import '../neko_theme.dart';
 import 'lyric_editor.dart';
 
@@ -19,6 +21,7 @@ String lyricOriginLabel(SongLyric lyric) => switch (lyric.origin) {
     lyric.owned ? tr('你修正过的歌词，已共享') : tr('{name} 修正过的歌词', {'name': lyric.author}),
   LyricOrigin.synced => tr('你修正过的歌词，已同步到账号'),
   LyricOrigin.mine => tr('你修正过的歌词，只在本机'),
+  LyricOrigin.generated => tr('自动生成，可能有错'),
 };
 
 String lyricOffsetLabel(Duration offset) {
@@ -33,6 +36,7 @@ String lyricChoiceLabel(LyricChoice choice) => switch (choice) {
   LyricChoice.subtitle => tr('B 站字幕'),
   LyricChoice.matched => tr('网易云歌词'),
   LyricChoice.corrected => tr('修正过的歌词'),
+  LyricChoice.generated => tr('自动生成'),
 };
 
 /// 换歌词来源；没换成就说明原因。
@@ -45,10 +49,16 @@ Future<void> chooseLyricSource(BuildContext context, PlayerController controller
     ..showSnackBar(SnackBar(content: Text(text)));
   try {
     if (await controller.chooseLyrics(track, choice)) return;
+    final maker = LyricMaker.instance;
+    if (choice == LyricChoice.generated && maker != null) {
+      if (context.mounted) await requestLyrics(context, maker, LyricJob(track, choose: true));
+      return;
+    }
     say(switch (choice) {
       LyricChoice.subtitle => tr('这个视频没有 B 站字幕'),
       LyricChoice.matched => tr('没有在网易云找到这首歌的歌词'),
       LyricChoice.corrected => tr('还没有人修正过这个视频的歌词'),
+      LyricChoice.generated => tr('还没有生成过'),
     });
   } on TimeoutException {
     say(tr('没能取到歌词：{reason}', {'reason': tr('网络异常')}));
@@ -169,7 +179,10 @@ class LyricTuningPanel extends StatelessWidget {
     final offset = controller.lyricOffset;
     final saving = controller.lyricSaving;
     final editable = controller.canEditLyrics;
+    final sharable = controller.canShareLyrics;
     final track = controller.current;
+    final maker = LyricMaker.instance;
+    final job = track == null ? null : maker?.jobFor(lyricKey(track));
     Widget step(String label, int milliseconds) => Tooltip(
       message: lyricOffsetLabel(Duration(milliseconds: milliseconds)),
       child: FilledButton.tonal(
@@ -219,7 +232,7 @@ class LyricTuningPanel extends StatelessWidget {
                     step('+0.5', 500),
                   ],
                 ),
-                if (editable) ...[
+                if (sharable) ...[
                   const SizedBox(height: NekoSpace.md),
                   Wrap(
                     alignment: WrapAlignment.center,
@@ -232,7 +245,7 @@ class LyricTuningPanel extends StatelessWidget {
                         style: theme.textTheme.labelLarge,
                       ),
                       for (final choice in LyricChoice.values)
-                        ChoiceChip(
+                        if (choice != LyricChoice.generated || maker?.supported == true) ChoiceChip(
                           label: Text(lyricChoiceLabel(choice)),
                           selected: lyric.origin.choice == choice,
                           onSelected: saving || controller.lyricLoading
@@ -243,6 +256,10 @@ class LyricTuningPanel extends StatelessWidget {
                         ),
                     ],
                   ),
+                  if (maker != null && job != null) ...[
+                    const SizedBox(height: NekoSpace.md),
+                    LyricJobProgress(maker: maker, job: job),
+                  ],
                 ],
                 if (editable || offset != Duration.zero)
                   Padding(
@@ -259,6 +276,11 @@ class LyricTuningPanel extends StatelessWidget {
                           TextButton(
                             onPressed: saving ? null : () => unawaited(editLyrics(context, controller)),
                             child: Text(tr('修改歌词')),
+                          ),
+                        if (lyric.origin == LyricOrigin.generated && track != null)
+                          TextButton(
+                            onPressed: saving ? null : () => unawaited(controller.removeGeneratedLyrics(track)),
+                            child: Text(tr('删掉这份')),
                           ),
                         if (editable && lyric.owned && track != null)
                           TextButton(
@@ -277,14 +299,16 @@ class LyricTuningPanel extends StatelessWidget {
                         if (editable &&
                             track != null &&
                             (offset != Duration.zero ||
-                                lyric.origin == LyricOrigin.mine ||
-                                lyric.origin == LyricOrigin.synced))
+                                sharable &&
+                                    (lyric.origin == LyricOrigin.mine ||
+                                        lyric.origin == LyricOrigin.synced ||
+                                        lyric.origin == LyricOrigin.generated)))
                           TextButton(
                             onPressed: saving
                                 ? null
                                 : () async {
                                     final lines = controller.lyrics;
-                                    final to = await pickLyricSaveTo(context);
+                                    final to = sharable ? await pickLyricSaveTo(context) : LyricSaveTo.device;
                                     if (to != null && context.mounted) {
                                       await saveLyricsTo(context, controller, track, lines, to);
                                     }

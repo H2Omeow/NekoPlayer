@@ -95,7 +95,7 @@ class CloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
   int localCount(SyncSection section) {
     final online = {
       for (final track in player.tracks)
-        if (track.online != null) track.path,
+        if (track.syncable) track.path,
     };
     return switch (section) {
       SyncSection.favorites => player.favorites.where(online.contains).length,
@@ -460,6 +460,7 @@ class CloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _checkToken(token);
     _applyMeta(meta);
+    player.markSynced(CloudLibrary.localSongs(payload));
     for (final entry in counts.entries) {
       remote[entry.key] = RemoteSection(
         updatedAt: remote[entry.key]!.updatedAt,

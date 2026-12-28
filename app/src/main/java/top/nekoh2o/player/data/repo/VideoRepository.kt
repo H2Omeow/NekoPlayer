@@ -10,7 +10,8 @@ import top.nekoh2o.player.lyric.SubtitleCue
  * 所有网络异常原样抛给上层，由页面决定是提示还是降级。
  */
 class VideoRepository(
-    private val api: BiliClient = BiliClient()
+    /** 直播、专栏、分类搜索的接口都是它的扩展函数，直接用。 */
+    internal val api: BiliClient = BiliClient()
 ) {
 
     /** 首页分区。关键词类分区走搜索，推荐走热门。 */
@@ -27,8 +28,8 @@ class VideoRepository(
         else -> api.search(category.keyword, page = page)
     }
 
-    suspend fun search(keyword: String, page: Int = 1, order: String = "totalrank"): BiliSearchPage =
-        api.search(keyword = keyword, page = page, order = order)
+    suspend fun search(keyword: String, page: Int = 1, order: String = "totalrank", duration: Int = 0): BiliSearchPage =
+        api.search(keyword = keyword, page = page, order = order, duration = duration)
 
     suspend fun detail(bvid: String): VideoDetail = api.view(bvid)
 
@@ -42,8 +43,11 @@ class VideoRepository(
     suspend fun comments(aid: Long, sort: CommentSort, next: Int = 0): CommentPage = api.comments(aid, sort, next)
     suspend fun commentReplies(aid: Long, root: Long, page: Int): CommentPage = api.commentReplies(aid, root, page)
     suspend fun likeComment(aid: Long, rpid: Long, liked: Boolean): Boolean = api.likeComment(aid, rpid, liked)
-    suspend fun postComment(aid: Long, message: String, root: Long = 0, parent: Long = 0): CommentItem? =
-        api.postComment(aid, message, root, parent)
+    suspend fun postComment(
+        aid: Long, message: String, root: Long = 0, parent: Long = 0, pictures: List<UploadedPicture> = emptyList()
+    ): CommentItem? = api.postComment(aid, message, root, parent, pictures)
+    suspend fun reportComment(aid: Long, rpid: Long, reason: ReportReason, detail: String) = api.reportComment(aid, rpid, reason, detail)
+    suspend fun uploadPicture(bytes: ByteArray, purpose: String = "new_dyn"): UploadedPicture = api.uploadPicture(bytes, purpose)
 
     suspend fun suggest(term: String): List<SearchSuggestion> = api.suggest(term)
 
@@ -67,15 +71,21 @@ class VideoRepository(
 
     suspend fun searchSquare(): List<String> = api.searchSquare()
 
-    suspend fun postDanmaku(
-        cid: Long,
-        aid: Long,
-        content: String,
-        progressMs: Long,
-        mode: Int = 1,
-        fontSize: Int = 25,
-        color: Int = 0xFFFFFF
-    ): Boolean = api.postDanmaku(cid, aid, content, progressMs, mode, fontSize, color)
+    suspend fun sendDanmaku(cid: Long, aid: Long, content: String, progressMs: Long, style: DanmakuStyle, mode: Int = style.mode): Long =
+        api.sendDanmaku(cid, aid, content, progressMs, style, mode)
+    suspend fun advancedPermission(cid: Long): AdvancedPermission = api.advancedPermission(cid)
+    suspend fun requestAdvancedPermission(cid: Long) = api.requestAdvancedPermission(cid)
+
+    suspend fun dislike(item: VideoItem, wholeUp: Boolean): Boolean = api.dislike(item, wholeUp)
+
+    suspend fun messageSessions(before: Long = 0): MessageSessionPage = api.messageSessions(before)
+    suspend fun messageUnread(): Int = api.messageUnread()
+    suspend fun messages(session: MessageSession, before: Long = 0, after: Long = 0): MessagePage = api.messages(session, before, after)
+    suspend fun messageSession(peer: Long): MessageSession = api.messageSession(peer)
+    suspend fun sendMessage(peer: Long, content: OutgoingMessage): SentMessage = api.sendMessage(peer, content)
+    suspend fun markMessagesRead(session: MessageSession, seq: Long): Boolean = api.markMessagesRead(session, seq)
+    suspend fun pinMessageSession(session: MessageSession, pinned: Boolean): Boolean = api.pinMessageSession(session, pinned)
+    suspend fun muteMessageSession(session: MessageSession, muted: Boolean): Boolean = api.muteMessageSession(session, muted)
 
     suspend fun relation(aid: Long): VideoRelation = api.relation(aid)
     suspend fun like(aid: Long, liked: Boolean = true): Boolean = api.like(aid, liked)
@@ -117,6 +127,8 @@ enum class VideoCategory(val label: String, val keyword: String) {
     RECOMMEND("推荐", ""),
     FOLLOW("关注", ""),
     HOT("热门", ""),
+    /** 直播间，不是视频；内容由 LiveHome 自己加载。 */
+    STREAM("直播", ""),
     LIVE("音乐现场", "音乐现场"),
     MV("MV", "MV 音乐"),
     KNOWLEDGE("知识", "知识科普")

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../video/bili_client.dart';
 import '../../video/video_settings.dart';
+import 'advanced_danmaku_layer.dart';
 
 /// 弹幕渲染层。
 ///
@@ -92,13 +93,76 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
 }
 
 /// 一条弹幕栅格化后的图像。[inset] 是为描边和阴影留出的边距。
-class _Sprite {
-  _Sprite(this.image, this.width, this.height, this.inset);
+class DanmakuSprite {
+  DanmakuSprite(this.image, this.width, this.height, this.inset);
 
   final ui.Image image;
   final double width;
   final double height;
   final double inset;
+}
+
+/// 文字、描边、阴影一次画进一张图，之后每帧直接贴图。透明度在贴图时统一应用，
+/// 不再需要逐条 saveLayer。
+DanmakuSprite rasterizeDanmaku(BiliDanmaku item, DanmakuSettings settings, TextStyle font, double ratio) {
+  final text = item.content;
+  final fontSize =
+      15.0 * settings.fontScale * (item.fontSize / 25).clamp(0.7, 1.8).toDouble();
+  final gradient = settings.keepColor && item.gradient;
+  final weight = settings.bold ? FontWeight.w600 : FontWeight.w400;
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: font.copyWith(
+        fontSize: fontSize,
+        fontWeight: weight,
+        color: gradient ? null : (settings.keepColor ? Color(0xFF000000 | item.color) : Colors.white),
+        foreground: gradient
+            ? (Paint()
+                ..shader = ui.Gradient.linear(Offset.zero, Offset(fontSize * text.length, 0), vipGradient, const [0, .5, 1]))
+            : null,
+        shadows: settings.shadow
+            ? const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))]
+            : null,
+      ),
+    ),
+    textDirection: ui.TextDirection.ltr,
+    maxLines: 1,
+  )..layout();
+  TextPainter? stroke;
+  if (settings.strokeWidth > 0) {
+    stroke = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: font.copyWith(
+          fontSize: fontSize,
+          fontWeight: weight,
+          foreground: Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = settings.strokeWidth * 1.6
+            ..color = const Color(0xCC000000),
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+  }
+  final inset = (settings.strokeWidth * 1.6 + (settings.shadow ? 4 : 1)).ceilToDouble();
+  final width = painter.width + inset * 2;
+  final height = painter.height + inset * 2;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)..scale(ratio);
+  stroke?.paint(canvas, Offset(inset, inset));
+  painter.paint(canvas, Offset(inset, inset));
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(
+    math.max(1, (width * ratio).ceil()),
+    math.max(1, (height * ratio).ceil()),
+  );
+  picture.dispose();
+  painter.dispose();
+  stroke?.dispose();
+  return DanmakuSprite(image, width, height, inset);
 }
 
 class _PlacedDanmaku {
@@ -129,6 +193,7 @@ class _DanmakuLayout {
     required this.lanes,
     required this.entries,
     required this.byStart,
+    required this.advanced,
   });
 
   final double width;
@@ -144,14 +209,18 @@ class _DanmakuLayout {
   /// 按开始时间排序后的同一批数据，二分查找用。
   final List<_PlacedDanmaku> byStart;
 
+  /// 高级弹幕自己定位置，不占轨道。
+  final AdvancedLayer advanced;
+
   /// 只保存当前在屏幕上的弹幕的图像；离开屏幕即释放。
-  final Map<_PlacedDanmaku, _Sprite> sprites = Map.identity();
+  final Map<_PlacedDanmaku, DanmakuSprite> sprites = Map.identity();
 
   void dispose() {
     for (final sprite in sprites.values) {
       sprite.image.dispose();
     }
     sprites.clear();
+    advanced.dispose();
   }
 }
 
@@ -176,6 +245,7 @@ _DanmakuLayout _buildLayout(
     final isTop = item.mode == 5;
     final isBottom = item.mode == 4;
     if (!settings.enabled) break;
+    if (item.mode > 6) continue;
     if (!isTop && !isBottom && !settings.showScroll) continue;
     if (isTop && !settings.showTop) continue;
     if (isBottom && !settings.showBottom) continue;
@@ -246,6 +316,12 @@ _DanmakuLayout _buildLayout(
     lanes: lanes,
     entries: placed,
     byStart: placed,
+    advanced: AdvancedLayer(
+      entries: prepareAdvanced(items, settings),
+      size: Size(width, height),
+      pixelRatio: pixelRatio,
+      style: style,
+    ),
   );
 }
 
@@ -281,7 +357,7 @@ class _DanmakuPainter extends CustomPainter {
       if (entry.endMs <= positionMs) continue;
       if (visible.length >= limit) break;
       visible.add(entry);
-      final sprite = sprites[entry] ??= _rasterize(entry);
+      final sprite = sprites[entry] ??= rasterizeDanmaku(entry.item, settings, layout.style, layout.pixelRatio);
       _paintSprite(canvas, size, entry, sprite, paint);
     }
     if (sprites.length > visible.length) {
@@ -291,6 +367,7 @@ class _DanmakuPainter extends CustomPainter {
         return true;
       });
     }
+    layout.advanced.paint(canvas, positionMs, settings.opacity.clamp(0.1, 1.0).toDouble());
   }
 
   int _lowerBound(List<_PlacedDanmaku> list, int value) {
@@ -308,66 +385,7 @@ class _DanmakuPainter extends CustomPainter {
     return math.max(0, low - 400);
   }
 
-  /// 文字、描边、阴影一次画进一张图，之后每帧直接贴图。透明度在贴图时统一应用，
-  /// 不再需要逐条 saveLayer。
-  _Sprite _rasterize(_PlacedDanmaku entry) {
-    final text = entry.item.content;
-    final fontSize =
-        15.0 * settings.fontScale * (entry.item.fontSize / 25).clamp(0.7, 1.8).toDouble();
-    final weight = settings.bold ? FontWeight.w600 : FontWeight.w400;
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: layout.style.copyWith(
-          fontSize: fontSize,
-          fontWeight: weight,
-          color: settings.keepColor ? Color(0xFF000000 | entry.item.color) : Colors.white,
-          shadows: settings.shadow
-              ? const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))]
-              : null,
-        ),
-      ),
-      textDirection: ui.TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    TextPainter? stroke;
-    if (settings.strokeWidth > 0) {
-      stroke = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: layout.style.copyWith(
-            fontSize: fontSize,
-            fontWeight: weight,
-            foreground: Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = settings.strokeWidth * 1.6
-              ..color = const Color(0xCC000000),
-          ),
-        ),
-        textDirection: ui.TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
-    }
-    final inset = (settings.strokeWidth * 1.6 + (settings.shadow ? 4 : 1)).ceilToDouble();
-    final width = painter.width + inset * 2;
-    final height = painter.height + inset * 2;
-    final ratio = layout.pixelRatio;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..scale(ratio);
-    stroke?.paint(canvas, Offset(inset, inset));
-    painter.paint(canvas, Offset(inset, inset));
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(
-      math.max(1, (width * ratio).ceil()),
-      math.max(1, (height * ratio).ceil()),
-    );
-    picture.dispose();
-    painter.dispose();
-    stroke?.dispose();
-    return _Sprite(image, width, height, inset);
-  }
-
-  void _paintSprite(Canvas canvas, Size size, _PlacedDanmaku entry, _Sprite sprite, Paint paint) {
+  void _paintSprite(Canvas canvas, Size size, _PlacedDanmaku entry, DanmakuSprite sprite, Paint paint) {
     final textWidth = sprite.width - sprite.inset * 2;
     final progress =
         ((positionMs - entry.startMs) / (entry.endMs - entry.startMs)).clamp(0.0, 1.0).toDouble();

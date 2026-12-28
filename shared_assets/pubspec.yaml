@@ -1,0 +1,24 @@
+name: shared_assets
+description: Files used by both the Android app and the desktop app.
+publish_to: none
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+# 桌面端里的路径是 packages/shared_assets/assets/…，字体名是 packages/shared_assets/Neko CJK
+flutter:
+  fonts:
+    - family: Neko CJK
+      fonts:
+        - asset: assets/fonts/NotoSansCJKsc-Regular.otf
+  assets:
+    - assets/fonts/OFL.txt
+    - assets/frames/
+    - assets/music_plugins/
+    - assets/lyric_engine/
+    - assets/lyric_engine/assets/
+    - assets/lyric_engine/assets/folium-icons/

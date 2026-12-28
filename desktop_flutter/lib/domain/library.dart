@@ -1,6 +1,7 @@
 import '../i18n/tr.dart';
 import 'dart:convert';
 
+import 'local_media.dart';
 import 'online_music.dart';
 
 class Track {
@@ -9,6 +10,8 @@ class Track {
     required this.title,
     required this.artist,
     this.online,
+    this.local,
+    this.synced = false,
   });
 
   factory Track.fromOnline(OnlineSong song) => Track(
@@ -18,10 +21,41 @@ class Track {
     online: song,
   );
 
+  /// 认得出内容的本地文件。文件挪了位置、换了设备，歌单里还是这一首。
+  factory Track.fromLocal(LocalMedia media, {bool synced = false}) => Track(
+    path: media.key,
+    title: media.title.isEmpty ? media.name : media.title,
+    artist: media.artist,
+    local: media,
+    synced: synced,
+  );
+
+  /// 在这台设备上的编号：在线歌曲是来源加编号，导入的文件是它的路径，
+  /// 扫描到的和别的设备同步来的本地歌曲是 `local:标识`。
   final String path;
   final String title;
   final String artist;
   final OnlineSong? online;
+
+  /// 本地文件的内容信息；刚导入、还没读出来时是 null。
+  final LocalMedia? local;
+
+  /// 这首本地歌曲已经在云端的收藏、历史或歌单里了。没传上去过的，拉取云端时要留着。
+  final bool synced;
+
+  /// 能不能同步：在线歌曲，和认得出内容的本地歌曲。
+  bool get syncable => online != null || (local?.fingerprint.isNotEmpty ?? false);
+
+  Track get unnamed => Track(path: path, title: title, artist: '', online: online, local: local, synced: synced);
+
+  /// 标题和歌手优先用文件里写的；文件里没写时，下载和同步来的名字比按文件名猜的准。
+  Track withLocal(LocalMedia media, {bool? synced}) => Track(
+    path: path,
+    title: media.tagged ? media.title : title,
+    artist: media.artist.isEmpty || !media.tagged && artist.isNotEmpty ? artist : media.artist,
+    local: media,
+    synced: synced ?? this.synced,
+  );
 
   factory Track.fromJson(Map<String, dynamic> json) => Track(
     path: json['path'] as String,
@@ -30,6 +64,10 @@ class Track {
     online: json['online'] == null
         ? null
         : OnlineSong.fromJson(json['online'] as Map<String, dynamic>),
+    local: json['local'] is Map<String, dynamic>
+        ? LocalMedia.fromJson(json['local'] as Map<String, dynamic>)
+        : null,
+    synced: json['synced'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -37,6 +75,8 @@ class Track {
     'title': title,
     'artist': artist,
     if (online != null) 'online': online!.toJson(),
+    if (local != null) 'local': local!.toJson(),
+    if (synced) 'synced': true,
   };
 }
 

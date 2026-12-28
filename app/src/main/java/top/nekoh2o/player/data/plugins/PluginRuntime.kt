@@ -1,5 +1,6 @@
 package top.nekoh2o.player.data.plugins
 
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.content.Context
@@ -20,7 +21,7 @@ import kotlin.coroutines.resumeWithException
 
 internal object PluginHttp {
     const val MAX_BYTES = 5 * 1024 * 1024
-    val client = OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
+    val client = OkHttpClient.Builder().withModernRoots().cookieJar(CookieJar.NO_COOKIES)
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
 
@@ -86,7 +87,7 @@ internal fun InputStream.readPluginBytes(): ByteArray {
 data class PluginInvocation(val value: JsonElement, val storage: JsonObject)
 
 class PluginRuntime(private val context: Context) {
-    private val bootstrap by lazy { context.assets.open("music_plugins/runtime.js").bufferedReader().use { it.readText() } }
+    private val bootstrap by lazy { top.nekoh2o.player.hotfix.Hotfix.open(context.assets, "music_plugins/runtime.js").bufferedReader().use { it.readText() } }
 
     suspend fun run(plugin: MusicPlugin, method: String? = null, args: JsonArray = JsonArray(emptyList())): PluginInvocation {
         return try {

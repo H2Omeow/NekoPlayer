@@ -1,6 +1,7 @@
 import '../i18n/tr.dart';
 import '../data/cloud_library.dart';
 import '../domain/library.dart';
+import 'social_community.dart';
 
 class SocialProfile {
   const SocialProfile({
@@ -24,7 +25,9 @@ class SocialProfile {
     this.recentSongs = const [],
     this.topSongs = const [],
     this.activities = const [],
+    this.posts = const [],
     this.playlists = const [],
+    this.recent = const {},
   });
 
   factory SocialProfile.fromJson(Map<String, dynamic> json) => SocialProfile(
@@ -51,7 +54,9 @@ class SocialProfile {
     recentSongs: [for (final row in socialMaps(json['recentSongs'])) SocialPlay.fromJson(row)],
     topSongs: [for (final row in socialMaps(json['topSongs'])) SocialPlay.fromJson(row)],
     activities: [for (final row in socialMaps(json['activities'])) SocialFeedItem.fromJson(row)],
+    posts: [for (final row in socialMaps(json['posts'])) SocialFeedItem.fromJson(row)],
     playlists: [for (final row in socialMaps(json['playlists'])) SocialPlaylist.fromJson(row)],
+    recent: songFields(json['recent']),
   );
 
   final String id;
@@ -80,7 +85,13 @@ class SocialProfile {
   final List<SocialPlay> recentSongs;
   final List<SocialPlay> topSongs;
   final List<SocialFeedItem> activities;
+
+  /// 这个人发的文字动态。
+  final List<SocialFeedItem> posts;
   final List<SocialPlaylist> playlists;
+
+  /// 发现页里才有：最近听的一首歌。
+  final Map<String, dynamic> recent;
 
   String get displayName => nickname.isNotEmpty
       ? nickname
@@ -103,6 +114,7 @@ class SocialPlaylist {
     this.createdAt = 0,
     this.updatedAt = 0,
     this.owned = false,
+    this.likes = 0,
     this.songs = const [],
   });
 
@@ -119,6 +131,7 @@ class SocialPlaylist {
     createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
     updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
     owned: json['owned'] == true,
+    likes: (json['likes'] as num?)?.toInt() ?? 0,
     songs: socialMaps(json['songs']),
   );
 
@@ -134,14 +147,17 @@ class SocialPlaylist {
   final int createdAt;
   final int updatedAt;
   final bool owned;
+
+  /// 发现页里才有。
+  final int likes;
   final List<Map<String, dynamic>> songs;
 
   /// 当前版本放得了的歌。
   List<Track> get tracks => songs.map(CloudLibrary.decodeSong).nonNulls.toList();
 }
 
-Map<String, dynamic> _songMap(Object? value) => value is Map<String, dynamic> ? value : const {};
-Track? _track(Map<String, dynamic> song) => song.isEmpty ? null : CloudLibrary.decodeSong(song);
+Map<String, dynamic> songFields(Object? value) => value is Map<String, dynamic> ? value : const {};
+Track? songTrack(Map<String, dynamic> song) => song.isEmpty ? null : CloudLibrary.decodeSong(song);
 
 /// 某人正在听的歌；[positionMs] 是 [updatedAt] 那一刻的进度。
 class SocialListening {
@@ -158,7 +174,7 @@ class SocialListening {
     user: json['user'] is Map<String, dynamic>
         ? SocialProfile.fromJson(json['user'] as Map<String, dynamic>)
         : null,
-    song: _songMap(json['song']),
+    song: songFields(json['song']),
     platform: json['platform']?.toString() ?? '',
     positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
     durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
@@ -172,7 +188,7 @@ class SocialListening {
   final int durationMs;
   final int updatedAt;
 
-  Track? get track => _track(song);
+  Track? get track => songTrack(song);
 
   /// 按报告后过去的时间推算现在放到哪；不知道总长时不推算。
   Duration positionAt(int now) {
@@ -186,7 +202,7 @@ class SocialPlay {
   const SocialPlay({this.song = const {}, this.platform = '', this.count = 0, this.lastAt = 0});
 
   factory SocialPlay.fromJson(Map<String, dynamic> json) => SocialPlay(
-    song: _songMap(json['song']),
+    song: songFields(json['song']),
     platform: json['platform']?.toString() ?? '',
     count: (json['count'] as num?)?.toInt() ?? 0,
     lastAt: (json['lastAt'] as num?)?.toInt() ?? 0,
@@ -197,10 +213,11 @@ class SocialPlay {
   final int count;
   final int lastAt;
 
-  Track? get track => _track(song);
+  Track? get track => songTrack(song);
 }
 
-/// 动态里的一条：分享（[share]），收藏、评论了一首歌（[song]、[text]），或公开了一个歌单（[playlist]）。
+/// 动态里的一条：写的动态（[text]、[images]、[song]），分享（[share]），收藏、评论了一首歌（[song]、[text]），
+/// 或公开了一个歌单（[playlist]）。
 class SocialFeedItem {
   const SocialFeedItem({
     required this.type,
@@ -210,7 +227,15 @@ class SocialFeedItem {
     this.playlist,
     this.song = const {},
     this.text = '',
+    this.images = const [],
+    this.audience = 'everyone',
     this.createdAt = 0,
+    this.likes = 0,
+    this.replies = 0,
+    this.liked = false,
+    this.owned = false,
+    this.hidden = false,
+    this.reactable = false,
   });
 
   factory SocialFeedItem.fromJson(Map<String, dynamic> json) => SocialFeedItem(
@@ -225,9 +250,17 @@ class SocialFeedItem {
     playlist: json['playlist'] is Map<String, dynamic>
         ? SocialPlaylist.fromJson(json['playlist'] as Map<String, dynamic>)
         : null,
-    song: _songMap(json['song']),
+    song: songFields(json['song']),
     text: json['text']?.toString() ?? '',
+    images: SocialImage.list(json['images']),
+    audience: json['audience']?.toString() ?? 'everyone',
     createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
+    likes: (json['likes'] as num?)?.toInt() ?? 0,
+    replies: (json['replies'] as num?)?.toInt() ?? 0,
+    liked: json['liked'] == true,
+    owned: json['owned'] == true,
+    hidden: json['hidden'] == true,
+    reactable: json['likes'] is num,
   );
 
   /// 旧服务器只给分享列表。
@@ -247,10 +280,24 @@ class SocialFeedItem {
   final SocialPlaylist? playlist;
   final Map<String, dynamic> song;
   final String text;
+  final List<SocialImage> images;
+
+  /// 文字动态给谁看，[postAudiences] 里的一个。
+  final String audience;
   final int createdAt;
+  final int likes;
+  final int replies;
+  final bool liked;
+  final bool owned;
+
+  /// 被举报了，管理员看过之前只有自己看得到。
+  final bool hidden;
+
+  /// 能点赞、回复、举报。旧服务器不给点赞数，也没有这些接口。
+  final bool reactable;
 
   Map<String, dynamic> get anySong => share?.song ?? song;
-  Track? get track => share?.track ?? _track(song);
+  Track? get track => share?.track ?? songTrack(song);
 }
 
 /// 能选的公开范围。
@@ -358,6 +405,8 @@ class SocialMessage {
     this.text = '',
     this.song = const {},
     this.shareToken,
+    this.attachment,
+    this.quote,
     this.createdAt = 0,
     this.deleted = false,
     this.owned = false,
@@ -377,6 +426,8 @@ class SocialMessage {
         ? json['song'] as Map<String, dynamic>
         : const {},
     shareToken: json['shareToken']?.toString(),
+    attachment: MessageAttachment.parse(json['attachment']),
+    quote: MessageQuote.parse(json['quote']),
     createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
     deleted: json['deleted'] == true,
     owned: json['owned'] == true,
@@ -391,11 +442,46 @@ class SocialMessage {
   final String text;
   final Map<String, dynamic> song;
   final String? shareToken;
+
+  /// 图片或歌单。有的时候显示 [body]，[text] 是给旧版本看的。
+  final MessageAttachment? attachment;
+  final MessageQuote? quote;
   final int createdAt;
   final bool deleted;
   final bool owned;
 
   Track? get track => song.isEmpty ? null : CloudLibrary.decodeSong(song);
+
+  /// 用户自己写的那段话。
+  String get body => attachment?.caption ?? text;
+
+  /// 一句话说清这条消息，列表和通知里用；没有内容时是空的。
+  String get preview {
+    if (deleted) return tr('[消息已撤回]');
+    if (kind == 'song') return tr('[歌曲] {title}', {'title': song['nm'] ?? tr('分享')});
+    return switch (attachment) {
+      MessageAttachment(:final playlist?) => tr('[歌单] {name}', {'name': playlist.name}),
+      MessageAttachment(:final caption) => '${tr('[图片]')} $caption'.trim(),
+      null => text,
+    };
+  }
+
+  /// 引用的那条被撤回了。
+  SocialMessage get withQuoteDeleted => SocialMessage(
+    id: id,
+    conversationId: conversationId,
+    seq: seq,
+    sender: sender,
+    senderId: senderId,
+    kind: kind,
+    text: text,
+    song: song,
+    shareToken: shareToken,
+    attachment: attachment,
+    quote: quote?.withdrawn,
+    createdAt: createdAt,
+    owned: owned,
+  );
 
   /// 撤回以后：只剩一条「撤回了」。
   SocialMessage get withdrawn => SocialMessage(
@@ -460,6 +546,7 @@ class SocialPreferences {
   const SocialPreferences({
     this.dmPolicy = 'everyone',
     this.scopes = const {},
+    this.discoverable,
     this.frame = '',
     this.frames = const [],
   });
@@ -474,6 +561,7 @@ class SocialPreferences {
           if (socialVisibilities.contains(json[scope] ?? json[older[scope]]))
             scope: (json[scope] ?? json[older[scope]]) as String,
       },
+      discoverable: json['discoverable'] is bool ? json['discoverable'] as bool : null,
       frame: json['frame']?.toString() ?? '',
       frames: [
         if (json['frames'] case final List<Object?> frames)
@@ -485,6 +573,9 @@ class SocialPreferences {
 
   final String dmPolicy;
   final Map<String, String> scopes;
+
+  /// 出不出现在别人的发现页里；旧服务器没有这一项，是 null。
+  final bool? discoverable;
 
   /// 正戴着的头像框，没戴是空；[frames] 是已经有的。
   final String frame;

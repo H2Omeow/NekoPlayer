@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'cloud/cit_source.dart';
 import 'domain/online_music.dart';
 import 'domain/music_plugin.dart';
 
@@ -12,6 +13,9 @@ class SearchController extends ChangeNotifier {
   final MusicCatalog catalog;
   MusicProvider provider = MusicProvider.netease;
   MusicPluginSource? pluginSource;
+
+  /// 播放地址经 Cit 取；歌还是在 [provider] 上搜，汽水和咪咕也经 Cit 搜。
+  bool cit = false;
   List<OnlineSong> songs = [];
   List<String> hotSearches = const [];
   List<String> suggestions = const [];
@@ -31,13 +35,14 @@ class SearchController extends ChangeNotifier {
       ? catalog as SearchRecommendations
       : null;
 
-  void selectProvider(MusicProvider value) {
-    if (value == provider && pluginSource == null || _disposed) return;
+  void selectProvider(MusicProvider value, {bool cit = false}) {
+    if (value == provider && pluginSource == null && cit == this.cit || _disposed) return;
     _request++;
     _suggestTimer?.cancel();
     _suggestRequest++;
     _hotRequest++;
     provider = value;
+    this.cit = cit;
     pluginSource = null;
     songs = [];
     hotSearches = const [];
@@ -163,7 +168,9 @@ class SearchController extends ChangeNotifier {
     try {
       final source = pluginSource;
       final result = source == null
-          ? await catalog.search(provider, value, page)
+          ? cit && CitSource.own.contains(provider)
+                ? await (catalog as CitMusicCatalog).searchCit(provider, value)
+                : await catalog.search(provider, value, page)
           : await (catalog as PluginMusicCatalog).searchPlugin(
               source,
               value,
@@ -171,7 +178,8 @@ class SearchController extends ChangeNotifier {
             );
       if (_disposed || request != _request) return;
       songs = {
-        for (final song in [...songs, ...result.songs]) song.key: song,
+        for (final song in [...songs, ...result.songs])
+          song.key: cit ? song.withVia(OnlineSong.cit) : song,
       }.values.toList();
       _page = page;
       hasMore = result.hasMore;

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -15,12 +14,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+import 'wallpaper_fakes.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('custom font loads, applies to the theme and clears', () async {
     final appearance = AppearanceController()..readable = false;
     await appearance.setCustomFont(
-      'assets/fonts/NotoSansCJKsc-Regular.otf',
+      '../shared_assets/assets/fonts/NotoSansCJKsc-Regular.otf',
     );
     expect(appearance.fontPath, endsWith('.otf'));
     expect(appearance.fontFamily, startsWith('NekoCustom'));
@@ -35,46 +36,28 @@ void main() {
   test('unsupported font files are rejected without changing the font', () async {
     final appearance = AppearanceController()..readable = false;
     await expectLater(
-      appearance.setCustomFont('assets/fonts/OFL.txt'),
+      appearance.setCustomFont('../shared_assets/assets/fonts/OFL.txt'),
       throwsA(isA<MusicSearchException>()),
     );
     expect(appearance.fontFamily, isNull);
     appearance.dispose();
   });
 
-  test(
-    'late random wallpaper response cannot replace a newer local choice',
-    () async {
-      final response = Completer<Map<String, dynamic>>();
-      final appearance = AppearanceController()..readable = false;
-      final pending = appearance.randomWallpaper(
-        site: SiteClient(transport: (_) => response.future),
-      );
-      appearance.update(wallpaperPath: '/new/local.png', showWallpaper: true);
-      response.complete({
-        'code': 200,
-        'data': [
-          {'url': '/local/wallpaper/a.png'},
-        ],
-      });
-      await pending;
-      expect(appearance.wallpaper, '/new/local.png');
-      expect(appearance.wallpaperEnabled, isTrue);
-      expect(appearance.busy, isFalse);
-      expect(appearance.error, isNull);
-      appearance.dispose();
-    },
-  );
-
-  test('disposed wallpaper request never applies a late response', () async {
-    final response = Completer<Map<String, dynamic>>();
+  test('壁纸库换好图后显示出来；只有它说了才打开或关上壁纸背景', () {
     final appearance = AppearanceController()..readable = false;
-    final pending = appearance.randomWallpaper(
-      site: SiteClient(transport: (_) => response.future),
-    );
+    appearance.displayWallpaper('/a.image', null);
+    expect((appearance.wallpaper, appearance.wallpaperEnabled), ('/a.image', false));
+    appearance.displayWallpaper('/a.image', null, on: true);
+    expect(appearance.wallpaperEnabled, isTrue);
+    appearance.displayWallpaper('/b.poster', '/b.video');
+    expect((appearance.wallpaper, appearance.wallpaperVideo), ('/b.poster', '/b.video'));
+    // 缓存被清掉时没有图了，但开关留着，换到新的还会显示
+    appearance.displayWallpaper(null, null);
+    expect((appearance.wallpaper, appearance.wallpaperEnabled), (null, true));
+    appearance.displayWallpaper(null, null, on: false);
+    expect(appearance.wallpaperEnabled, isFalse);
     appearance.dispose();
-    response.complete({'code': 200, 'data': []});
-    await pending;
+    appearance.displayWallpaper('/late.image', null, on: true);
     expect(appearance.wallpaper, isNull);
   });
 
@@ -109,52 +92,35 @@ void main() {
       appearance.update(textScale: double.nan, blurRadius: double.infinity);
       expect(appearance.scale, 1.4);
       expect(appearance.blur, 20);
-      appearance.update(
-        wallpaperPath: '/local/image.png',
-        showWallpaper: true,
-        downloads: '/local/music',
-      );
+      appearance.update(showWallpaper: true, downloads: '/local/music');
       expect(appearance.wallpaperEnabled, isTrue);
-      appearance.update(clearWallpaper: true, resetDownloads: true);
+      appearance.update(showWallpaper: false, resetDownloads: true);
       expect(appearance.wallpaperEnabled, isFalse);
-      expect(appearance.wallpaper, isNull);
       expect(appearance.downloadDirectory, isNull);
       appearance.dispose();
     },
   );
 
-  test(
-    'wallpaper list never sends auth or accepts external and traversal URLs',
-    () async {
-      final site = SiteClient(
-        transport: (request) async {
-          expect(request.token, isEmpty);
-          expect(request.uri.path, '/local/wallpaper/list');
-          expect(request.uri.queryParameters['orientation'], 'horizontal');
-          return {
-            'code': 200,
-            'data': [
-              {'url': '/local/wallpaper/a.png'},
-              {'url': '/data/wallpaper/%E4%B8%BB%E5%9B%BE013.png'},
-              {
-                'url': '/data/wallpaper/huge.jpg',
-                'width': 11004,
-                'height': 6196,
-              },
-              {'url': 'https://evil.example/image.png'},
-              {'url': 'http://player.nekoh2o.top/local/wallpaper/insecure.png'},
-              {'url': '/local/wallpaper/../../secret'},
-              {'url': 'https://user@player.nekoh2o.top/local/wallpaper/b.png'},
+  test('取本站壁纸不带登录信息', () async {
+    final site = SiteClient(
+      transport: (request) async {
+        expect((request.token, request.uri.host, request.uri.path), ('', 'player.nekoh2o.top', '/cloud/wallpapers'));
+        return {
+          'code': 0,
+          'data': {
+            'categories': [
+              {'id': 1, 'name': '甘城猫猫'},
             ],
-          };
-        },
-      );
-      expect((await site.wallpapers()).map((uri) => uri.path), [
-        '/local/wallpaper/a.png',
-        '/data/wallpaper/%E4%B8%BB%E5%9B%BE013.png',
-      ]);
-    },
-  );
+            'items': [siteRow('a', category: 1), {...siteRow('b'), 'url': 'https://evil.example/b.jpg'}],
+          },
+        };
+      },
+    );
+    final catalog = await site.wallpapers();
+    expect((catalog.items.single.id, catalog.items.single.category), ('site-a', 1));
+    final broken = SiteClient(transport: (_) async => {'code': 0, 'data': <String, dynamic>{}});
+    await expectLater(broken.wallpapers(), throwsA(isA<MusicSearchException>()));
+  });
 
   testWidgets(
     'player backdrop rejects unsafe artwork and falls back without network',

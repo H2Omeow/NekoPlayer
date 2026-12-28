@@ -9,6 +9,8 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
+  "data_folder.cpp"
+  "hotfix.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -19,6 +21,13 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
+if(MINGW)
+  target_link_options(${BINARY_NAME} PRIVATE -municode)
+  set_source_files_properties("Runner.rc" PROPERTIES COMPILE_DEFINITIONS NEKO_EMBED_MANIFEST)
+  # windowsapp, which C++/WinRT needs, also offers ordinary functions, but from api-ms-win-* names that early
+  # builds of Windows 10 lack (AttachConsole on 15035). First come, first served: only WinRT is left for it.
+  target_link_libraries(${BINARY_NAME} PRIVATE kernel32 user32 advapi32 ole32 oleaut32 shell32 gdi32)
+endif()
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
@@ -33,17 +42,17 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "shell32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE dwmapi shell32)
 add_library(nekoplayer_desktop_integration STATIC "desktop_integration.cpp")
 target_compile_features(nekoplayer_desktop_integration PRIVATE cxx_std_20)
 target_compile_definitions(nekoplayer_desktop_integration PRIVATE NOMINMAX _HAS_EXCEPTIONS=1)
-target_compile_options(nekoplayer_desktop_integration PRIVATE /EHsc /utf-8)
+target_compile_options(nekoplayer_desktop_integration PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(nekoplayer_desktop_integration PRIVATE flutter flutter_wrapper_app windowsapp gdi32 user32 shell32 dxgi)
 target_link_libraries(${BINARY_NAME} PRIVATE nekoplayer_desktop_integration)
 add_library(nekoplayer_lyrics_view STATIC "lyrics_view.cpp" "web_login.cpp")
 target_compile_features(nekoplayer_lyrics_view PRIVATE cxx_std_20)
 target_compile_definitions(nekoplayer_lyrics_view PRIVATE NOMINMAX _HAS_EXCEPTIONS=1)
-target_compile_options(nekoplayer_lyrics_view PRIVATE /EHsc /utf-8)
+target_compile_options(nekoplayer_lyrics_view PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(nekoplayer_lyrics_view PUBLIC flutter flutter_wrapper_app PRIVATE shell32 ole32 user32)
 if(NEKO_WEBVIEW2_AVAILABLE)
   target_include_directories(nekoplayer_lyrics_view PRIVATE "${NEKO_WEBVIEW2_INCLUDE_DIR}")
@@ -57,7 +66,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE nekoplayer_lyrics_view)
 add_library(nekoplayer_crash_handler STATIC "crash_handler.cpp")
 target_compile_features(nekoplayer_crash_handler PRIVATE cxx_std_20)
 target_compile_definitions(nekoplayer_crash_handler PRIVATE NOMINMAX _HAS_EXCEPTIONS=1)
-target_compile_options(nekoplayer_crash_handler PRIVATE /EHsc /utf-8)
+target_compile_options(nekoplayer_crash_handler PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(nekoplayer_crash_handler PRIVATE shell32 ole32 user32)
 target_link_libraries(${BINARY_NAME} PRIVATE nekoplayer_crash_handler)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

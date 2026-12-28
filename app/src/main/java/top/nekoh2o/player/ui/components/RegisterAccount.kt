@@ -1,6 +1,5 @@
 package top.nekoh2o.player.ui.components
 
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import top.nekoh2o.player.data.cloud.CloudApi
+import top.nekoh2o.player.i18n.NekoI18n
 import top.nekoh2o.player.i18n.NekoI18n.tr
+import top.nekoh2o.player.ui.account.openAccountPage
 import top.nekoh2o.player.ui.theme.NekoSpace
 
 /** 「注册账号」按钮：领一个几分钟内有效的注册码，再带着它打开账户中心的注册页。 */
@@ -97,7 +98,7 @@ fun RegisterAccountDialog(
                             color = if (expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            if (opened) tr("请在浏览器里完成注册，注册好会自动回到这里登录。用 QQ 等第三方账号注册时，把上面的注册码填进去。")
+                            if (opened) tr("请在打开的网页里完成注册，注册好会自动回到这里登录。用 QQ 等第三方账号注册时，把上面的注册码填进去。")
                             else tr("注册码会自动填进注册页，不用手动输入。"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -115,7 +116,7 @@ fun RegisterAccountDialog(
                     enabled = current != null,
                     onClick = {
                         try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, registerUri(current!!.code)))
+                            openAccountPage(context, registerUri(current!!.code))
                             opened = true
                         } catch (_: Exception) {
                             error = tr("无法打开浏览器")
@@ -132,4 +133,5 @@ private fun registerUri(code: String): Uri =
     Uri.parse("https://account.nekoh2o.top/register").buildUpon()
         .appendQueryParameter("redirect", "nekoplayer://auth")
         .appendQueryParameter("code", code)
+        .appendQueryParameter("lang", NekoI18n.activeLanguageTag())
         .build()

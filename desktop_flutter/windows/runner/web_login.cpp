@@ -3,10 +3,12 @@
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
-#include <shlobj.h>
+#include <windows.h>
 
 #include <string>
 #include <utility>
+
+#include "data_folder.h"
 
 #ifndef NEKO_NO_WEBVIEW2
 #include <wrl.h>
@@ -60,17 +62,6 @@ std::string Narrow(const std::wstring& value) {
   return result;
 }
 
-// Kept apart from the lyrics page so the two never share storage.
-std::wstring DataFolder() {
-  PWSTR root = nullptr;
-  std::wstring folder;
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &root)) && root != nullptr) {
-    folder = std::wstring(root) + L"\\NekoPlayer\\WebLogin";
-    SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
-  }
-  if (root != nullptr) CoTaskMemFree(root);
-  return folder;
-}
 }  // namespace
 
 struct WebLogin::State : std::enable_shared_from_this<WebLogin::State> {
@@ -180,7 +171,8 @@ struct WebLogin::State : std::enable_shared_from_this<WebLogin::State> {
     ShowWindow(window, SW_SHOWNORMAL);
     const auto id = generation;
     std::weak_ptr<State> weak = shared_from_this();
-    const std::wstring folder = DataFolder();
+    // Kept apart from the lyrics page so the two never share storage.
+    const std::wstring folder = LocalDataFolder(L"WebLogin");
     const HRESULT started = CreateCoreWebView2EnvironmentWithOptions(
         nullptr, folder.empty() ? nullptr : folder.c_str(), nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(

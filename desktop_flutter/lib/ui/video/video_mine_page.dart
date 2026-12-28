@@ -11,7 +11,9 @@ import '../widgets/page_layout.dart';
 import '../widgets/settings_list.dart';
 import 'video_badges.dart';
 import 'video_feedback.dart';
+import 'video_feedback_menu.dart';
 import 'video_hub.dart';
+import 'video_messages_page.dart';
 import 'video_music_actions.dart';
 import 'video_paging.dart';
 import 'video_widgets.dart';
@@ -206,6 +208,7 @@ class _VideoMinePageState extends State<VideoMinePage> {
             onPressed: () => hub.openSpace(context, account.mid, name: account.name, face: account.face),
             child: Text(tr('我的投稿')),
           ),
+          MessagesButton(hub: hub),
           OutlinedButton(onPressed: () => unawaited(_logout()), child: Text(tr('退出登录'))),
         ] else
           FilledButton(onPressed: () => showBiliLogin(context, client), child: Text(tr('登录'))),
@@ -696,6 +699,7 @@ Future<void> showVideoSettings(BuildContext context, VideoHub hub) => showDialog
                   value: settings.syncHistory,
                   onChanged: (value) => store.updateSettings(settings.copyWith(syncHistory: value)),
                 ),
+                HiddenVideosTile(hub: hub),
               ],
             ),
           ),

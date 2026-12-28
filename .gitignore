@@ -2,6 +2,8 @@ gradle.properties
 gradle/
 .gradle/
 build/
+# 这个包就叫 top.nekoh2o.build，不是编译产物
+!/kitkat/src/**/build/
 /kotlin/
 idea/
 *.iml

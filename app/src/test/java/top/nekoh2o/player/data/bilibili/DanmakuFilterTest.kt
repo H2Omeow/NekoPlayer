@@ -39,10 +39,17 @@ class DanmakuFilterTest {
     }
 
     @Test
-    fun `advanced danmaku modes are dropped`() {
-        for (mode in 7..9) {
-            assertFalse("mode $mode", DanmakuFilter.allows(item("高级", mode = mode), defaults))
-        }
+    fun `advanced danmaku follow their own switch and script danmaku are dropped`() {
+        val advanced = item("""[0,0,"1-1",4,"高级",0,0]""", mode = 7)
+        assertTrue(DanmakuFilter.allows(advanced, defaults))
+        assertFalse(DanmakuFilter.allows(advanced, defaults.copy(showAdvanced = false)))
+        for (mode in 8..9) assertFalse("mode $mode", DanmakuFilter.allows(item("脚本", mode = mode), defaults))
+    }
+
+    @Test
+    fun `advanced danmaku are never merged`() {
+        val same = listOf(item("[同一条]", mode = 7, progress = 100), item("[同一条]", mode = 7, progress = 300))
+        assertEquals(2, DanmakuFilter.apply(same, defaults).size)
     }
 
     @Test

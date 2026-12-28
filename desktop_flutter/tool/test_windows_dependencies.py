@@ -1,4 +1,3 @@
-import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -23,11 +22,13 @@ class WindowsDependencyTests(unittest.TestCase):
         specification = {"fixture": {"url": "https://example.test/file.zip", "sha256": "0" * 64}}
         with tempfile.TemporaryDirectory() as temporary, patch("prepare_windows.PINS", specification):
             directory = Path(temporary)
-            with patch("urllib.request.urlopen", return_value=io.BytesIO(b"wrong")):
-                with self.assertRaisesRegex(ValueError, "checksum"):
+            with patch("download.fetch", side_effect=lambda url, destination: destination.write_bytes(b"wrong")):
+                with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
                     download("fixture", directory)
-            with self.assertRaisesRegex(ValueError, "checksum"):
+            (directory / "file.zip").write_bytes(b"cached")
+            with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
                 download("fixture", directory)
+            self.assertEqual(list(directory.iterdir()), [])
 
 
 if __name__ == "__main__":

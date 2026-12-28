@@ -3,16 +3,22 @@ import '../i18n/tr.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../domain/online_music.dart';
+import '../domain/social_community.dart';
+import '../wallpaper/wallpaper.dart';
 import 'account_store.dart';
 
 class SiteRequest {
-  const SiteRequest(this.uri, this.method, this.token, {this.body});
+  const SiteRequest(this.uri, this.method, this.token, {this.body, this.picture});
   final Uri uri;
   final String method;
   final String token;
   final Map<String, dynamic>? body;
+
+  /// 要传的图片（JPEG），原样放在请求体里；有它就没有 [body]。
+  final Uint8List? picture;
 }
 
 /// 没连上本站：没网或者没等到回应，过一会儿再试可能就好了。
@@ -37,6 +43,7 @@ class SiteClient {
     String token, {
     String method = 'GET',
     Map<String, dynamic>? body,
+    Uint8List? picture,
     Map<String, String>? query,
     int expectedCode = 0,
     bool allowAnonymous = false,
@@ -51,6 +58,7 @@ class SiteClient {
           method,
           token,
           body: body,
+          picture: picture,
         ),
       );
       if (response['code'] == 409) {
@@ -155,42 +163,16 @@ class SiteClient {
     await _request('auth/sso/logout', token, method: 'POST');
   }
 
-  Future<List<Uri>> wallpapers() async {
-    final body = await _request(
-      'local/wallpaper/list',
-      '',
-      query: {'orientation': 'horizontal'},
-      expectedCode: 200,
-      allowAnonymous: true,
-    );
-    final rows = body['data'];
-    if (rows is! List) throw       MusicSearchException(tr('壁纸列表格式异常。'));
-    // The site serves images from /data/wallpaper/; very large originals
-    // (tens of megapixels) are skipped because they exceed the download cap.
-    bool reasonable(Map<String, dynamic> row) {
-      final width = row['width'], height = row['height'];
-      return width is! num || height is! num || width * height <= 40e6;
+  /// 本站提供的壁纸和分类，不用登录。
+  Future<WallpaperCatalog> wallpapers() async {
+    final body = await _request('cloud/wallpapers', '', allowAnonymous: true);
+    final data = body['data'];
+    if (data is! Map<String, dynamic>) throw MusicSearchException(tr('壁纸列表格式异常。'));
+    try {
+      return WallpaperCatalog.parse(data);
+    } on FormatException {
+      throw MusicSearchException(tr('壁纸列表格式异常。'));
     }
-
-    return [
-          for (final row in rows.whereType<Map<String, dynamic>>())
-            if (reasonable(row))
-              Uri.https(
-                'player.nekoh2o.top',
-                '/',
-              ).resolve(row['url']?.toString() ?? ''),
-        ]
-        .where(
-          (uri) =>
-              uri.scheme == 'https' &&
-              uri.host == 'player.nekoh2o.top' &&
-              uri.port == 443 &&
-              uri.userInfo.isEmpty &&
-              (uri.path.startsWith('/data/wallpaper/') ||
-                  uri.path.startsWith('/local/wallpaper/')) &&
-              !uri.path.contains('..'),
-        )
-        .toList();
   }
 
   Future<Map<String, dynamic>> commentRequest(
@@ -221,6 +203,7 @@ class SiteClient {
     String method = 'GET',
     Map<String, String>? query,
     Map<String, dynamic>? body,
+    Uint8List? picture,
     bool allowAnonymous = false,
   }) {
     if (!path.startsWith('social/') || path.contains('..') || path.contains('\\')) {
@@ -232,6 +215,7 @@ class SiteClient {
       method: method,
       query: query,
       body: body,
+      picture: picture,
       allowAnonymous: allowAnonymous,
     );
   }
@@ -241,8 +225,11 @@ class SiteClient {
     try {
       final bytes = await response.take(16).expand((chunk) => chunk).take(4096).toList();
       final body = jsonDecode(utf8.decode(bytes));
-      final message = body is Map<String, dynamic> ? body['msg'] : null;
-      return message is String && message.isNotEmpty ? message : null;
+      if (body is! Map<String, dynamic>) return null;
+      final message = body['msg'];
+      if (message is! String || message.isEmpty) return null;
+      final mute = body['mute'];
+      return mute is Map<String, dynamic> ? [message, ...muteDetails(mute['until'], mute['reason'])].join('\n') : message;
     } on Exception {
       return null;
     }
@@ -279,6 +266,10 @@ class SiteClient {
         if (request.body != null) {
           outgoing.headers.contentType = ContentType.json;
           outgoing.write(jsonEncode(request.body));
+        } else if (request.picture case final picture?) {
+          outgoing.headers.contentType = ContentType('image', 'jpeg');
+          outgoing.contentLength = picture.length;
+          outgoing.add(picture);
         }
         final response = await outgoing.close();
         if (response.statusCode == 204 &&
@@ -296,10 +287,16 @@ class SiteClient {
           );
         }
         if (response.statusCode != 200 && response.statusCode != 409) {
-          final reason = request.uri.path.startsWith('/social/') && response.statusCode < 500
+          final social = request.uri.path.startsWith('/social/');
+          // 503 是服务器自己说的「现在不能」，也带着原因
+          final reason = social && (response.statusCode < 500 || response.statusCode == 503)
               ? await _reason(response)
               : null;
           if (reason != null) throw MusicSearchException(reason);
+          // 内容不存在时服务器会说原因；没说原因的是整个接口都没有
+          if (social && response.statusCode == 404) {
+            throw MusicSearchException(tr('服务器还没更新，这个功能暂时用不了。'));
+          }
           throw MusicSearchException(
             response.statusCode == 500
                 ? tr('云端数据读取或写入失败（HTTP 500），请稍后重试。')
@@ -318,7 +315,7 @@ class SiteClient {
           throw const FormatException('Expected an object');
         }
         return result;
-      })().timeout(const Duration(seconds: 30));
+      })().timeout(Duration(seconds: request.picture == null ? 30 : 120));
     } finally {
       client.close(force: true);
     }

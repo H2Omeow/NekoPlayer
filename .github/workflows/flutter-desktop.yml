@@ -11,6 +11,10 @@ concurrency:
   group: flutter-desktop-validation-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Python on Windows reads files in the system code page otherwise.
+  PYTHONUTF8: "1"
+
 jobs:
   windows-decoders:
     runs-on: ubuntu-22.04
@@ -75,7 +79,7 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/.github/scripts/install-ubuntu-deps.sh" \
             clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev \
-            libsecret-1-dev libepoxy-dev libgnutls28-dev openssl rpm xvfb dbus-x11
+            libsecret-1-dev libepoxy-dev libgnutls28-dev openssl rpm zstd squashfs-tools xvfb dbus-x11
           echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
       - name: Set up Windows environment
         if: runner.os == 'Windows'
@@ -135,9 +139,9 @@ jobs:
       - name: Verify shared plugin runtime
         shell: bash
         run: |
-          npm ci --prefix tool/plugin_runtime
-          npm run build --prefix tool/plugin_runtime
-          npm test --prefix tool/plugin_runtime
+          npm ci --prefix ../tools/plugin_runtime
+          npm run build --prefix ../tools/plugin_runtime
+          npm test --prefix ../tools/plugin_runtime
       - name: Build native plugin runtime and verify host integration
         shell: bash
         run: |
@@ -185,9 +189,9 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
-            flutter build linux --release --no-pub
+            flutter build linux --release --no-pub --no-tree-shake-icons
           else
-            flutter build windows --release --no-pub --verbose
+            flutter build windows --release --no-pub --no-tree-shake-icons --verbose
           fi
       - name: Verify actual bundle architecture
         env:
@@ -225,53 +229,11 @@ jobs:
       - name: Exercise Windows application startup
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          Add-Type @"
-          using System;
-          using System.Text;
-          using System.Runtime.InteropServices;
-          public static class A11yProbe {
-            public delegate bool EnumChildProc(IntPtr hwnd, IntPtr lparam);
-            [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumChildProc callback, IntPtr lparam);
-            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
-            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out UIntPtr result);
-          }
-          "@
-          $application = Start-Process -FilePath 'build/windows/${{ matrix.arch }}/runner/Release/NekoPlayer.exe' -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(30)
-            $script:view = [IntPtr]::Zero
-            while ((Get-Date) -lt $deadline) {
-              Start-Sleep -Milliseconds 500
-              $application.Refresh()
-              if ($application.HasExited) { throw "Application exited unexpectedly: $($application.ExitCode)" }
-              if ($application.MainWindowHandle -eq 0) { continue }
-              $callback = [A11yProbe+EnumChildProc]{
-                param([IntPtr]$hwnd, [IntPtr]$lparam)
-                $name = New-Object System.Text.StringBuilder 256
-                [void][A11yProbe]::GetClassName($hwnd, $name, 256)
-                if ($name.ToString() -eq 'FLUTTERVIEW') { $script:view = $hwnd; return $false }
-                return $true
-              }
-              [void][A11yProbe]::EnumChildWindows($application.MainWindowHandle, $callback, [IntPtr]::Zero)
-              if ($script:view -ne [IntPtr]::Zero) { break }
-            }
-            if ($script:view -eq [IntPtr]::Zero) { throw 'Flutter view window not found' }
-            $result = [UIntPtr]::Zero
-            $sent = [A11yProbe]::SendMessageTimeout($script:view, 0x3D, [IntPtr]::Zero, [IntPtr](-4), 0x2, 5000, [ref]$result)
-            if ($sent -eq [IntPtr]::Zero) { throw 'WM_GETOBJECT timed out' }
-            Write-Host "WM_GETOBJECT(OBJID_CLIENT) = $($result.ToUInt64())"
-            if ($result.ToUInt64() -ne 0) { throw 'Accessibility filter did not answer WM_GETOBJECT' }
-            Start-Sleep -Seconds 3
-            $application.Refresh()
-            if ($application.HasExited) { throw "Application exited after WM_GETOBJECT: $($application.ExitCode)" }
-          } finally {
-            if (!$application.HasExited) { Stop-Process -Id $application.Id -Force }
-          }
+        run: ../.github/scripts/start-windows-app.ps1 'build/windows/${{ matrix.arch }}/runner/Release/NekoPlayer.exe'
       - name: Install verified installer compiler
         if: runner.os == 'Windows'
         run: python tool/prepare_windows.py installer
-      - name: Create release installers
+      - name: Create release packages
         shell: python
         env:
           NEKO_TARGET: ${{ matrix.target }}
@@ -326,3 +288,163 @@ jobs:
           xvfb-run -a dbus-run-session -- timeout 15s NekoPlayer/nekoplayer
           result=$?
           if [ "$result" != 124 ]; then echo "Application exited unexpectedly: $result"; exit 1; fi
+      - name: Start the AppImage
+        run: |
+          chmod +x dist/*.AppImage
+          set +e
+          # Unpacks itself instead of mounting: the mount needs a FUSE device.
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session -- timeout 30s dist/*.AppImage
+          result=$?
+          if [ "$result" != 124 ]; then echo "Application exited unexpectedly: $result"; exit 1; fi
+      - name: Install the package with pacman and start NekoPlayer
+        if: matrix.target == 'linux-x64'  # Arch Linux itself is only made for this one
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" archlinux:latest bash -euc '
+            pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth dbus ttf-dejavu >/dev/null
+            pacman -U --noconfirm /dist/*.pkg.tar.zst
+            pacman -Qkk nekoplayer | tee /dev/stderr | grep -q " 0 altered files"
+            result=0
+            xvfb-run -a dbus-run-session -- timeout 30s nekoplayer || result=$?
+            if [ "$result" != 124 ]; then echo "Application exited unexpectedly: $result"; exit 1; fi'
+
+  build-32:
+    # The Flutter tool has no 32-bit desktop targets, so all four are cross-compiled: see docs/LEGACY_SUPPORT.md.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The ARM engines bring a gen_snapshot that needs glibc 2.38. What is built links to the sysroot, not to this.
+          - {target: linux-arm, platform: linux, arch: arm, runner: ubuntu-24.04}
+          - {target: linux-x86, platform: linux, arch: x86, runner: ubuntu-22.04}
+          - {target: windows-arm, platform: windows, arch: arm, runner: ubuntu-24.04}
+          - {target: windows-x86, platform: windows, arch: x86, runner: ubuntu-22.04}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: desktop_flutter
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: flutter/flutter
+          ref: abaf9c523780a608bd46686fd5e53740a07077f8
+          path: .flutter-sdk
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        timeout-minutes: 20
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/install-ubuntu-deps.sh" clang lld llvm cmake ninja-build pkg-config patch rpm \
+            zstd squashfs-tools
+          echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+      - name: Resolve pinned Flutter dependencies
+        run: |
+          git -C ../.flutter-sdk fetch --no-tags --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          test "$(git -C ../.flutter-sdk rev-parse '3.47.7^{commit}')" = abaf9c523780a608bd46686fd5e53740a07077f8
+          flutter precache --linux
+          flutter pub get --enforce-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            desktop_flutter/build/engine32/*.tar.xz
+            desktop_flutter/build/sysroot-packages
+          key: native-32-${{ matrix.target }}-${{ hashFiles('desktop_flutter/native/engine32.json', 'desktop_flutter/tool/linux_sysroot.py') }}
+      - name: Build the Linux bundle
+        if: matrix.platform == 'linux'
+        run: |
+          python tool/linux_sysroot.py '${{ matrix.target }}' build/sysroot
+          python tool/build_linux_32.py '${{ matrix.target }}' --sysroot build/sysroot
+          python tool/package_release.py '${{ matrix.target }}' --bundle 'build/linux/${{ matrix.arch }}/release/bundle'
+      - name: Install verified LLVM-MinGW
+        if: matrix.platform == 'windows'
+        run: python tool/prepare_windows.py toolchain
+      - name: Build the Windows bundle
+        if: matrix.platform == 'windows'
+        run: python tool/build_windows_32.py '${{ matrix.target }}'
+      - name: Create the portable Windows ARM32 archive
+        if: matrix.target == 'windows-arm'
+        run: python tool/package_release.py windows-arm --bundle build/windows/arm/runner/Release
+      - uses: actions/upload-artifact@v4
+        if: matrix.target != 'windows-x86'
+        with:
+          name: release-${{ matrix.target }}
+          path: desktop_flutter/build/dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'windows-x86'
+        with:
+          name: bundle-windows-x86
+          path: desktop_flutter/build/windows/x86/runner/Release
+          if-no-files-found: error
+
+  windows-x86-installer:
+    # The installer compiler is a Windows program, and Windows is where the bundle can be started.
+    needs: build-32
+    timeout-minutes: 20
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: desktop_flutter
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-windows-x86
+          path: desktop_flutter/build/windows/x86/runner/Release
+      - name: Exercise application startup
+        shell: pwsh
+        # This build compiles its Dart code while it runs, so the first frame takes longer.
+        run: ../.github/scripts/start-windows-app.ps1 build/windows/x86/runner/Release/NekoPlayer.exe -Seconds 120
+      - name: Create the installer and the portable archive
+        shell: pwsh
+        run: |
+          python tool/prepare_windows.py installer
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:NEKO_ISCC = (Resolve-Path build/windows-dependencies/inno-setup/ISCC.exe).Path
+          python tool/package_release.py windows-x86 --bundle build/windows/x86/runner/Release
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x86
+          path: desktop_flutter/build/dist/*
+          if-no-files-found: error
+
+  linux-32-start:
+    # Installs the packages on 32-bit Debian, the ARM one with emulation, and starts the program.
+    needs: build-32
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux-x86, platform: linux/386, debian: '12'}
+          - {target: linux-arm, platform: linux/arm/v7, debian: '12'}
+          - {target: linux-arm, platform: linux/arm/v7, debian: '13'}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist
+      - name: Register the ARM emulator
+        if: matrix.target == 'linux-arm'
+        run: docker run --rm --privileged tonistiigi/binfmt --install arm
+      - name: Install the package and start NekoPlayer
+        run: |
+          docker run --rm --platform '${{ matrix.platform }}' -v "$PWD/dist:/dist:ro" 'debian:${{ matrix.debian }}' bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q
+            apt-get install -qy --no-install-recommends /dist/*.deb xvfb xauth dbus-x11 >/dev/null
+            result=0
+            xvfb-run -a dbus-run-session -- timeout 90s nekoplayer || result=$?
+            if [ "$result" != 124 ]; then echo "Application exited unexpectedly: $result"; exit 1; fi'

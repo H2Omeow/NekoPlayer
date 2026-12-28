@@ -14,8 +14,15 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import top.nekoh2o.player.data.attempt
+import top.nekoh2o.player.data.local.LocalMedia
+import top.nekoh2o.player.data.local.isLocal
 import top.nekoh2o.player.data.model.Playlist
+import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.repo.LocalStore
 import top.nekoh2o.player.data.sync.SyncCodec
 import top.nekoh2o.player.data.sync.SyncSection
@@ -83,20 +90,19 @@ class PlaylistPublisher(
         val rows = repo.myPlaylists().associateBy { it.localId }
         _published.value = rows
         // 别的设备公开的，本机从现在的样子记起；以后在这里改了才往上传
-        local.playlists.filter { it.id in rows }.forEach { signatures.putIfAbsent(key(it.id), signature(it)) }
+        local.playlists.filter { it.id in rows }.forEach { signatures.getOrPut(key(it.id)) { signature(it) } }
         recheck.tryEmit(Unit)
     }
 
     /** 公开 [playlist]，或者把改动更新上去；不给 [description] 就保持原来的简介。 */
     suspend fun publish(playlist: Playlist, description: String? = null) {
         val signature = signature(playlist)
-        val songs = SyncCodec.encodeSongs(playlist.songs, playlist.foreignSongs)
         val result = repo.publishPlaylist(
             playlist.id,
             PublishPlaylistRequest(
                 name = playlist.name,
                 description = description ?: _published.value?.get(playlist.id)?.description.orEmpty(),
-                songs = JsonArray(songs.take(MAX_SONGS))
+                songs = encode(playlist)
             )
         )
         _published.value = _published.value.orEmpty() + (playlist.id to result)
@@ -123,7 +129,8 @@ class PlaylistPublisher(
     private fun key(playlistId: String) = "$owner|$playlistId"
 
     private fun signature(playlist: Playlist): String {
-        val parts = listOf(playlist.name) + playlist.songs.map(::songKey) + playlist.foreignSongs.map { it.toString() }
+        val (known, foreign) = shareable(playlist)
+        val parts = listOf(playlist.name) + known.map(::songKey) + foreign.map { it.toString() }
         return MessageDigest.getInstance("SHA-1").digest(parts.joinToString("\n").toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
@@ -134,5 +141,17 @@ class PlaylistPublisher(
         /** 和服务器说好的上限。 */
         const val MAX_SONGS = 1000
         private const val KEY = "published_playlists"
+
+        /** 发给服务器的歌，私信里发歌单也用它。 */
+        fun encode(playlist: Playlist): JsonArray {
+            val (known, foreign) = shareable(playlist)
+            return JsonArray(SyncCodec.encodeSongs(known, foreign).take(MAX_SONGS))
+        }
+
+        /** 能公开的歌：本地文件别人放不了，文件名也不该让别人看到。 */
+        fun shareable(playlist: Playlist): Pair<List<Song>, List<JsonElement>> =
+            playlist.songs.filterNot { it.isLocal } to playlist.foreignSongs.filterNot {
+                ((it as? JsonObject)?.get("source") as? JsonPrimitive)?.contentOrNull == LocalMedia.SOURCE
+            }
     }
 }

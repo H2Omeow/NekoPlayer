@@ -2,7 +2,6 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
-#include <shlobj.h>
 
 #include <cmath>
 #include <cstdio>
@@ -10,6 +9,7 @@
 #include <cstring>
 #include <string>
 
+#include "data_folder.h"
 #include "resource.h"
 
 namespace {
@@ -42,17 +42,8 @@ constexpr const wchar_t kWindowStateFileName[] = L"window-state.txt";
 // The window size is stored in logical pixels so that moving the app to a
 // monitor with a different DPI keeps the same apparent size.
 std::wstring WindowStatePath() {
-  PWSTR root = nullptr;
-  if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE,
-                                  nullptr, &root)) ||
-      root == nullptr) {
-    if (root != nullptr) CoTaskMemFree(root);
-    return L"";
-  }
-  std::wstring folder = std::wstring(root) + L"\\NekoPlayer";
-  CoTaskMemFree(root);
-  SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
-  return folder + L"\\" + kWindowStateFileName;
+  const std::wstring folder = LocalDataFolder();
+  return folder.empty() ? folder : folder + L"\\" + kWindowStateFileName;
 }
 
 void SaveWindowSize(HWND window) {

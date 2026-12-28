@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 
-ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _offer;
+typedef _Offer = ({
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar,
+  ScaffoldMessengerState messenger,
+});
+
+/// 正在显示的带按钮的提示。
+_Offer? _offer;
 
 /// 带按钮的底部提示，几秒后自动收起（Flutter 默认让带按钮的一直留着）。
 ///
@@ -16,7 +22,7 @@ void showActionToast(
   final messenger = ScaffoldMessenger.of(context)
     ..clearSnackBars()
     ..removeCurrentSnackBar();
-  final shown = _offer = messenger.showSnackBar(
+  final shown = messenger.showSnackBar(
     SnackBar(
       content: Text(message),
       persist: false,
@@ -29,8 +35,9 @@ void showActionToast(
       ),
     ),
   );
+  _offer = (bar: shown, messenger: messenger);
   shown.closed.whenComplete(() {
-    if (identical(_offer, shown)) _offer = null;
+    if (identical(_offer?.bar, shown)) _offer = null;
   }).ignore();
 }
 
@@ -38,10 +45,14 @@ void showActionToast(
 class ActionToastObserver extends NavigatorObserver {
   void _dismiss(Route<dynamic>? route) {
     if (route is! PageRoute) return;
-    final shown = _offer;
-    _offer = null;
-    // 换页时界面树可能正在重建
-    if (shown != null) WidgetsBinding.instance.addPostFrameCallback((_) => shown.close());
+    final offer = _offer;
+    if (offer == null) return;
+    // 换页时界面树可能正在重建，画完这一帧再收。那时它可能已经被新提示顶掉，或者整个界面都没了
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!identical(_offer?.bar, offer.bar)) return;
+      _offer = null;
+      if (offer.messenger.mounted) offer.bar.close();
+    });
   }
 
   @override

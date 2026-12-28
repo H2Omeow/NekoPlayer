@@ -223,7 +223,7 @@ UI（Flutter / Compose）
   └─ 缓存：搜索结果 LRU(50)、弹幕段 LRU(64)、封面走现有图片缓存
 ```
 
-**放在共享插件里的理由**：仓库已有内置插件运行时（`desktop_flutter/assets/music_plugins/runtime.js`），它内置 `axios`、`cheerio`、`crypto-js`、`qs`、原生 `fetch`，双端共用同一份 JS——B 站搜索/详情/弹幕/wbi 签名只写一次，避免 Dart + Kotlin 两套实现漂移。
+**放在共享插件里的理由**：仓库已有内置插件运行时（`shared_assets/assets/music_plugins/runtime.js`），它内置 `axios`、`cheerio`、`crypto-js`、`qs`、原生 `fetch`，双端共用同一份 JS——B 站搜索/详情/弹幕/wbi 签名只写一次，避免 Dart + Kotlin 两套实现漂移。
 **注意（已核对）**：该运行时**不提供原生 Cookie 罐**，报错文案为 `Native cookie access is unsupported; use explicit plugin HTTP headers`。因此登录态由宿主保存，调用插件时以 `Cookie` 头显式注入；插件自身不落盘 Cookie。
 
 ### 8.2 B 站接口清单

@@ -8,8 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/account_store.dart';
 import '../data/library_store.dart';
+import '../diagnostics/crash_log.dart';
 import '../i18n/tr.dart';
 import 'cloud_files_client.dart';
+import 'cloud_thumbs.dart';
 
 enum TransferPhase {
   queued,
@@ -31,6 +33,7 @@ class CloudTransfer {
     required this.path,
     this.fileId,
     this.shareToken,
+    this.publicId,
     this.phase = TransferPhase.queued,
   });
 
@@ -41,8 +44,19 @@ class CloudTransfer {
 
   /// 上传时是源文件，下载时是保存位置。
   final String path;
-  final String? fileId;
+
+  /// 云存储里的文件编号；上传的要传完才有。
+  String? fileId;
   final String? shareToken;
+
+  /// 从公开文件库下载时的编号。
+  final String? publicId;
+
+  /// 传完后拿文件编号接着做的事，做完才算传完。
+  Future<void> Function(String fileId)? _then;
+
+  /// 文件已经传好，只剩 [_then] 没做完；重试时不用再传一遍。
+  String? _uploaded;
   TransferPhase phase;
   int transferred = 0;
   double speed = 0;
@@ -65,6 +79,7 @@ class CloudTransfer {
     'path': path,
     'fileId': fileId,
     'shareToken': shareToken,
+    'publicId': publicId,
     'done': phase == TransferPhase.done,
   };
 
@@ -76,6 +91,7 @@ class CloudTransfer {
     path: json['path'] as String,
     fileId: json['fileId'] as String?,
     shareToken: json['shareToken'] as String?,
+    publicId: json['publicId'] as String?,
     phase: json['done'] == true ? TransferPhase.done : TransferPhase.paused,
   );
 }
@@ -86,17 +102,24 @@ class _Stopped implements Exception {
 
 /// 云存储的上传下载队列。离开页面后继续传，下载记录重启后还在。
 class CloudTransfers extends ChangeNotifier {
-  CloudTransfers({required this.client, required this.store});
+  CloudTransfers({required this.client, required this.store, Future<bool> Function(CloudTransfer task)? after})
+    : _after = after;
 
   static final _shared = Expando<CloudTransfers>();
 
   /// 同一个账号仓库共用一个队列，从哪个入口打开云存储都能看到同样的任务。
   static CloudTransfers of(AccountStore accounts) =>
-      _shared[accounts] ??= CloudTransfers(
-        client: CloudFilesClient(token: () => accounts.siteToken),
-        store: _PreferencesTransferStore(),
-      );
+      _shared[accounts] ??= () {
+        final client = CloudFilesClient(token: () => accounts.siteToken);
+        return CloudTransfers(
+          client: client,
+          store: _PreferencesTransferStore(),
+          after: (task) => sendCloudThumb(client, task.path, task.name, task.fileId!),
+        );
+      }();
 
+  /// 上传完以后顺手做的事，比如交缩略图；做成了返回 true。成不成都不影响上传。
+  final Future<bool> Function(CloudTransfer task)? _after;
   final CloudFilesClient client;
   final LibraryStore store;
   final List<CloudTransfer> _tasks = [];
@@ -143,7 +166,7 @@ class CloudTransfers extends ChangeNotifier {
   String _nextId() => '${DateTime.now().microsecondsSinceEpoch}-${_serial++}';
 
   CloudTransfer? downloaded(String fileId) => _tasks
-      .where((task) => task.fileId == fileId && task.phase == TransferPhase.done)
+      .where((task) => !task.upload && task.fileId == fileId && task.phase == TransferPhase.done)
       .firstOrNull;
 
   CloudTransfer download({
@@ -152,6 +175,7 @@ class CloudTransfers extends ChangeNotifier {
     required String directory,
     String? fileId,
     String? shareToken,
+    String? publicId,
   }) {
     final existing = _tasks
         .where(
@@ -159,7 +183,8 @@ class CloudTransfers extends ChangeNotifier {
               !task.upload &&
               task.phase != TransferPhase.done &&
               task.fileId == fileId &&
-              task.shareToken == shareToken,
+              task.shareToken == shareToken &&
+              task.publicId == publicId,
         )
         .firstOrNull;
     if (existing != null) {
@@ -174,20 +199,21 @@ class CloudTransfers extends ChangeNotifier {
       path: _freePath(directory, safeFileName(name)),
       fileId: fileId,
       shareToken: shareToken,
+      publicId: publicId,
     );
     _add(task);
     _save();
     return task;
   }
 
-  Future<CloudTransfer> upload(String path, String name) async {
+  Future<CloudTransfer> upload(String path, String name, {Future<void> Function(String fileId)? then}) async {
     final task = CloudTransfer._(
       id: _nextId(),
       name: name,
       size: await File(path).length(),
       upload: true,
       path: path,
-    );
+    ).._then = then;
     _add(task);
     return task;
   }
@@ -289,6 +315,7 @@ class CloudTransfers extends ChangeNotifier {
       task.phase = TransferPhase.done;
       task.transferred = task.size;
       completed++;
+      if (task.upload && task.fileId != null) unawaited(_finish(task));
     } on _Stopped {
       if (!task.upload && !_tasks.contains(task)) await _deletePartial(task);
     } on CloudException catch (error) {
@@ -313,6 +340,17 @@ class CloudTransfers extends ChangeNotifier {
     task.speed = 0;
     _save();
     notifyListeners();
+  }
+
+  /// 不占着上传的队伍，下一个文件照常传。
+  Future<void> _finish(CloudTransfer task) async {
+    try {
+      if (!(await _after?.call(task) ?? false)) return;
+      completed++;
+      notifyListeners();
+    } on Object catch (failure) {
+      CrashLog.warn('cloud', 'After upload: ${failure.runtimeType}');
+    }
   }
 
   void _check(CloudTransfer task) {
@@ -354,6 +392,7 @@ class CloudTransfers extends ChangeNotifier {
           final chunk = await client.chunk(
             fileId: task.fileId,
             shareToken: task.shareToken,
+            publicId: task.publicId,
             offset: offset,
           );
           _check(task);
@@ -407,13 +446,15 @@ class CloudTransfers extends ChangeNotifier {
   }
 
   Future<void> _upload(CloudTransfer task) async {
+    if (task._uploaded case final id?) return task._then?.call(id);
     final category = cloudCategoryOf(task.name);
     if (task.size <= CloudFilesClient.partSize) {
       final target = await client.uploadUrl(task.name, task.size, category);
       _check(task);
       await client.putBytes(target.url, await File(task.path).readAsBytes());
       _check(task);
-      await client.completeUpload(target.fileId);
+      final id = task.fileId = task._uploaded = await client.completeUpload(target.fileId);
+      await task._then?.call(id);
       return;
     }
     if (task._session == null) {
@@ -436,7 +477,8 @@ class CloudTransfers extends ChangeNotifier {
         _moved(task, index * task._partSize + bytes.length);
       }
       _check(task);
-      await client.completeMultipart(session, task._etags);
+      final id = task.fileId = task._uploaded = await client.completeMultipart(session, task._etags);
+      await task._then?.call(id);
     } on CloudException catch (error) {
       // 会话在服务器上过期了，或文件被拒绝：下次从头传
       if (error.code == 404 || error.code == 400) task._session = null;

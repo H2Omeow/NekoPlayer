@@ -17,7 +17,9 @@ data class BiliSubtitle(
     val name: String,
     val url: String,
     /** 从另一种语言机器翻译来的。 */
-    val translated: Boolean = false
+    val translated: Boolean = false,
+    /** 不是 B 站的，内容已经在手上，不用下载。 */
+    val cues: List<SubtitleCue>? = null
 ) {
     /** 语言本身，不管是谁写的；繁体和简体分开。 */
     val family: String
@@ -56,7 +58,7 @@ suspend fun BiliClient.subtitles(bvid: String, aid: Long, cid: Long): List<BiliS
 }
 
 /** 下载一份字幕，按时间排好。 */
-suspend fun BiliClient.subtitleCues(subtitle: BiliSubtitle): List<SubtitleCue> = twice {
+suspend fun BiliClient.subtitleCues(subtitle: BiliSubtitle): List<SubtitleCue> = subtitle.cues ?: twice {
     json.parseToJsonElement(getJson(subtitle.url, withLogin = false)).list("body").mapNotNull { cue ->
         val start = cue.text("from").toDoubleOrNull() ?: return@mapNotNull null
         val end = cue.text("to").toDoubleOrNull() ?: return@mapNotNull null

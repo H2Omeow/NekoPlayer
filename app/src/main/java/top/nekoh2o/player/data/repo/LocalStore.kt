@@ -7,10 +7,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.AndroidProviderPreferences
+import top.nekoh2o.player.data.sync.SyncCodec
+import top.nekoh2o.player.data.sync.SyncMerge
 import top.nekoh2o.player.data.sync.SyncSection
 import top.nekoh2o.player.data.sync.SyncStateStore
 import top.nekoh2o.player.data.sync.songKey
@@ -51,6 +54,20 @@ class LocalStore(context: Context) {
         foreignHistory = loadForeign(KEY_FOREIGN_HISTORY)
         foreignFavorites = loadForeign(KEY_FOREIGN_FAV)
         foreignPlaylists = loadForeign(KEY_FOREIGN_PL)
+        adoptForeign()
+    }
+
+    /** 旧版本不认识、原样存着的条目，现在认识了就放回列表里。 */
+    private fun adoptForeign() {
+        fun known(items: List<JsonElement>) = SyncCodec.decodeSongs(JsonArray(items)).takeIf { it.songs.isNotEmpty() }
+        known(foreignFavorites)?.let { replaceFavorites(SyncMerge.songs(favorites.toList(), it.songs), it.foreign) }
+        known(foreignHistory)?.let { replaceHistory(SyncMerge.songs(history.toList(), it.songs), it.foreign) }
+        if (playlists.any { known(it.foreignSongs) != null }) {
+            replacePlaylists(playlists.map { playlist ->
+                val songs = known(playlist.foreignSongs) ?: return@map playlist
+                playlist.copy(songs = SyncMerge.songs(playlist.songs, songs.songs).toMutableList(), foreignSongs = songs.foreign)
+            }, foreignPlaylists)
+        }
     }
 
     private fun load(key: String): List<Song> =
@@ -125,6 +142,31 @@ class LocalStore(context: Context) {
     }
     fun savePlaylists() { persistPlaylists(); touch(SyncSection.PLAYLISTS) }
     private fun persistPlaylists() = prefs.edit().putString(KEY_PL, json.encodeToString(playlists.toList())).apply()
+
+    // ---------- 本地文件 ----------
+
+    /** 收藏和歌单里的本地歌曲，不重复。 */
+    fun localSongs(): List<Song> =
+        (favorites + playlists.flatMap { it.songs }).filter { it.local != null }.distinctBy { it.hash }
+
+    /** 这个文件传到了云存储：记进用到它的收藏、历史和歌单，跟着同步到别的设备。 */
+    fun setCloudId(hash: String, cloudId: String) {
+        fun update(songs: MutableList<Song>): Boolean {
+            var changed = false
+            for (index in songs.indices) {
+                val song = songs[index]
+                val media = song.local ?: continue
+                if (song.hash != hash || media.cloudId == cloudId) continue
+                songs[index] = song.copy(local = media.copy(cloudId = cloudId))
+                changed = true
+            }
+            return changed
+        }
+        if (update(favorites)) saveFav()
+        if (update(history)) saveHistory()
+        // 每个歌单都要改到，不能用 any：它遇到第一个就停了
+        if (playlists.count { update(it.songs) } > 0) savePlaylists()
+    }
 
     // ---------- 云端覆盖本地（不更新 localUpdatedAt）----------
     fun replaceHistory(songs: List<Song>, foreign: List<JsonElement>) {

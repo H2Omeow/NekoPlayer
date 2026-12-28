@@ -82,7 +82,9 @@ void main() {
       socket.write(link);
       await socket.flush();
       socket.destroy();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      for (var i = 0; i < 250 && shown == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       expect(router.link?.chatPeer, 'user-aaaaaa');
       expect(shown, 1);
     });

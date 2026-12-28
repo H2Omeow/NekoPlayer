@@ -46,4 +46,13 @@ internal object NativeAudioEffectsController {
     external fun nativeProcess(handle: Long, buffer: ByteBuffer, sampleCount: Int)
     external fun nativeReset(handle: Long)
     external fun nativeRelease(handle: Long)
+
+    external fun tempoCreate(sampleRate: Int, channelCount: Int, speech: Boolean): Long
+    external fun tempoSpeed(handle: Long, speed: Double)
+    external fun tempoPush(handle: Long, buffer: ByteBuffer, offset: Int, frames: Int)
+    external fun tempoDrain(handle: Long)
+    external fun tempoClear(handle: Long)
+    external fun tempoAvailable(handle: Long): Int
+    external fun tempoPull(handle: Long, buffer: ByteBuffer, frames: Int)
+    external fun tempoRelease(handle: Long)
 }

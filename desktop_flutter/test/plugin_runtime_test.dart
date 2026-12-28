@@ -51,7 +51,7 @@ void main() {
     ''';
       final runtime = NativePluginRuntime(
         libraryPath: library,
-        bundle: () => File('assets/music_plugins/runtime.js').readAsString(),
+        bundle: () => File('../shared_assets/assets/music_plugins/runtime.js').readAsString(),
       );
       final url = Uri.parse('https://example.test/plugin.js');
       final source = MusicPluginSource.fromScript(

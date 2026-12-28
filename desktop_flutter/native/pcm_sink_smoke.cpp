@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -16,6 +17,7 @@ uint64_t neko_sink_played(void* handle);
 int neko_sink_buffered(void* handle);
 void neko_sink_pause(void* handle, int paused);
 void neko_sink_volume(void* handle, float volume);
+void neko_sink_speed(void* handle, double speed);
 int neko_sink_settings(void* handle, const float* values, int count);
 int neko_sink_render_test(void* handle, int16_t* output, int frames);
 }
@@ -60,6 +62,36 @@ void check_pcm() {
   require(neko_sink_settings(sink.get(), settings.data(), 17) == -1, "Invalid settings length accepted");
 }
 
+// A second of audio at another speed: nothing is lost, the position stays that of the song.
+void check_speed() {
+  for (const double speed : {.5, 1.5, 3.}) {
+    auto sink = create();
+    std::vector<int16_t> input(96000);
+    for (int index = 0; index < 48000; index++) input[index * 2] = input[index * 2 + 1] = static_cast<int16_t>(std::sin(index * 440. * 6.283185307179586 / 48000) * 10000);
+    neko_sink_volume(sink.get(), 1);
+    neko_sink_pause(sink.get(), 0);
+    require(neko_sink_write(sink.get(), input.data(), 96000) == 96000, "Input was truncated");
+    int64_t heard = 0;
+    uint64_t last = 0;
+    for (int round = 0; neko_sink_buffered(sink.get()) > 0; round++) {
+      require(round < 400, "The end never came");
+      if (round == 4) neko_sink_speed(sink.get(), speed);
+      std::vector<int16_t> output(1920, 12345);
+      require(neko_sink_render_test(sink.get(), output.data(), 960) == 0, "PCM render failed");
+      const uint64_t played = neko_sink_played(sink.get());
+      require(played >= last && played + static_cast<uint64_t>(neko_sink_buffered(sink.get())) / 2 == 48000, "Position and buffer do not add up");
+      if (round >= 6 && played < 43000) {
+        require(std::abs(static_cast<double>(played - last) - 960 * speed) < 4, "The position does not follow the speed");
+        require(std::any_of(output.begin(), output.end(), [](int16_t sample) { return std::abs(sample) > 9000; }), "The sound has holes");
+      }
+      last = played;
+      heard += 960;
+    }
+    require(last == 48000, "The end of the song is missing");
+    require(std::abs(static_cast<double>(heard) - (3840 + 44160 / speed)) < 6000, "Wrong length at another speed");
+  }
+}
+
 void check_mastering() {
   constexpr int frames = 2048;
   std::vector<int16_t> input(frames * 2);
@@ -88,10 +120,10 @@ void check_mastering() {
 
 int main() {
   try {
-    require(sizeof(void*) == 8, "Native smoke requires a 64-bit target");
     check_pcm();
+    check_speed();
     check_mastering();
-    std::cout << "PASS: native 64-bit PCM ring, volume, pause, underrun, position, validation and all 20 mastering presets.\n";
+    std::cout << "PASS: native " << sizeof(void*) * 8 << "-bit PCM ring, volume, pause, underrun, position, speed, validation and all 20 mastering presets.\n";
     return 0;
   } catch (const std::exception& failure) {
     std::cerr << "FAIL: " << failure.what() << '\n';

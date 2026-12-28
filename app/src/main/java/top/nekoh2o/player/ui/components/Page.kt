@@ -213,7 +213,10 @@ fun NekoChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    /** 放在弹窗里时，默认底色和弹窗一样，要换一个看得出来的。 */
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh
 ) {
     val colors = MaterialTheme.colorScheme
     androidx.compose.material3.FilterChip(
@@ -221,9 +224,10 @@ fun NekoChip(
         onClick = onClick,
         label = { Text(label) },
         modifier = modifier,
+        enabled = enabled,
         shape = RoundedCornerShape(50),
         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            containerColor = colors.surfaceContainerHigh,
+            containerColor = container,
             labelColor = colors.onSurface,
             selectedContainerColor = colors.onSurface,
             // background 不随壁纸透明度变化，反色文字始终清晰

@@ -165,7 +165,7 @@ class BiliClientActionTest {
         assertTrue(client.follow(mid = 7, follow = true))
         assertEquals("1", form(lastPost("/x/relation/modify"))["act"])
         replies["/x/v2/dm/post"] = """{"code":0,"message":"0","ttl":1,"data":{"dmid":1,"dmid_str":"1","visible":true}}"""
-        assertTrue(client.postDanmaku(cid = 11, aid = 170001, content = "好听", progressMs = 1500))
+        assertEquals(1L, client.sendDanmaku(cid = 11, aid = 170001, content = "好听", progressMs = 1500, style = DanmakuStyle()))
         val body = form(lastPost("/x/v2/dm/post"))
         assertEquals("11", body["oid"])
         assertEquals("好听", body["msg"])

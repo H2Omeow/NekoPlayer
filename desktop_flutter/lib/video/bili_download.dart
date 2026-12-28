@@ -11,26 +11,38 @@ import '../domain/online_music.dart';
 import '../i18n/tr.dart';
 import 'bili_client.dart';
 import 'bili_playback.dart';
+import 'bili_subtitles.dart';
 import 'danmaku_ass.dart';
 import 'mp4_merge.dart';
+import 'subtitle_srt.dart';
 
 /// 下载视频时要哪几样。
 class BiliDownloadChoice {
-  const BiliDownloadChoice({this.video = true, this.audio = true, this.danmaku = false, this.merge = true});
+  const BiliDownloadChoice({
+    this.video = true,
+    this.audio = true,
+    this.subtitles = true,
+    this.danmaku = false,
+    this.merge = true,
+  });
 
   final bool video;
   final bool audio;
+
+  /// B 站给的字幕；视频没有字幕就跳过。
+  final bool subtitles;
   final bool danmaku;
 
   /// 画面和声音合成一个文件；只要其中一样时没有意义。
   final bool merge;
 
-  bool get empty => !video && !audio && !danmaku;
+  bool get empty => !video && !audio && !subtitles && !danmaku;
   bool get merging => video && audio && merge;
 
-  BiliDownloadChoice copyWith({bool? video, bool? audio, bool? danmaku, bool? merge}) => BiliDownloadChoice(
+  BiliDownloadChoice copyWith({bool? video, bool? audio, bool? subtitles, bool? danmaku, bool? merge}) => BiliDownloadChoice(
     video: video ?? this.video,
     audio: audio ?? this.audio,
+    subtitles: subtitles ?? this.subtitles,
     danmaku: danmaku ?? this.danmaku,
     merge: merge ?? this.merge,
   );
@@ -45,6 +57,7 @@ class BiliDownloadChoice {
         return BiliDownloadChoice(
           video: saved['video'] != false,
           audio: saved['audio'] != false,
+          subtitles: saved['subtitles'] != false,
           danmaku: saved['danmaku'] == true,
           merge: saved['merge'] != false,
         );
@@ -57,7 +70,7 @@ class BiliDownloadChoice {
 
   Future<void> saveAsDefault() => SharedPreferencesAsync().setString(
     _key,
-    jsonEncode({'video': video, 'audio': audio, 'danmaku': danmaku, 'merge': merge}),
+    jsonEncode({'video': video, 'audio': audio, 'subtitles': subtitles, 'danmaku': danmaku, 'merge': merge}),
   );
 }
 
@@ -92,6 +105,8 @@ class BiliDownloadTask {
   String qualityLabel = '';
   int received = 0;
   int? total;
+
+  /// 失败的原因；视频下好了、只差字幕时也写在这里。
   String? error;
 
   /// 已经存好的文件。
@@ -237,6 +252,33 @@ class BiliDownloads extends ChangeNotifier {
       final file = _part(task, 'merged');
       await file.writeAsString(danmakuToAss(comments, title: task.title));
       await _keep(task, file, 'ass');
+    }
+    if (choice.subtitles) await _subtitles(task, cancellation);
+  }
+
+  /// 没有字幕是常事，不算失败；没取到也不连累已经存好的视频，说一声就行。
+  Future<void> _subtitles(BiliDownloadTask task, DownloadCancellation cancellation) async {
+    final choice = task.choice;
+    final only = !choice.video && !choice.audio && !choice.danmaku;
+    final texts = <(String, String)>[];
+    try {
+      final tracks = await biliSubtitles(client, bvid: task.video.bvid, aid: task.video.aid, cid: task.cid);
+      for (final track in subtitlesToSave(tracks)) {
+        cancellation.check();
+        texts.add((subtitleSuffix(track), subtitleSrt(await biliSubtitleCues(client, track))));
+      }
+    } on DownloadCancelled {
+      rethrow;
+    } catch (_) {
+      if (only) rethrow;
+      task.error = tr('字幕没有下载成功，可以播放时在字幕菜单里保存');
+    }
+    cancellation.check();
+    if (only && texts.isEmpty) throw MusicSearchException(tr('这个视频没有字幕'));
+    for (final (suffix, text) in texts) {
+      final file = _part(task, 'merged');
+      await file.writeAsString(text);
+      await _keep(task, file, suffix);
     }
   }
 

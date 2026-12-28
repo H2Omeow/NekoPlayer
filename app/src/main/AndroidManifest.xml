@@ -1,14 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 只在加 -Pkitkat 编安卓 4.4 专用包时起作用：这些库写着最低 5.0，缺的接口由 kitkat/ 补上 -->
+    <uses-sdk
+        tools:overrideLibrary="androidx.activity, androidx.activity.ktx, androidx.activity.compose, androidx.autofill,
+            androidx.compose.animation, androidx.compose.animation.core, androidx.compose.foundation,
+            androidx.compose.foundation.layout, androidx.compose.material, androidx.compose.material.icons,
+            androidx.compose.material.icons.extended, androidx.compose.material.ripple,
+            androidx.compose.material3, androidx.compose.runtime, androidx.compose.runtime.saveable,
+            androidx.compose.ui, androidx.compose.ui.geometry, androidx.compose.ui.graphics,
+            androidx.compose.ui.text, androidx.compose.ui.tooling, androidx.compose.ui.tooling.data,
+            androidx.compose.ui.tooling.preview, androidx.compose.ui.unit, androidx.compose.ui.util,
+            androidx.customview.poolingcontainer, androidx.datastore, androidx.datastore.core,
+            androidx.datastore.preferences, androidx.datastore.preferences.core, androidx.emoji2,
+            androidx.graphics.path, androidx.lifecycle.compose, androidx.lifecycle.runtime,
+            androidx.lifecycle.runtime.compose, androidx.lifecycle.viewmodel.compose, androidx.navigation,
+            androidx.navigation.common, androidx.navigation.common.ktx, androidx.navigation.compose,
+            androidx.navigation.ktx, androidx.navigation.runtime, androidx.savedstate, androidx.savedstate.ktx,
+            coil.base, coil.compose.base, coil.compose.singleton, coil.singleton,
+            com.google.accompanist.drawablepainter, sh.calvin.reorderable" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 听歌识曲：用麦克风听，或者听手机自己放的（安卓 10 起，系统每次都会再问一遍）；第一次用的时候才申请 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <!-- 后台播放前台服务 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 社区私信常驻同步 -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Android 13+ 通知栏需要 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 请求忽略电池优化，缓解国产 ROM 后台清理 -->
@@ -23,9 +49,21 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- 全盘扫描本机的音乐和视频：安卓 13 起分开给，14 起可以只给选中的视频 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- 视频要不改动地读出来，才能和别的设备上的核对是不是同一个 -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
+    <!-- appComponentFactory：安卓 10 起由它决定用安装包里的代码还是热更新补丁里的 -->
     <application
         android:name=".PlayerApp"
+        android:appComponentFactory="top.nekoh2o.player.hotfix.HotfixFactory"
+        tools:replace="android:appComponentFactory"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -33,7 +71,7 @@
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.NekoPlayer">
 
         <activity
             android:name=".MainActivity"
@@ -74,6 +112,19 @@
             </intent-filter>
         </activity>
 
+        <!-- 从小组件、快捷开关和通知直接去某一页。不对外开放，免得别的软件借它打开麦克风 -->
+        <activity-alias
+            android:name=".OpenPage"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
+        <!-- 旧系统的浏览器打不开账户中心，登录和注册改在这里进行 -->
+        <activity
+            android:name=".ui.account.AccountWebActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
+
         <!-- 只把更新安装包所在目录临时授权给系统安装器 -->
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -100,11 +151,142 @@
             android:name=".playback.FloatingLyricService"
             android:exported="false" />
 
-        <!-- 社区私信实时连接与通知 -->
+        <!-- 后台私信提醒：系统定时叫醒；8.0 以前用一个不挂通知的服务留在后台 -->
         <service
-            android:name=".social.SocialPushService"
+            android:name=".social.SocialCheckService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".social.SocialKeepService"
+            android:exported="false" />
+
+        <!-- 听歌识曲在听手机放的声音，听完自己消失 -->
+        <service
+            android:name=".recognize.CaptureService"
             android:exported="false"
-            android:foregroundServiceType="remoteMessaging" />
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- 切到后台后接着下载和上传，传完自己消失 -->
+        <service
+            android:name=".background.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 生成字幕和歌词，做完自己消失。单独一个进程：识别占内存多，不够时不会连累正在放的歌 -->
+        <service
+            android:name=".asr.AsrService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":asr" />
+
+        <!-- 桌面小组件 -->
+        <receiver
+            android:name=".widget.PlayerWidget"
+            android:exported="false"
+            android:label="@string/widget_player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_player" />
+        </receiver>
+        <receiver
+            android:name=".widget.LyricsWidget"
+            android:exported="false"
+            android:label="@string/widget_lyrics">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lyrics" />
+        </receiver>
+        <receiver
+            android:name=".widget.ShortcutsWidget"
+            android:exported="false"
+            android:label="@string/widget_shortcuts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_shortcuts" />
+        </receiver>
+        <receiver
+            android:name=".widget.StatsWidget"
+            android:exported="false"
+            android:label="@string/widget_stats">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_stats" />
+        </receiver>
+        <receiver
+            android:name=".widget.WidgetActions"
+            android:exported="false" />
+
+        <!-- 控制中心里的开关，安卓 7.0 起才有。状态变了由我们通知系统，不用每次下拉都来问 -->
+        <service
+            android:name=".widget.PlayTile"
+            android:exported="true"
+            android:icon="@drawable/ic_play"
+            android:label="@string/tile_play"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".widget.LyricsTile"
+            android:exported="true"
+            android:icon="@drawable/ic_lyrics"
+            android:label="@string/tile_lyrics"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".widget.SleepTile"
+            android:exported="true"
+            android:icon="@drawable/ic_sleep"
+            android:label="@string/tile_sleep"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".widget.RecognizeTile"
+            android:exported="true"
+            android:icon="@drawable/ic_recognize"
+            android:label="@string/widget_recognize"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
 
     </application>
 </manifest>

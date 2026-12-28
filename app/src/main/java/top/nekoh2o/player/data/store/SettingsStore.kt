@@ -1,18 +1,32 @@
 package top.nekoh2o.player.data.store
 
+import android.app.ActivityManager
 import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import top.nekoh2o.player.data.festival.FestivalZone
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.AudioEffectEngine
 import top.nekoh2o.player.data.model.AudioEffectSettings
 import top.nekoh2o.player.data.model.BgSource
 import top.nekoh2o.player.data.model.FestivalTheme
+import top.nekoh2o.player.data.model.LyricStyle
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.model.SpectrumSettings
 import top.nekoh2o.player.i18n.NekoI18n
 
 class SettingsStore(context: Context) {
+
+    /** 内存小或系统太老的手机，一直重画会卡，频谱默认不开，可以自己打开。 */
+    private val modest = Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
 
     private val prefs = context.applicationContext
         .getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -40,6 +54,8 @@ class SettingsStore(context: Context) {
         floatingLyricEnabled = prefs.getBoolean(KEY_FLOAT_LYRIC, false),
         floatingLyricDoubleRow = prefs.getBoolean(KEY_FLOAT_DOUBLE_ROW, false),
         floatingLyricShowTranslation = prefs.getBoolean(KEY_FLOAT_TRANSLATION, true),
+        floatingLyricStyle = LyricStyle.fromJson(prefs.getString(KEY_FLOAT_STYLE, null)),
+        spectrum = prefs.getString(KEY_SPECTRUM, null)?.let(SpectrumSettings::fromJson) ?: SpectrumSettings(enabled = !modest),
         downloadDirUri = prefs.getString(KEY_DOWNLOAD_DIR, "") ?: "",
         audioQuality = prefs.getString(KEY_AUDIO_QUALITY, "exhigh") ?: "exhigh",
         landscapeMode = prefs.getBoolean(KEY_LANDSCAPE_MODE, false),
@@ -85,6 +101,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_FLOAT_LYRIC, s.floatingLyricEnabled)
             .putBoolean(KEY_FLOAT_DOUBLE_ROW, s.floatingLyricDoubleRow)
             .putBoolean(KEY_FLOAT_TRANSLATION, s.floatingLyricShowTranslation)
+            .putString(KEY_FLOAT_STYLE, s.floatingLyricStyle.toJson())
+            .putString(KEY_SPECTRUM, s.spectrum.toJson())
             .putString(KEY_DOWNLOAD_DIR, s.downloadDirUri)
             .putString(KEY_AUDIO_QUALITY, s.audioQuality)
             .putBoolean(KEY_LANDSCAPE_MODE, s.landscapeMode)
@@ -110,6 +128,22 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
+    /** 设置改了就给新的一份，悬浮歌词这种不在界面里的地方靠它马上跟上。 */
+    fun changes(): Flow<AppSettings> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(load()) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(load())
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate().distinctUntilChanged()
+
+    /** 悬浮歌词拖到了哪里；没拖过是 null。 */
+    var floatingLyricPosition: Pair<Int, Int>?
+        get() = if (prefs.contains(KEY_FLOAT_X)) prefs.getInt(KEY_FLOAT_X, 0) to prefs.getInt(KEY_FLOAT_Y, 0) else null
+        set(value) = prefs.edit().run {
+            if (value == null) remove(KEY_FLOAT_X).remove(KEY_FLOAT_Y)
+            else putInt(KEY_FLOAT_X, value.first).putInt(KEY_FLOAT_Y, value.second)
+        }.apply()
+
     companion object {
         private const val KEY_G_ENABLED = "g_bg_enabled"
         private const val KEY_G_MASK = "g_mask"
@@ -125,6 +159,10 @@ class SettingsStore(context: Context) {
         private const val KEY_FLOAT_LYRIC = "floating_lyric"
         private const val KEY_FLOAT_DOUBLE_ROW = "floating_double_row"
         private const val KEY_FLOAT_TRANSLATION = "floating_translation"
+        private const val KEY_FLOAT_STYLE = "floating_style"
+        private const val KEY_FLOAT_X = "floating_x"
+        private const val KEY_FLOAT_Y = "floating_y"
+        private const val KEY_SPECTRUM = "spectrum"
         private const val KEY_DOWNLOAD_DIR = "download_dir_uri"
         private const val KEY_AUDIO_QUALITY = "audio_quality"
         private const val KEY_LANDSCAPE_MODE = "landscape_mode"

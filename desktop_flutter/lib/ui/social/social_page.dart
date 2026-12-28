@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/library.dart';
 import '../../domain/social.dart';
@@ -10,11 +9,14 @@ import '../../player_controller.dart';
 import '../../site_controller.dart';
 import '../../social_controller.dart';
 import '../neko_theme.dart';
-import '../widgets/artwork.dart';
+import 'social_chat.dart';
+import 'social_discover.dart';
+import 'social_item_card.dart';
+import 'social_notices.dart';
+import 'social_post_dialog.dart';
 import 'social_profile.dart';
 import 'social_widgets.dart';
-
-const _shareBase = 'https://player.nekoh2o.top';
+import 'social_window.dart';
 
 class SocialPage extends StatefulWidget {
   const SocialPage({
@@ -38,8 +40,7 @@ class SocialPage extends StatefulWidget {
 
 class _SocialPageState extends State<SocialPage> {
   int tab = 0;
-  final text = TextEditingController();
-  final search = TextEditingController();
+  final _drafts = <String, ChatDraft>{};
   late final AppLifecycleListener window;
   bool uncovered = true;
   bool windowShown = true;
@@ -71,8 +72,9 @@ class _SocialPageState extends State<SocialPage> {
   void dispose() {
     window.dispose();
     social.pageVisible = false;
-    text.dispose();
-    search.dispose();
+    for (final draft in _drafts.values) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
@@ -90,34 +92,54 @@ class _SocialPageState extends State<SocialPage> {
     builder: (context, _) {
       if (widget.site.user == null) return _login(context);
       final active = social.active;
-      if (active != null) return _chat(context, active);
+      if (active != null) {
+        return SocialChatView(
+          key: ValueKey(active.id),
+          social: social,
+          player: widget.player,
+          conversation: active,
+          draft: _drafts.putIfAbsent(active.id, () => ChatDraft(social)),
+          onOpenShare: widget.onOpenShare,
+        );
+      }
       return Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.md, NekoSpace.lg, 0),
             child: Row(
               children: [
-                _TabChip(
-                  label: social.unread > 0 ? tr('消息 {count}', {'count': '${social.unread}'}) : tr('消息'),
-                  selected: tab == 0,
-                  onTap: () => setState(() => tab = 0),
+                // 窗口很窄、字又长的时候，标签可以横着拖
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      spacing: NekoSpace.sm,
+                      children: [
+                        _TabChip(
+                          label: social.unread > 0
+                              ? tr('消息 {count}', {'count': '${social.unread}'})
+                              : tr('消息'),
+                          selected: tab == 0,
+                          onTap: () => setState(() => tab = 0),
+                        ),
+                        _TabChip(
+                          label: tr('动态'),
+                          selected: tab == 1,
+                          onTap: () {
+                            setState(() => tab = 1);
+                            unawaited(social.loadFeed());
+                          },
+                        ),
+                        _TabChip(
+                          label: tr('发现'),
+                          selected: tab == 2,
+                          onTap: () => setState(() => tab = 2),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: NekoSpace.sm),
-                _TabChip(
-                  label: tr('关注动态'),
-                  selected: tab == 1,
-                  onTap: () {
-                    setState(() => tab = 1);
-                    unawaited(social.loadFeed());
-                  },
-                ),
-                const SizedBox(width: NekoSpace.sm),
-                _TabChip(
-                  label: tr('发现'),
-                  selected: tab == 2,
-                  onTap: () => setState(() => tab = 2),
-                ),
-                const Spacer(),
+                NoticesButton(social: social),
                 TextButton.icon(
                   onPressed: () => openProfile('${widget.site.user!['id']}'),
                   icon: const Icon(Icons.person_outline_rounded, size: 18),
@@ -132,7 +154,7 @@ class _SocialPageState extends State<SocialPage> {
             child: switch (tab) {
               0 => _messages(context),
               1 => _feed(context),
-              _ => _discover(context),
+              _ => SocialDiscoverView(social: social),
             },
           ),
         ],
@@ -161,6 +183,12 @@ class _SocialPageState extends State<SocialPage> {
       ),
     ),
   );
+
+  String preview(SocialMessage? message) {
+    if (message == null) return tr('开始聊天');
+    final text = message.preview;
+    return text.isEmpty ? tr('[消息]') : text;
+  }
 
   Widget _messages(BuildContext context) {
     final conversations = social.conversations;
@@ -192,7 +220,7 @@ class _SocialPageState extends State<SocialPage> {
             online: social.online.contains(conversation.peerId),
           ),
           title: Text(conversation.peer?.displayName ?? tr('用户')),
-          subtitle: Text(_preview(conversation.lastMessage), maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(preview(conversation.lastMessage), maxLines: 1, overflow: TextOverflow.ellipsis),
           trailing: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -210,106 +238,38 @@ class _SocialPageState extends State<SocialPage> {
     );
   }
 
-  Widget _chat(BuildContext context, SocialConversation conversation) => Column(
+  Widget _feed(BuildContext context) => Column(
     children: [
-      Row(
-        children: [
-          IconButton(
-            tooltip: tr('返回会话列表'),
-            onPressed: social.closeChat,
-            icon: const Icon(Icons.arrow_back_rounded),
-          ),
-          InkWell(
-            onTap: conversation.peer == null ? null : () => openProfile(conversation.peer!.id),
-            child: Row(
-              children: [
-                SocialAvatar(profile: conversation.peer, size: 34),
-                const SizedBox(width: NekoSpace.sm),
-                Text(
-                  conversation.peer?.displayName ?? tr('用户'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
-          ),
-          const Spacer(),
-          if (social.live)
-            Padding(
-              padding: const EdgeInsets.only(right: NekoSpace.lg),
-              child: Text(tr('实时'), style: Theme.of(context).textTheme.labelSmall),
-            ),
-        ],
-      ),
-      const Divider(height: 1),
-      Expanded(
-        child: social.messages.isEmpty && social.chatError != null
-            ? SocialNotice.failed(
-                social.chatError!,
-                onRetry: () => unawaited(social.openChat(conversation.peerId, conversation: conversation)),
-              )
-            : social.messages.isEmpty && social.loadingMessages
-            ? const Center(child: CircularProgressIndicator())
-            : ListView.builder(
-                reverse: true,
-                padding: const EdgeInsets.all(NekoSpace.md),
-                itemCount: social.messages.length,
-                itemBuilder: (context, index) {
-                  final message = social.messages[social.messages.length - 1 - index];
-                  return _MessageBubble(
-                    message: message,
-                    player: widget.player,
-                    onWithdraw: () => unawaited(social.deleteMessage(message)),
-                  );
-                },
-              ),
-      ),
-      const Divider(height: 1),
       Padding(
-        padding: const EdgeInsets.all(NekoSpace.sm),
+        padding: const EdgeInsets.fromLTRB(NekoSpace.lg, NekoSpace.md, NekoSpace.lg, 0),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            IconButton(
-              tooltip: tr('分享当前歌曲'),
-              onPressed: () {
-                final track = widget.player.current;
-                if (track != null) widget.onOpenShare?.call(track);
-              },
-              icon: const Icon(Icons.music_note_rounded),
-            ),
-            Expanded(
-              child: TextField(
-                controller: text,
-                minLines: 1,
-                maxLines: 4,
-                maxLength: 2000,
-                buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
-                decoration: InputDecoration(hintText: tr('输入消息…'), border: const OutlineInputBorder()),
-                onSubmitted: (_) => _send(),
+            Flexible(
+              child: FilledButton.icon(
+                onPressed: () =>
+                    unawaited(showPostDialog(context, social: social, player: widget.player)),
+                icon: const Icon(Icons.edit_rounded, size: 18),
+                label: Text(tr('发动态')),
               ),
             ),
-            const SizedBox(width: NekoSpace.sm),
-            IconButton.filled(
-              tooltip: tr('发送'),
-              onPressed: _send,
-              icon: const Icon(Icons.send_rounded),
+            IconButton(
+              tooltip: tr('刷新'),
+              onPressed: social.loadingFeed ? null : () => unawaited(social.loadFeed()),
+              icon: const Icon(Icons.refresh_rounded),
             ),
           ],
         ),
       ),
+      Expanded(child: _timeline(context)),
     ],
   );
 
-  Future<void> _send() async {
-    final body = text.text.trim();
-    if (body.isEmpty) return;
-    text.clear();
-    final sent = await social.sendText(body);
-    // 没发出去就放回输入框；这期间又打了字的话，不能盖掉
-    if (!sent && mounted && text.text.isEmpty) text.text = body;
-  }
-
-  Widget _feed(BuildContext context) {
-    final feed = social.feed;
+  Widget _timeline(BuildContext context) {
+    final feed = [
+      for (final item in social.feed)
+        if (!social.community.isRemoved(item.id)) item,
+    ];
     final listening = social.listening;
     if (feed.isEmpty && listening.isEmpty) {
       if (social.loadingFeed) return const Center(child: CircularProgressIndicator());
@@ -318,191 +278,51 @@ class _SocialPageState extends State<SocialPage> {
       }
       return SocialNotice(
         icon: Icons.people_outline_rounded,
-        title: tr('还没有关注动态'),
-        description: tr('去「发现」关注喜欢的人。他们正在听的歌、分享、收藏和评论都会出现在这里。'),
+        title: tr('还没有动态'),
+        description: tr('去「发现」关注喜欢的人。他们发的动态、正在听的歌、分享、收藏和评论都会出现在这里。'),
       );
     }
-    return ListView(
+    return ListView.builder(
       padding: const EdgeInsets.all(NekoSpace.lg),
-      children: [
-        if (listening.isNotEmpty) ...[
-          Text(tr('正在听'), style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: NekoSpace.sm),
-          Wrap(
-            spacing: NekoSpace.md,
-            runSpacing: NekoSpace.md,
-            children: [
-              for (final entry in listening)
-                SizedBox(
-                  width: 260,
-                  child: ListeningCard(social: social, entry: entry, onOpenProfile: openProfile),
-                ),
-            ],
-          ),
-          const SizedBox(height: NekoSpace.lg),
-        ],
-        for (final item in feed)
-          item.type == 'share' && item.share != null
-              ? _shareCard(context, item.share!)
-              : _activityCard(context, item),
-      ],
-    );
-  }
-
-  Widget _activityCard(BuildContext context, SocialFeedItem item) {
-    final track = item.track;
-    final playlist = item.playlist;
-    return Card(
-      margin: const EdgeInsets.only(bottom: NekoSpace.md),
-      child: Padding(
-        padding: const EdgeInsets.all(NekoSpace.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _personLine(
-              context,
-              item.user,
-              '${item.user?.displayName ?? tr('用户')} ${activityVerb(item.type)}',
-              shortTime(item.createdAt),
-            ),
-            if (item.text.isNotEmpty) ...[
-              const SizedBox(height: NekoSpace.sm),
-              Text(item.text),
-            ],
-            const SizedBox(height: NekoSpace.sm),
-            if (playlist != null)
-              PlaylistLine(
-                playlist: playlist,
-                onOpen: () => unawaited(showSocialPlaylist(context, social, playlist.id)),
+      itemCount: feed.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) return _listening(context, listening);
+        if (index <= feed.length) return SocialItemCard(social: social, item: feed[index - 1]);
+        return social.feedMore
+            ? SocialTail(
+                failed: social.feedMoreError != null,
+                onLoad: () => unawaited(social.loadMoreFeed()),
               )
-            else
-              SongLine(
-                song: item.anySong,
-                track: track,
-                trailing: TextButton(
-                  onPressed: track == null ? null : () => unawaited(social.playTrack(track)),
-                  child: Text(tr('播放')),
-                ),
-              ),
-          ],
-        ),
-      ),
+            : const SizedBox();
+      },
     );
   }
 
-  Widget _personLine(BuildContext context, SocialProfile? user, String title, String subtitle) => InkWell(
-    onTap: user == null ? null : () => openProfile(user.id),
-    child: Row(
-      children: [
-        SocialAvatar(profile: user, size: 32),
-        const SizedBox(width: NekoSpace.sm),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              Text(subtitle, style: Theme.of(context).textTheme.labelSmall),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _shareCard(BuildContext context, SocialShare share) => Card(
-    margin: const EdgeInsets.only(bottom: NekoSpace.md),
-    child: Padding(
-      padding: const EdgeInsets.all(NekoSpace.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _personLine(
-            context,
-            share.sharer,
-            share.sharer?.displayName ?? tr('用户'),
-            '${shortTime(share.createdAt)} · ${tr(share.platform)}',
-          ),
-          const SizedBox(height: NekoSpace.sm),
-          SongLine(song: share.song, track: share.track, size: 56),
-          if (share.message.isNotEmpty) ...[
-            const SizedBox(height: NekoSpace.sm),
-            Text(share.message),
-          ],
-          if (share.lyricSnippet.isNotEmpty) ...[
-            const SizedBox(height: NekoSpace.sm),
-            Text(share.lyricSnippet, style: Theme.of(context).textTheme.bodySmall),
-          ],
-          Row(
-            children: [
-              TextButton(
-                onPressed: share.track == null
-                    ? null
-                    : () => unawaited(social.playTrack(share.track!, progress: share.progress)),
-                child: Text(tr('播放')),
-              ),
-              TextButton(
-                onPressed: () => _openSharePage(share.token),
-                child: Text(tr('查看分享')),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _discover(BuildContext context) => Column(
+  Widget _listening(BuildContext context, List<SocialListening> listening) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Padding(
-        padding: const EdgeInsets.all(NekoSpace.md),
-        child: Row(
+      // 重新读没读出来，下面还是旧的
+      if (social.feedError case final error?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: NekoSpace.md),
+          child: Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ),
+      if (listening.isNotEmpty) ...[
+        Text(tr('正在听'), style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: NekoSpace.sm),
+        Wrap(
+          spacing: NekoSpace.md,
+          runSpacing: NekoSpace.md,
           children: [
-            Expanded(
-              child: TextField(
-                controller: search,
-                decoration: InputDecoration(
-                  hintText: tr('搜索用户名或昵称'),
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  border: const OutlineInputBorder(),
-                ),
-                onSubmitted: (value) => unawaited(social.search(value)),
+            for (final entry in listening)
+              SizedBox(
+                width: 260,
+                child: ListeningCard(social: social, entry: entry, onOpenProfile: openProfile),
               ),
-            ),
-            const SizedBox(width: NekoSpace.sm),
-            FilledButton(
-              onPressed: () => unawaited(social.search(search.text)),
-              child: Text(tr('搜索')),
-            ),
           ],
         ),
-      ),
-      if (social.searching) const LinearProgressIndicator(),
-      Expanded(
-        child: social.searchResults.isEmpty
-            ? SocialNotice(
-                icon: Icons.person_search_rounded,
-                title: social.searchNote ?? tr('发现用户'),
-                description: social.searchNote == null ? tr('输入至少 2 个字符，找到朋友后可以关注或私信。') : null,
-              )
-            : ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: NekoSpace.md),
-                itemCount: social.searchResults.length,
-                itemBuilder: (context, index) {
-                  final person = social.searchResults[index];
-                  return ListTile(
-                    leading: SocialAvatar(profile: person, size: 44),
-                    title: Text(person.displayName),
-                    subtitle: Text(
-                      person.bio.isNotEmpty ? person.bio : '@${person.username}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: FollowButton(social: social, person: person),
-                    onTap: () => openProfile(person.id),
-                  );
-                },
-              ),
-      ),
+        const SizedBox(height: NekoSpace.lg),
+      ],
     ],
   );
 }
@@ -518,130 +338,5 @@ class _TabChip extends StatelessWidget {
     label: Text(label),
     selected: selected,
     onSelected: (_) => onTap(),
-  );
-}
-
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.player, required this.onWithdraw});
-
-  final SocialMessage message;
-  final PlayerController player;
-  final VoidCallback onWithdraw;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    if (message.deleted) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: NekoSpace.xs),
-        child: Center(
-          child: Text(message.owned ? tr('你撤回了一条消息') : tr('对方撤回了一条消息'), style: text.labelSmall),
-        ),
-      );
-    }
-    final colors = Theme.of(context).colorScheme;
-    final track = message.kind == 'song' ? message.track : null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: NekoSpace.sm),
-      child: Column(
-        crossAxisAlignment: message.owned ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          Container(
-            constraints: const BoxConstraints(maxWidth: 440),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: message.owned ? colors.primaryContainer : colors.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: message.kind != 'song'
-                ? SelectableText(message.text)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Artwork(track: track, size: 52),
-                          const SizedBox(width: NekoSpace.sm),
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  message.song['nm']?.toString() ?? tr('未知歌曲'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  message.song['ar']?.toString() ?? tr('未知歌手'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.bodySmall,
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TextButton(
-                                      onPressed: track == null
-                                          ? null
-                                          : () => unawaited(player.play([track], 0)),
-                                      child: Text(tr('播放')),
-                                    ),
-                                    if ((message.shareToken ?? '').isNotEmpty)
-                                      TextButton(
-                                        onPressed: () => _openSharePage(message.shareToken!),
-                                        child: Text(tr('查看')),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (message.text.isNotEmpty) ...[
-                        const SizedBox(height: NekoSpace.xs),
-                        SelectableText(message.text),
-                      ],
-                    ],
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(shortTime(message.createdAt), style: text.labelSmall),
-                if (message.owned) ...[
-                  const SizedBox(width: NekoSpace.sm),
-                  InkWell(
-                    onTap: onWithdraw,
-                    child: Text(tr('撤回'), style: text.labelSmall?.copyWith(color: colors.primary)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String _preview(SocialMessage? message) {
-  if (message == null) return tr('开始聊天');
-  if (message.deleted) return tr('[消息已撤回]');
-  if (message.kind == 'song') {
-    return tr('[歌曲] {title}', {'title': message.song['nm'] ?? tr('分享')});
-  }
-  return message.text.isEmpty ? tr('[消息]') : message.text;
-}
-
-void _openSharePage(String token) {
-  unawaited(
-    launchUrl(
-      Uri.parse('$_shareBase/s/${Uri.encodeComponent(token)}'),
-      mode: LaunchMode.externalApplication,
-    ),
   );
 }

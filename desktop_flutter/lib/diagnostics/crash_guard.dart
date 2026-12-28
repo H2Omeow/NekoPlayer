@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../update/hotfix_state.dart';
 import 'crash_log.dart';
 import 'session_marker.dart';
 
@@ -94,6 +95,7 @@ class CrashGuard {
 
   /// Orderly exit: flush the log and remove the unclean-shutdown marker.
   static void shutdown() {
+    HotfixRuntime.current?.closed();
     CrashLog.info('session', 'clean exit');
     CrashLog.current?.flush();
     _marker?.end();

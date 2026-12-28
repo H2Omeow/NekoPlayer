@@ -20,6 +20,7 @@ class DanmakuSettings {
     this.showTop = true,
     this.showBottom = true,
     this.keepColor = true,
+    this.showAdvanced = true,
     this.blockWords = const [],
   });
 
@@ -36,6 +37,9 @@ class DanmakuSettings {
   final bool showTop;
   final bool showBottom;
   final bool keepColor;
+
+  /// 高级弹幕：自己定位置、会移动旋转的那种。
+  final bool showAdvanced;
   final List<String> blockWords;
 
   DanmakuSettings copyWith({
@@ -52,6 +56,7 @@ class DanmakuSettings {
     bool? showTop,
     bool? showBottom,
     bool? keepColor,
+    bool? showAdvanced,
     List<String>? blockWords,
   }) => DanmakuSettings(
     enabled: enabled ?? this.enabled,
@@ -67,6 +72,7 @@ class DanmakuSettings {
     showTop: showTop ?? this.showTop,
     showBottom: showBottom ?? this.showBottom,
     keepColor: keepColor ?? this.keepColor,
+    showAdvanced: showAdvanced ?? this.showAdvanced,
     blockWords: blockWords ?? this.blockWords,
   );
 
@@ -84,6 +90,7 @@ class DanmakuSettings {
     'showTop': showTop,
     'showBottom': showBottom,
     'keepColor': keepColor,
+    'showAdvanced': showAdvanced,
     'blockWords': blockWords,
   };
 
@@ -101,6 +108,7 @@ class DanmakuSettings {
     showTop: json['showTop'] as bool? ?? true,
     showBottom: json['showBottom'] as bool? ?? true,
     keepColor: json['keepColor'] as bool? ?? true,
+    showAdvanced: json['showAdvanced'] as bool? ?? true,
     blockWords: (json['blockWords'] as List?)?.map((e) => e.toString()).toList() ?? const [],
   );
 }

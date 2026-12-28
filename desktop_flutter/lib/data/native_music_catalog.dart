@@ -6,11 +6,14 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart';
 
+import '../domain/cpu_architecture.dart';
 import '../domain/online_music.dart';
 import '../domain/music_plugin.dart';
 import '../domain/library.dart' show LyricLine, encodeLyrics;
 import '../domain/lyric_aligner.dart';
 import '../domain/lyric_source.dart';
+import '../domain/same_song.dart';
+import '../cloud/cit_source.dart';
 import 'account_store.dart';
 import 'native_crypto.dart';
 import 'netease_artwork.dart';
@@ -19,6 +22,7 @@ import 'builtin_music_plugin.dart';
 import 'plugin_subscriptions.dart';
 import 'plugins/script_music_catalog.dart';
 import 'audio_cache.dart';
+import 'generated_lyrics.dart';
 import 'lyric_fix_store.dart';
 import 'shared_lyrics.dart';
 import '../video/bili_client.dart' show normalizeUrl;
@@ -26,9 +30,13 @@ import '../video/bili_lyrics.dart';
 import '../video/bili_music.dart';
 export 'catalog_transport.dart' show CatalogRequest, CatalogTransport;
 
+/// 平台说了这首是纯音乐：照平台自己的写法显示，也就不会提议去生成歌词。
+const pureMusicLyric = '[00:00.00]纯音乐，请欣赏';
+
 class NativeMusicCatalog
     implements
         MusicCatalog,
+        CitMusicCatalog,
         PluginMusicCatalog,
         SearchRecommendations,
         OnlineAudioSource,
@@ -45,6 +53,8 @@ class NativeMusicCatalog
     BiliMusicSource? bili,
     LyricFixStore? lyricFixes,
     this.sharedLyrics,
+    this.generated,
+    this.cit,
   }) : lyricFixes = lyricFixes ?? LyricFixStore(),
        bili = bili ?? BiliMusicSource(),
        _transport = transport ?? sendCatalogRequest,
@@ -67,6 +77,12 @@ class NativeMusicCatalog
 
   /// 本站的共享歌词；测试里不给就不联网。
   final SharedLyrics? sharedLyrics;
+
+  /// 本机听声音生成的歌词。
+  final GeneratedLyrics? generated;
+
+  /// Cit 音源；测试里不给就没有这一组。
+  final CitSource? cit;
   static const _neteaseMagic = r'3go8&$8*3*3h0k(2)2';
   ScriptMusicCatalog get scripts => ScriptMusicCatalog(subscriptions!.runtime);
 
@@ -234,7 +250,7 @@ class NativeMusicCatalog
         'batteryStatus': 3,
         'brand': 'NekoPlayer',
         'buildSerial': 'unknown',
-        'device': Platform.version.contains('arm64') ? 'aarch64' : 'amd64',
+        'device': CpuArchitecture.current.machine,
         'imei': session['KUGOU_API_GUID'],
         'imsi': '',
         'manufacturer': 'Desktop',
@@ -996,6 +1012,8 @@ class NativeMusicCatalog
     }
 
     checkAccepted();
+    // 每问一种音质都算全站的次数，所以全列出来，真下载时才取一次
+    if (cit?.handles(song) ?? false) return CitSource.qualities.reversed.toList();
     song = _reachable(song);
     final scriptSource = song.pluginSource?.scripted == true
         ? _pluginSource(song)
@@ -1045,12 +1063,39 @@ class NativeMusicCatalog
     return result;
   }
 
+  /// Cit 取不到时照官方的放，不会因为赞赏过期就放不了；只有次数用完时等一等再说。
+  Future<ResolvedAudio> _resolveCit(CitSource cit, OnlineSong song, String preferred, bool download) async {
+    final MusicSearchException reason;
+    try {
+      return await cit.resolve(song, preferred, exact: download);
+    } on CitBusyException {
+      rethrow;
+    } on MusicSearchException catch (failure) {
+      reason = failure;
+    }
+    try {
+      final audio = await _resolve(
+        song.withVia(''),
+        preferred: CitSource.officialQuality(preferred),
+        download: download,
+      );
+      cit.fellBack(reason.message);
+      return audio;
+    } catch (_) {
+      // 两边都不行，说 Cit 的原因：歌是从那里点的
+      throw reason;
+    }
+  }
+
   Future<ResolvedAudio> _resolve(
     OnlineSong song, {
     required String preferred,
     bool download = false,
     _NativeAudioChoices? discovered,
   }) async {
+    if (cit case final cit? when cit.handles(song)) {
+      return _resolveCit(cit, song, preferred, download);
+    }
     if (song.pluginSource?.scripted == true) {
       final source = _pluginSource(song);
       if (source == null || subscriptions == null) {
@@ -1242,7 +1287,7 @@ class NativeMusicCatalog
   }
 
   /// B 站视频的歌词。用户给这首歌选过来源就用选的；没选过时依次是：
-  /// 自己的修正 → 视频字幕 → 别人共享的修正 → 按歌名找、自动对时间。
+  /// 自己的修正 → 视频字幕 → 别人共享的修正 → 本机生成的 → 按歌名找、自动对时间。
   Future<SongLyric> _biliSongLyrics(OnlineSong song) async {
     // 一个来源连不上时接着试下一个
     Future<SongLyric?> attempt(LyricChoice choice) async {
@@ -1258,7 +1303,10 @@ class NativeMusicCatalog
     }
     final corrected = await attempt(LyricChoice.corrected);
     if (corrected != null && corrected.owned) return corrected;
-    final found = await attempt(LyricChoice.subtitle) ?? corrected ?? await attempt(LyricChoice.matched);
+    final found = await attempt(LyricChoice.subtitle) ??
+        corrected ??
+        await attempt(LyricChoice.generated) ??
+        await attempt(LyricChoice.matched);
     if (found != null) return found;
     // 都连不上就用以前缓存的；旧版本缓存的没对过时间
     final cached = SongLyric.decode(await cache?.lyrics(song) ?? '');
@@ -1270,6 +1318,7 @@ class NativeMusicCatalog
   /// 只从 [choice] 取歌词；那边没有时返回 null，连不上时抛出原因。
   Future<SongLyric?> _biliLyricsFrom(OnlineSong song, LyricChoice choice) async {
     if (choice == LyricChoice.corrected) return lyricFixes.correction(song.key) ?? await sharedLyrics?.get(song.id);
+    if (choice == LyricChoice.generated) return generated?.read(song.key);
     final cached = SongLyric.decode(await cache?.lyrics(song) ?? '');
     if (!cached.isEmpty && cached.origin.choice == choice) return cached;
     final SongLyric found;
@@ -1285,6 +1334,17 @@ class NativeMusicCatalog
     if (found.isEmpty) return null;
     if (found.origin != LyricOrigin.unaligned) cache?.rememberLyrics(song, found.encode());
     return found;
+  }
+
+  /// 视频没有 B 站字幕时能当字幕用的，好的在前；[online] 为假时不问本站。
+  Future<List<SongLyric>> savedLyrics(OnlineSong song, {required bool online}) async {
+    SongLyric? shared;
+    try {
+      if (online) shared = await sharedLyrics?.get(song.id);
+    } catch (_) {
+      // 本站连不上，用本机的
+    }
+    return [?lyricFixes.correction(song.key), ?shared, ?await generated?.read(song.key)];
   }
 
   @override
@@ -1335,7 +1395,7 @@ class NativeMusicCatalog
       } on MusicSearchException {
         continue;
       }
-      if (text.isEmpty) continue;
+      if (text.isEmpty || text.lyric == pureMusicLyric) continue;
       if (plain.isEmpty) {
         plain = SongLyric(lyric: text.lyric, translation: text.translation, origin: LyricOrigin.unaligned);
       }
@@ -1387,7 +1447,19 @@ class NativeMusicCatalog
     return [for (final (_, (candidate, _)) in order.take(4)) candidate];
   }
 
+  /// 汽水、咪咕没有能用的歌词接口：到网易云找歌名、歌手、版本都一样的那首，没有就不给，免得放错。
+  Future<String> _lyricsByName(OnlineSong song) async {
+    final keyword = '${song.title} ${song.artist}'.trim();
+    final found = await search(MusicProvider.netease, keyword.length > 80 ? keyword.substring(0, 80) : keyword, 1);
+    final same = found.songs
+        .take(10)
+        .where((item) => sameSong(song.title, song.artist, item.title, item.artist))
+        .firstOrNull;
+    return same == null ? '' : _fetchLyrics(same);
+  }
+
   Future<String> _fetchLyrics(OnlineSong song) async {
+    if (cit?.isOwn(song) ?? false) return _lyricsByName(song);
     if (song.pluginSource?.scripted == true) {
       final source = _pluginSource(song);
       if (source == null || subscriptions == null) {
@@ -1425,6 +1497,7 @@ class NativeMusicCatalog
           final original = timed.trim().isNotEmpty
               ? timed
               : _text(_object(body['lrc'])['lyric']);
+          if (original.trim().isEmpty && (body['pureMusic'] == true || body['nolyric'] == true)) return pureMusicLyric;
           if (original.trim().isNotEmpty) {
             return encodeLyrics(
               original,
@@ -1480,6 +1553,15 @@ class NativeMusicCatalog
       }, host: 'lyrics.kugou.com'),
     );
     return utf8.decode(base64Decode(_text(result['content'])));
+  }
+
+  @override
+  Future<SearchPage> searchCit(MusicProvider provider, String keyword) {
+    final value = keyword.trim();
+    final source = cit;
+    if (value.isEmpty || value.length > 200) throw MusicSearchException(tr('请输入 1–200 字的关键词。'));
+    if (source == null) throw MusicSearchException(tr('Cit 音源暂未开放'));
+    return source.search(provider, value);
   }
 
   @override

@@ -56,7 +56,8 @@ Future<List<LyricLine>> lyricsOf(PlayerController player, Track track) async {
     if (song != null) {
       content = await player.onlineSource?.lyrics(song) ?? '';
     } else {
-      final file = File(paths.setExtension(track.path, '.lrc'));
+      final audio = await player.findFile(track);
+      final file = File(paths.setExtension(audio ?? track.path, '.lrc'));
       content = await file.exists() ? await decodeText(await file.readAsBytes()) : '';
     }
     final lines = SongLyric.decode(content).lines;
@@ -95,20 +96,19 @@ class _PickerState extends State<_Picker> {
     super.dispose();
   }
 
-  /// 输入框里有字就在自己的歌里找，没有就按上面选的歌单列。
+  /// 输入框里有字就在自己的歌里找，没有就按上面选的歌单列。不在这台电脑上的到零点放不出来，不列。
   List<Track> get songs {
     final wanted = words.text.trim().toLowerCase();
     if (wanted.isNotEmpty) {
       return [
         for (final track in player.tracks)
-          if ('${track.title} ${track.artist}'.toLowerCase().contains(wanted)) track,
+          if ('${track.title} ${track.artist}'.toLowerCase().contains(wanted) && !player.isMissing(track)) track,
       ];
     }
     final chosen = player.playlists.where((item) => item.id == playlist).firstOrNull;
-    if (chosen != null) return player.playlistTracks(chosen);
     return [
-      for (final track in player.tracks)
-        if (player.favorites.contains(track.path)) track,
+      for (final track in chosen == null ? player.tracks : player.playlistTracks(chosen))
+        if ((chosen != null || player.favorites.contains(track.path)) && !player.isMissing(track)) track,
     ];
   }
 

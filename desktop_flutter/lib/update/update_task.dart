@@ -15,6 +15,7 @@ class UpdateDownload {
     this.statusCode,
     this.body, {
     this.length = -1,
+    this.range,
     this.close,
   });
   final int statusCode;
@@ -22,6 +23,9 @@ class UpdateDownload {
 
   /// 响应声明的长度，未知时为 -1。
   final int length;
+
+  /// 响应写明的位置（Content-Range），没写是 null。
+  final String? range;
   final void Function()? close;
 }
 
@@ -44,6 +48,7 @@ Future<UpdateDownload> openUpdateDownload(
       response.statusCode,
       response,
       length: response.contentLength,
+      range: response.headers.value(HttpHeaders.contentRangeHeader),
       close: () => client.close(force: true),
     );
   } catch (_) {
@@ -127,6 +132,9 @@ class UpdateTask extends ChangeNotifier {
   UpdateSource? _source;
   File? _package;
   UpdatePackageKind? _kind;
+
+  /// 正在下载或已经下载好的是哪种包。
+  UpdatePackageKind? get kind => _kind;
   int _received = 0;
   int _total = 0;
   bool _background = false;
@@ -192,7 +200,7 @@ class UpdateTask extends ChangeNotifier {
     try {
       final kind = _kind = await installer.detect();
       if (kind == null) return null;
-      return packageAsset(release, kind, arm64: installer.arm64);
+      return packageAsset(release, kind, installer.architecture);
     } catch (failure) {
       CrashLog.info(
         'update',
@@ -458,7 +466,7 @@ class UpdateTask extends ChangeNotifier {
   }
 
   static final _packageName = RegExp(
-    r'^NekoPlayer-(v?\d[0-9A-Za-z.\-]*?)-(?:windows|linux)-(?:x64|arm64)'
+    r'^NekoPlayer-(v?\d[0-9A-Za-z.\-]*?)-(?:windows|linux)-(?:x64|arm64|x86|arm)'
     r'(?:-setup\.exe|\.deb|\.rpm|\.tar\.gz)(\.part|\.sha256)?$',
   );
 

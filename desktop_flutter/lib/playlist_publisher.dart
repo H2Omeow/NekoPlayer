@@ -110,14 +110,20 @@ class PlaylistPublisher extends ChangeNotifier {
   List<Track> songsOf(LocalPlaylist playlist) =>
       player.playlistTracks(playlist).where((track) => track.online != null).take(maxSongs).toList();
 
+  /// 服务器要的歌单内容，公开和发私信都用它。
+  Map<String, dynamic> contentOf(LocalPlaylist playlist, [String description = '']) => {
+    'name': playlist.name,
+    'description': description,
+    'songs': [for (final track in songsOf(playlist)) CloudLibrary.encodeSong(track)],
+  };
+
   Future<void> publish(LocalPlaylist playlist, {String? description}) async {
     final session = _session;
     final signature = _signature(playlist);
-    final result = await repository.publishPlaylist(playlist.id, {
-      'name': playlist.name,
-      'description': description ?? _published?[playlist.id]?.description ?? '',
-      'songs': [for (final track in songsOf(playlist)) CloudLibrary.encodeSong(track)],
-    });
+    final result = await repository.publishPlaylist(
+      playlist.id,
+      contentOf(playlist, description ?? _published?[playlist.id]?.description ?? ''),
+    );
     if (session != _session) return;
     _published = {...?_published, playlist.id: result};
     _signatures[_key(playlist.id)] = signature;

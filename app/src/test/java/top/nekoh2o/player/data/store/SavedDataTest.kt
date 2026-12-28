@@ -34,7 +34,7 @@ class SavedDataTest {
         val saved = videoSettings("""{"a":$danmaku,"b":{"a":64,"b":1.5,"c":15,"d":3.0,"e":false,"f":false,"g":false,"h":true,"i":false,"j":1.5,"k":5,"l":1}}""")
         assertEquals(DanmakuSettings(false, 0.5f, 1.5f, 0.8f, 0.5f, 60, true, 1f, false, true, false, true, false, true, false, "serif", listOf("剧透")), saved.danmaku)
         assertEquals(
-            PlayerSettings(64, 1.5f, 15, 3f, autoFullscreen = false, autoPlayNext = false, rememberProgress = false,
+            PlayerSettings(64, 1.5f, 3f, autoFullscreen = false, autoPlayNext = false, rememberProgress = false,
                 keepPlaying = true, syncHistory = false, gestureSensitivity = 1.5f, autoHideControlsSec = 5, seekBarStyle = 1),
             saved.player
         )
@@ -56,6 +56,16 @@ class SavedDataTest {
         assertEquals("关掉的长按倍速不能又变回来", 1f, saved.player.longPressSpeed)
         assertTrue(saved.player.pictureInPicture)
         assertEquals(VideoSettings(), videoSettings("坏的"))
+    }
+
+    /** 长按倍速的默认值从 2 改成了 3：没动过的跟着变，自己选的不变。 */
+    @Test
+    fun `the old default long press speed becomes 3 once`() {
+        assertEquals(3f, videoSettings("""{"player":{"longPressSpeed":2.0,"doubleTapSeekSec":15}}""").player.longPressSpeed)
+        assertEquals(1.5f, videoSettings("""{"player":{"longPressSpeed":1.5}}""").player.longPressSpeed)
+        val store = VideoSettingsStore(app)
+        store.save(VideoSettings(player = PlayerSettings(longPressSpeed = 2f)))
+        assertEquals(2f, VideoSettingsStore(app).state.value.player.longPressSpeed)
     }
 
     @Test

@@ -1,6 +1,5 @@
 import argparse
 import ctypes
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,23 +10,16 @@ import tarfile
 import zipfile
 
 from check_artifact import verify
-from download import fetch
+from download import fetch_verified
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PINS = json.loads((ROOT / "native/windows_dependencies.json").read_text())
+PINS = json.loads((ROOT / "native/windows_dependencies.json").read_text(encoding="utf-8"))
 
 
 def download(name, directory):
     specification = PINS[name]
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / specification["url"].rsplit("/", 1)[1]
-    if not destination.exists():
-        fetch(specification["url"], destination)
-    with destination.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != specification["sha256"]:
-            raise ValueError(f"Dependency checksum mismatch: {name}")
-    return destination
+    return fetch_verified(specification["url"], directory / specification["url"].rsplit("/", 1)[1], specification["sha256"])
 
 
 def prepare_toolchain(directory):

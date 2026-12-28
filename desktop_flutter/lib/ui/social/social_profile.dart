@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -10,7 +9,11 @@ import '../../i18n/tr.dart';
 import '../../social_controller.dart';
 import '../neko_theme.dart';
 import '../widgets/artwork.dart';
+import 'social_controls.dart';
+import 'social_item_card.dart';
+import 'social_report.dart';
 import 'social_widgets.dart';
+import 'social_window.dart';
 
 /// 打开 [userId] 的主页。粉丝、关注的人、歌单都在同一个窗口里一层层打开，可以返回。
 ///
@@ -20,7 +23,7 @@ Future<void> showSocialProfile(
   SocialController social,
   String userId, {
   void Function(String userId)? onChat,
-}) => _showWindow(context, _ProfilePage(social: social, userId: userId, onChat: onChat));
+}) => SocialWindow.open(context, _ProfilePage(social: social, userId: userId));
 
 /// 直接打开一个公开的歌单。
 Future<void> showSocialPlaylist(
@@ -28,118 +31,29 @@ Future<void> showSocialPlaylist(
   SocialController social,
   String playlistId, {
   void Function(String userId)? onChat,
-}) => _showWindow(context, _PlaylistPage(social: social, playlistId: playlistId, onChat: onChat));
-
-Future<void> _showWindow(BuildContext context, Widget first) => showDialog<void>(
-  context: context,
-  builder: (context) => Dialog(
-    clipBehavior: Clip.antiAlias,
-    child: SizedBox(
-      width: 480,
-      height: math.min(720, MediaQuery.sizeOf(context).height - 96),
-      child: Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => first)),
-    ),
-  ),
+}) => SocialWindow.open(
+  context,
+  _PlaylistPage(social: social, load: () => social.repository.playlist(playlistId)),
+  onChat: onChat,
 );
 
-/// 窗口里的一页：标题栏（能返回时有返回）和内容。
-class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.child});
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).dialogTheme.backgroundColor,
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(NekoSpace.sm),
-          child: Row(
-            children: [
-              if (Navigator.of(context).canPop()) const BackButton() else const SizedBox(width: NekoSpace.sm),
-              const SizedBox(width: NekoSpace.xs),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              CloseButton(onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
-            ],
-          ),
-        ),
-        Expanded(child: child),
-      ],
-    ),
-  );
-}
-
-/// 读一份数据来显示。没读出来时说原因、可以重试；重读时先留着旧的。
-class _Loaded<T> extends StatefulWidget {
-  const _Loaded({required this.load, required this.builder});
-  final Future<T> Function() load;
-  final Widget Function(BuildContext context, T value, VoidCallback reload) builder;
-
-  @override
-  State<_Loaded<T>> createState() => _LoadedState<T>();
-}
-
-class _LoadedState<T> extends State<_Loaded<T>> {
-  T? value;
-  String? error;
-  int request = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(load());
-  }
-
-  Future<void> load() async {
-    final current = ++request;
-    T? next;
-    String? failure;
-    try {
-      next = await widget.load();
-    } catch (error) {
-      failure = socialFailure(error);
-    }
-    if (!mounted || current != request) return;
-    setState(() {
-      value = next ?? value;
-      error = failure;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final loaded = value;
-    if (loaded != null) return widget.builder(context, loaded, () => unawaited(load()));
-    if (error == null) return const Center(child: CircularProgressIndicator());
-    return SocialNotice.failed(
-      error!,
-      onRetry: () {
-        setState(() => error = null);
-        unawaited(load());
-      },
+/// 打开私信里收到的歌单。它是发出时的样子，和公开不公开没有关系。
+Future<void> showMessagePlaylist(BuildContext context, SocialController social, String messageId) =>
+    SocialWindow.open(
+      context,
+      _PlaylistPage(social: social, load: () => social.repository.messagePlaylist(messageId), sent: true),
     );
-  }
-}
 
 /// 用户主页：资料、正在听、公开歌单、最近在听、听得最多、动态。
 class _ProfilePage extends StatelessWidget {
-  const _ProfilePage({required this.social, required this.userId, this.onChat});
+  const _ProfilePage({required this.social, required this.userId});
   final SocialController social;
   final String userId;
-  final void Function(String userId)? onChat;
 
   @override
-  Widget build(BuildContext context) => _Page(
+  Widget build(BuildContext context) => SocialWindowPage(
     title: tr('个人主页'),
-    child: _Loaded(
+    child: SocialLoaded(
       load: () => social.loadProfile(userId),
       builder: (context, profile, reload) => ListenableBuilder(
         listenable: social,
@@ -153,7 +67,7 @@ class _ProfilePage extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     // 看过别的页回来，关注数、公开的内容可能都变了
     Future<void> open(Widget page) async {
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+      await SocialWindow.open(context, page);
       reload();
     }
 
@@ -184,11 +98,15 @@ class _ProfilePage extends StatelessWidget {
     );
     Widget people(String label, {required bool followers}) => TextButton(
       onPressed: () => unawaited(
-        open(_PeoplePage(social: social, person: profile, followers: followers, onChat: onChat)),
+        open(_PeoplePage(social: social, person: profile, followers: followers)),
       ),
       child: Text(label),
     );
     final listening = profile.listening;
+    final activities = [
+      for (final item in [...profile.posts, ...profile.activities.take(10)])
+        if (!social.community.isRemoved(item.id)) item,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return ListView(
       // 头像框比头像大一圈，上下要留出地方
       padding: const EdgeInsets.fromLTRB(NekoSpace.xl, NekoSpace.lg, NekoSpace.xl, NekoSpace.xl),
@@ -208,11 +126,11 @@ class _ProfilePage extends StatelessWidget {
           Text(profile.bio, textAlign: TextAlign.center),
         ],
         const SizedBox(height: NekoSpace.sm),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          spacing: NekoSpace.md,
+          alignment: WrapAlignment.center,
           children: [
             people(tr('{count} 粉丝', {'count': profile.followers}), followers: true),
-            const SizedBox(width: NekoSpace.md),
             people(tr('{count} 关注', {'count': profile.following}), followers: false),
           ],
         ),
@@ -245,8 +163,9 @@ class _ProfilePage extends StatelessWidget {
               FollowButton(social: social, person: profile, onChanged: reload),
               OutlinedButton(
                 onPressed: () {
-                  Navigator.of(context, rootNavigator: true).pop();
-                  onChat != null ? onChat!(profile.id) : unawaited(social.openChat(profile.id));
+                  final onChat = SocialWindow.maybeOf(context)?.onChat;
+                  SocialWindow.close(context);
+                  onChat != null ? onChat(profile.id) : unawaited(social.openChat(profile.id));
                 },
                 child: Text(tr('私信')),
               ),
@@ -257,6 +176,15 @@ class _ProfilePage extends StatelessWidget {
                 },
                 style: OutlinedButton.styleFrom(foregroundColor: colors.error),
                 child: Text(profile.blockedByMe ? tr('取消拉黑') : tr('拉黑')),
+              ),
+              SocialMoreButton(
+                actions: [
+                  (
+                    icon: Icons.flag_outlined,
+                    label: tr('举报'),
+                    run: () => unawaited(showReportDialog(context, social, 'u${profile.id}')),
+                  ),
+                ],
               ),
             ],
           ),
@@ -275,7 +203,7 @@ class _ProfilePage extends StatelessWidget {
             child: PlaylistLine(
               playlist: playlist,
               onOpen: () => unawaited(
-                open(_PlaylistPage(social: social, playlistId: playlist.id, onChat: onChat)),
+                open(_PlaylistPage(social: social, load: () => social.repository.playlist(playlist.id))),
               ),
             ),
           ),
@@ -289,15 +217,8 @@ class _ProfilePage extends StatelessWidget {
             play(item.song, item.track, tr('{count} 次', {'count': item.count})),
           if (profile.recentSongs.isEmpty && listening == null) note(tr('还没有听歌记录')),
         ],
-        if (profile.activities.isNotEmpty) section(tr('动态')),
-        for (final item in profile.activities.take(10)) ...[
-          play(item.anySong, item.track, '${activityVerb(item.type)} · ${shortTime(item.createdAt)}'),
-          if (item.text.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 56, bottom: NekoSpace.sm),
-              child: Text(item.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: text.bodySmall),
-            ),
-        ],
+        if (activities.isNotEmpty) section(tr('动态')),
+        for (final item in activities) SocialItemCard(social: social, item: item),
       ],
     );
   }
@@ -305,11 +226,10 @@ class _ProfilePage extends StatelessWidget {
 
 /// 粉丝或关注的人，翻到底自动接着读。
 class _PeoplePage extends StatefulWidget {
-  const _PeoplePage({required this.social, required this.person, required this.followers, this.onChat});
+  const _PeoplePage({required this.social, required this.person, required this.followers});
   final SocialController social;
   final SocialProfile person;
   final bool followers;
-  final void Function(String userId)? onChat;
 
   @override
   State<_PeoplePage> createState() => _PeoplePageState();
@@ -350,12 +270,13 @@ class _PeoplePageState extends State<_PeoplePage> {
   }
 
   void retry() {
-    setState(() => error = null);
+    if (loading) return;
+    if (error != null) setState(() => error = null);
     unawaited(load());
   }
 
   @override
-  Widget build(BuildContext context) => _Page(
+  Widget build(BuildContext context) => SocialWindowPage(
     title: widget.followers
         ? tr('{name} 的粉丝', {'name': widget.person.displayName})
         : tr('{name} 关注的人', {'name': widget.person.displayName}),
@@ -371,7 +292,9 @@ class _PeoplePageState extends State<_PeoplePage> {
             builder: (context, _) => ListView.builder(
               padding: const EdgeInsets.fromLTRB(NekoSpace.sm, 0, NekoSpace.sm, NekoSpace.lg),
               itemCount: people.length + (more ? 1 : 0),
-              itemBuilder: (context, index) => index < people.length ? _row(context, people[index]) : _tail(),
+              itemBuilder: (context, index) => index < people.length
+                  ? _row(context, people[index])
+                  : SocialTail(failed: error != null, onLoad: retry),
             ),
           ),
   );
@@ -385,45 +308,23 @@ class _PeoplePageState extends State<_PeoplePage> {
       overflow: TextOverflow.ellipsis,
     ),
     trailing: FollowButton(social: social, person: person),
-    onTap: () => unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => _ProfilePage(social: social, userId: person.id, onChat: widget.onChat),
-        ),
-      ),
-    ),
+    onTap: () => unawaited(showSocialProfile(context, social, person.id)),
   );
 
-  Widget _tail() {
-    if (error != null) {
-      return Padding(
-        padding: const EdgeInsets.all(NekoSpace.md),
-        child: Center(child: TextButton(onPressed: retry, child: Text(tr('没读出来，点这里重试')))),
-      );
-    }
-    // 露出来了就接着读下一页
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(load());
-    });
-    return const Padding(
-      padding: EdgeInsets.all(NekoSpace.lg),
-      child: Center(child: CircularProgressIndicator()),
-    );
-  }
 }
 
-/// 别人（或自己）公开的歌单。
+/// 别人（或自己）公开的歌单；[sent] 是私信里发来的。
 class _PlaylistPage extends StatelessWidget {
-  const _PlaylistPage({required this.social, required this.playlistId, this.onChat});
+  const _PlaylistPage({required this.social, required this.load, this.sent = false});
   final SocialController social;
-  final String playlistId;
-  final void Function(String userId)? onChat;
+  final Future<SocialPlaylist> Function() load;
+  final bool sent;
 
   @override
-  Widget build(BuildContext context) => _Page(
-    title: tr('公开歌单'),
-    child: _Loaded(
-      load: () => social.repository.playlist(playlistId),
+  Widget build(BuildContext context) => SocialWindowPage(
+    title: sent ? tr('歌单') : tr('公开歌单'),
+    child: SocialLoaded(
+      load: load,
       builder: (context, playlist, _) => _content(context, playlist),
     ),
   );
@@ -442,8 +343,7 @@ class _PlaylistPage extends StatelessWidget {
       ),
     );
     if (sure != true || !await social.unpublish(playlist) || !context.mounted) return;
-    final navigator = Navigator.of(context);
-    navigator.canPop() ? navigator.pop() : Navigator.of(context, rootNavigator: true).pop();
+    SocialWindow.back(context);
   }
 
   Widget _content(BuildContext context, SocialPlaylist playlist) {
@@ -469,13 +369,7 @@ class _PlaylistPage extends StatelessWidget {
                         const SizedBox(height: NekoSpace.xs),
                         if (owner != null)
                           InkWell(
-                            onTap: () => unawaited(
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => _ProfilePage(social: social, userId: owner.id, onChat: onChat),
-                                ),
-                              ),
-                            ),
+                            onTap: () => unawaited(showSocialProfile(context, social, owner.id)),
                             child: Row(
                               children: [
                                 SocialAvatar(profile: owner, size: 22),
@@ -490,7 +384,7 @@ class _PlaylistPage extends StatelessWidget {
                         Text(
                           [
                             tr('{count} 首歌曲', {'count': playlist.count}),
-                            tr('{time} 更新', {'time': shortTime(playlist.updatedAt)}),
+                            if (playlist.updatedAt > 0) tr('{time} 更新', {'time': shortTime(playlist.updatedAt)}),
                           ].join(' · '),
                           style: text.bodySmall,
                         ),
@@ -513,7 +407,7 @@ class _PlaylistPage extends StatelessWidget {
                     icon: const Icon(Icons.play_arrow_rounded),
                     label: Text(tr('播放全部')),
                   ),
-                  if (playlist.owned)
+                  if (playlist.owned && !sent)
                     OutlinedButton(
                       onPressed: () => unawaited(_unpublish(context, playlist)),
                       child: Text(tr('取消公开')),
@@ -562,7 +456,7 @@ class _FramePage extends StatelessWidget {
   final SocialProfile profile;
 
   @override
-  Widget build(BuildContext context) => _Page(
+  Widget build(BuildContext context) => SocialWindowPage(
     title: tr('头像框'),
     child: ListenableBuilder(
       listenable: social,
@@ -635,7 +529,7 @@ class _PrivacyPageState extends State<_PrivacyPage> {
   }
 
   @override
-  Widget build(BuildContext context) => _Page(
+  Widget build(BuildContext context) => SocialWindowPage(
     title: tr('隐私设置'),
     child: ListenableBuilder(
       listenable: social,
@@ -653,7 +547,7 @@ class _PrivacyPageState extends State<_PrivacyPage> {
             social.savingPreferences ? null : (value) => unawaited(social.setPreference(key, value));
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(NekoSpace.xl, 0, NekoSpace.xl, NekoSpace.xl),
-          itemCount: socialScopes.length + 1,
+          itemCount: socialScopes.length + 2,
           separatorBuilder: (_, _) => const SizedBox(height: NekoSpace.lg),
           itemBuilder: (context, index) {
             if (index == 0) {
@@ -662,6 +556,19 @@ class _PrivacyPageState extends State<_PrivacyPage> {
                 options: [('everyone', tr('所有人')), ('following', tr('我关注的人'))],
                 selected: prefs.dmPolicy,
                 onSelect: pick('dmPolicy'),
+              );
+            }
+            if (index > socialScopes.length) {
+              final discoverable = prefs.discoverable;
+              if (discoverable == null) return const SizedBox();
+              return SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('出现在别人的发现页里')),
+                subtitle: Text(tr('关掉后，你和你的歌单不会被推荐给别人。别人仍然能搜到你。')),
+                value: discoverable,
+                onChanged: social.savingPreferences
+                    ? null
+                    : (value) => unawaited(social.setPreference('discoverable', value)),
               );
             }
             final scope = socialScopes[index - 1];

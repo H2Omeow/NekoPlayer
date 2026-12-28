@@ -4,13 +4,17 @@ import 'package:flutter/material.dart';
 
 import '../../i18n/tr.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_live.dart';
+import '../../video/bili_messages.dart';
 import '../../video/bili_space.dart';
 import '../neko_theme.dart';
 import '../widgets/page_layout.dart';
+import 'live/live_widgets.dart';
 import 'video_badges.dart';
 import 'video_dynamic_card.dart';
 import 'video_feedback.dart';
 import 'video_hub.dart';
+import 'video_messages_page.dart';
 import 'video_paging.dart';
 import 'video_widgets.dart';
 
@@ -33,6 +37,8 @@ class _VideoSpacePageState extends State<VideoSpacePage> {
   BiliClient get client => widget.hub.client;
 
   BiliSpaceCard? card;
+  /// 正在直播时的房间。
+  LiveCard? live;
   bool following = false;
   int _fansDelta = 0;
   bool followBusy = false;
@@ -51,6 +57,16 @@ class _VideoSpacePageState extends State<VideoSpacePage> {
   void initState() {
     super.initState();
     unawaited(_loadCard());
+    unawaited(_loadLive());
+  }
+
+  Future<void> _loadLive() async {
+    try {
+      final room = await client.live.roomOf(widget.mid);
+      if (mounted && room != null) setState(() => live = room);
+    } catch (_) {
+      // 没问到就当没在播
+    }
   }
 
   @override
@@ -117,6 +133,11 @@ class _VideoSpacePageState extends State<VideoSpacePage> {
     final padding = EdgeInsets.symmetric(horizontal: gutter);
     final header = [
       SliverToBoxAdapter(child: _buildHeader(context, gutter)),
+      if (live case final room?)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(gutter, 0, gutter, NekoSpace.sm),
+          sliver: SliverToBoxAdapter(child: LiveNowRow(room: room, hub: widget.hub)),
+        ),
       SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.fromLTRB(gutter, NekoSpace.sm, gutter, NekoSpace.md),
@@ -223,9 +244,31 @@ class _VideoSpacePageState extends State<VideoSpacePage> {
             builder: (context, box) {
               final narrow = box.maxWidth < 520;
               final follow = followBusy || widget.mid == client.session.account.mid ? null : _toggleFollow;
-              final button = following
+              final follower = following
                   ? FilledButton.tonal(onPressed: follow, child: Text(tr('已关注')))
                   : FilledButton.icon(onPressed: follow, icon: const Icon(Icons.add, size: 18), label: Text(tr('关注')));
+              // 自己的主页不用给自己发私信
+              final button = widget.mid == client.session.account.mid
+                  ? follower
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => openVideoMessages(
+                            context,
+                            widget.hub,
+                            peer: MessageSession(
+                              widget.mid,
+                              name: name,
+                              face: (info?.face ?? '').isNotEmpty ? info!.face : widget.face,
+                            ),
+                          ),
+                          child: Text(tr('私信')),
+                        ),
+                        const SizedBox(width: NekoSpace.sm),
+                        follower,
+                      ],
+                    );
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

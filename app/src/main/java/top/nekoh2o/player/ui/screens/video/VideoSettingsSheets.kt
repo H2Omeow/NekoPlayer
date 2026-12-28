@@ -69,6 +69,7 @@ fun DanmakuSettingsSheet(
                     ToggleChip(tr("顶部"), d.showTop) { v -> set { it.copy(showTop = v) } }
                     ToggleChip(tr("底部"), d.showBottom) { v -> set { it.copy(showBottom = v) } }
                 }
+                SwitchRow(tr("显示高级弹幕"), d.showAdvanced) { v -> set { it.copy(showAdvanced = v) } }
                 SwitchRow(tr("保留彩色弹幕"), d.keepColor) { v -> set { it.copy(keepColor = v) } }
                 SwitchRow(tr("加粗"), d.bold) { v -> set { it.copy(bold = v) } }
                 SwitchRow(tr("描边阴影"), d.shadow) { v -> set { it.copy(shadow = v) } }
@@ -124,11 +125,6 @@ fun PlayerSettingsSheet(
                     p.defaultSpeed
                 ) { v -> set { it.copy(defaultSpeed = v) } }
                 ChoiceRow(
-                    tr("双击跳转"),
-                    listOf(tr("5 秒") to 5f, tr("10 秒") to 10f, tr("15 秒") to 15f, tr("30 秒") to 30f),
-                    p.doubleTapSeekSec.toFloat()
-                ) { v -> set { it.copy(doubleTapSeekSec = v.toInt()) } }
-                ChoiceRow(
                     tr("长按倍速"),
                     listOf("1.5×" to 1.5f, "2.0×" to 2f, "3.0×" to 3f, tr("不开启") to 1f),
                     p.longPressSpeed
@@ -144,6 +140,7 @@ fun PlayerSettingsSheet(
                 }
                 SwitchRow(tr("记住播放进度"), p.rememberProgress) { v -> set { it.copy(rememberProgress = v) } }
                 SwitchRow(tr("同步观看记录到 B 站"), p.syncHistory) { v -> set { it.copy(syncHistory = v) } }
+                HiddenVideosRow()
             }
         }
     }

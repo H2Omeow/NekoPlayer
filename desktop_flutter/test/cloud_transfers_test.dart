@@ -27,6 +27,7 @@ class _Server {
   int stall = -1;
   final charged = <int, int>{};
   final parts = <int, List<int>>{};
+  final chunkPaths = <String>{};
   int failParts = 0;
   Uint8List? uploaded;
   int sessions = 0;
@@ -49,6 +50,7 @@ class _Server {
     final path = request.uri.path;
     final bytes = <int>[for (final part in await request.toList()) ...part];
     if (path.endsWith('/chunk')) {
+      chunkPaths.add(path);
       final offset = (jsonDecode(utf8.decode(bytes)) as Map)['offset'] as int;
       final want = (data.length - offset).clamp(0, chunk);
       if (!charged.containsKey(offset)) {
@@ -220,6 +222,28 @@ void main() {
     await transfers.remove(other);
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(File(other.partialPath).existsSync(), isFalse);
+  });
+
+  test('公开文件库的下载重启后还走公开库的接口；和自己的同一个文件各下各的', () async {
+    server.quota = 2500;
+    CloudTransfer public(CloudTransfers queue) =>
+        queue.download(name: 'p.zip', size: data.length, directory: dir.path, publicId: 'p1');
+    final task = public(transfers);
+    await _until(transfers, () => task.phase == TransferPhase.quota);
+    expect(server.chunkPaths, {'/cloud/public/p1/chunk'});
+
+    final restarted = CloudTransfers(client: transfers.client, store: store);
+    await restarted.load();
+    server.quota = 10000;
+    final again = public(restarted);
+    expect(restarted.tasks, hasLength(1));
+    await _until(restarted, () => again.phase == TransferPhase.done);
+    expect(File(again.path).readAsBytesSync(), data);
+    expect(server.chunkPaths, {'/cloud/public/p1/chunk'});
+
+    restarted.download(name: 'p.zip', size: data.length, directory: dir.path, fileId: 'f1');
+    expect(restarted.tasks, hasLength(2));
+    await _until(restarted, () => restarted.activeCount == 0);
   });
 
   test('大文件分片上传失败后，从没传完的那片接着传', () async {

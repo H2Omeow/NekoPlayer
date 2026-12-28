@@ -96,7 +96,8 @@ def build(target, native_only=False):
         include_platform = Path(os.environ["JAVA_HOME"]) / "include" / "linux"
     run([cxx, "-O2", "-std=c++17", "-fPIC", "-shared", *flags,
          "-I" + str(Path(os.environ["JAVA_HOME"]) / "include"), "-I" + str(include_platform),
-         ROOT / "app/src/main/cpp/native-audio-effects.cpp", "-o", native], env=env)
+         "-I" + str(ROOT / "native_audio"), ROOT / "app/src/main/cpp/native-audio-effects.cpp",
+         ROOT / "native_audio/time-stretch.cpp", "-o", native], env=env)
     if windows:
         run([cxx, "-O2", "-std=c++17", "-municode", "-mwindows", "-static",
              DESKTOP / "native/windows-launcher.cpp", "-o", launcher_binary], env=env)

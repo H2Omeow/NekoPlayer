@@ -55,5 +55,6 @@ internal fun VideoCardMenu(item: VideoItem, expanded: Boolean, onDismiss: () -> 
         if (onOpenUp != null && item.upMid != 0L) {
             DropdownMenuItem(text = { Text(tr("查看 UP 主")) }, onClick = { onDismiss(); onOpenUp(item.upMid) })
         }
+        VideoFeedbackEntries(item, onDismiss)
     }
 }

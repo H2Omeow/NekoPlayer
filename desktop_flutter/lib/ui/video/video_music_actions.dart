@@ -9,6 +9,7 @@ import '../../video/bili_client.dart';
 import '../../video/bili_music.dart';
 import '../neko_theme.dart';
 import '../playlist_picker.dart';
+import 'video_feedback_menu.dart';
 import 'video_hub.dart';
 
 /// 这些是存在软件里的歌单和收藏，和 B 站账号的收藏夹是两回事，菜单里要说清楚。
@@ -151,7 +152,7 @@ PopupMenuEntry<VoidCallback> musicMenuHint(BuildContext context) => PopupMenuIte
 
 /// 视频卡片上右键或长按弹出的菜单。
 Future<void> showVideoMenu(BuildContext context, VideoHub hub, BiliVideo video, Offset position) async {
-  if (hub.music == null || video.bvid.isEmpty) return;
+  if (video.bvid.isEmpty) return;
   final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
   final at = overlay.globalToLocal(position);
   final run = await showMenu<VoidCallback>(
@@ -159,19 +160,21 @@ Future<void> showVideoMenu(BuildContext context, VideoHub hub, BiliVideo video, 
     position: RelativeRect.fromLTRB(at.dx, at.dy, overlay.size.width - at.dx, overlay.size.height - at.dy),
     constraints: const BoxConstraints(minWidth: 200, maxWidth: 340),
     items: [
-      musicMenuItem(context, Icons.headphones_outlined, tr('当音乐播放'), () => unawaited(hub.playAsMusic(context, video))),
-      musicMenuItem(
-        context,
-        Icons.playlist_play_rounded,
-        tr('加入播放列表'),
-        () => unawaited(hub.enqueueTracks(context, hub.tracksOf(video))),
-      ),
-      musicMenuItem(
-        context,
-        Icons.playlist_add_rounded,
-        tr('添加到歌单…'),
-        () => unawaited(hub.addToPlaylist(context, hub.tracksOf(video))),
-      ),
+      if (hub.music != null) ...[
+        musicMenuItem(context, Icons.headphones_outlined, tr('当音乐播放'), () => unawaited(hub.playAsMusic(context, video))),
+        musicMenuItem(
+          context,
+          Icons.playlist_play_rounded,
+          tr('加入播放列表'),
+          () => unawaited(hub.enqueueTracks(context, hub.tracksOf(video))),
+        ),
+        musicMenuItem(
+          context,
+          Icons.playlist_add_rounded,
+          tr('添加到歌单…'),
+          () => unawaited(hub.addToPlaylist(context, hub.tracksOf(video))),
+        ),
+      ],
       if (video.upMid > 0)
         musicMenuItem(
           context,
@@ -179,7 +182,8 @@ Future<void> showVideoMenu(BuildContext context, VideoHub hub, BiliVideo video, 
           tr('查看 UP 主主页'),
           () => hub.openSpace(context, video.upMid, name: video.upName, face: video.upFace),
         ),
-      musicMenuHint(context),
+      if (VideoFeedbackScope.of(context)) ...videoFeedbackItems(context, hub, video),
+      if (hub.music != null) musicMenuHint(context),
     ],
   );
   run?.call();

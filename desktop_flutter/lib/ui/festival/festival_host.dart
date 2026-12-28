@@ -381,9 +381,13 @@ class FestivalHostState extends State<FestivalHost> {
     final player = widget.player;
     final favorites = [
       for (final track in player.tracks)
-        if (player.favorites.contains(track.path)) track,
+        if (player.favorites.contains(track.path) && !player.isMissing(track)) track,
     ];
-    final fortune = fortunes.draw(clock.local, favorites.isEmpty ? player.recent : favorites);
+    final recent = [
+      for (final track in player.recent)
+        if (!player.isMissing(track)) track,
+    ];
+    final fortune = fortunes.draw(clock.local, favorites.isEmpty ? recent : favorites);
     await showFortuneDialog(
       context,
       fortune,

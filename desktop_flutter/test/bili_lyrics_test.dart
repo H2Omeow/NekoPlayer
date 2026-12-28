@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/data/generated_lyrics.dart';
 import 'package:nekoplayer_desktop/data/lyric_fix_store.dart';
 import 'package:nekoplayer_desktop/data/native_music_catalog.dart';
 import 'package:nekoplayer_desktop/data/shared_lyrics.dart';
@@ -59,6 +61,7 @@ void main() {
   late _Shared shared;
   late LyricFixStore fixes;
   late NativeMusicCatalog catalog;
+  late GeneratedLyrics generated;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -90,11 +93,15 @@ void main() {
     });
     shared = _Shared();
     fixes = LyricFixStore();
+    final folder = Directory.systemTemp.createTempSync('neko-lyrics');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    generated = GeneratedLyrics(() async => folder);
     catalog = NativeMusicCatalog(
       initializeSessions: false,
       bili: BiliMusicSource(client: client),
       lyricFixes: fixes,
       sharedLyrics: shared,
+      generated: generated,
       transport: (request) async => request.uri.path.contains('search')
           ? {
               'code': 200,
@@ -206,6 +213,26 @@ void main() {
     expect((fixed.lines.single.text, fixed.author, fixed.owned), ('修正过', '小明', false));
     shared.failure = const MusicSearchException('连不上');
     expect((await load()).origin, LyricOrigin.unaligned);
+  });
+
+  test('先后：自己改的 → 字幕 → 别人共享的 → 生成的 → 按歌名找的', () async {
+    await generated.write(song.key, '[00:02.000]生成的\n[00:04.000]');
+    expect((await load()).origin, LyricOrigin.subtitle);
+    client.routes['/x/v2/dm/view'] = (_) => const {};
+    expect((await load()).origin, LyricOrigin.generated);
+    shared.stored = const SongLyric(lyric: '[00:03.00]修正过', origin: LyricOrigin.shared, author: '小明');
+    expect((await load()).origin, LyricOrigin.shared);
+    expect([for (final lyric in await catalog.savedLyrics(song, online: true)) lyric.origin], [LyricOrigin.shared, LyricOrigin.generated]);
+    expect([for (final lyric in await catalog.savedLyrics(song, online: false)) lyric.origin], [LyricOrigin.generated]);
+    // 点名要生成的就用它；不要了又按默认的来
+    expect((await catalog.chooseLyrics(song, LyricChoice.generated))!.origin, LyricOrigin.generated);
+    expect((await load()).origin, LyricOrigin.generated);
+    fixes.clearChoice(song.key);
+    expect((await load()).origin, LyricOrigin.shared);
+    // 改过以后共享走原来的流程
+    final mine = [const LyricLine(Duration(seconds: 2), '校正过的')];
+    expect((await catalog.saveLyrics(song, mine, LyricSaveTo.device)).origin, LyricOrigin.mine);
+    expect((await load()).lines.single.text, '校正过的');
   });
 
   test('选了只存本机就不会传出去', () async {

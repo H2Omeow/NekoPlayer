@@ -1,0 +1,1116 @@
+diff --git a/engine/src/build/config/BUILDCONFIG.gn b/engine/src/build/config/BUILDCONFIG.gn
+index 7dcba53..9236c59 100644
+--- a/engine/src/build/config/BUILDCONFIG.gn
++++ b/engine/src/build/config/BUILDCONFIG.gn
+@@ -358,7 +358,12 @@ if (!is_clang && using_sanitizer) {
+   is_clang = true
+ }
+ 
+-use_flutter_cxx = is_clang && (is_linux || is_android || is_mac || is_ios)
++declare_args() {
++  # Set to false to use the C++ standard library of the host compiler.
++  enable_flutter_cxx = true
++}
++use_flutter_cxx = enable_flutter_cxx && is_clang &&
++                  (is_linux || is_android || is_mac || is_ios)
+ 
+ if (is_msan && !is_linux) {
+   assert(false, "Memory sanitizer is only available on Linux.")
+diff --git a/engine/src/build/config/compiler/BUILD.gn b/engine/src/build/config/compiler/BUILD.gn
+index e06cf62..d27434b 100644
+--- a/engine/src/build/config/compiler/BUILD.gn
++++ b/engine/src/build/config/compiler/BUILD.gn
+@@ -278,6 +278,8 @@ config("compiler") {
+         cflags += [ "-m64" ]
+       } else if (current_cpu == "arm64") {
+         cflags += [ "--target=arm64-windows" ]
++      } else if (current_cpu == "arm") {
++        cflags += [ "--target=thumbv7-windows" ]
+       } else {
+         assert(false, "unknown current_cpu " + current_cpu)
+       }
+diff --git a/engine/src/build/config/gclient_args.gni b/engine/src/build/config/gclient_args.gni
+new file mode 100644
+index 0000000..76cae6f
+--- /dev/null
++++ b/engine/src/build/config/gclient_args.gni
+@@ -0,0 +1,10 @@
++checkout_angle_internal = false
++checkout_angle_mesa = false
++checkout_angle_restricted_traces = false
++checkout_telemetry_dependencies = false
++generate_location_tags = true
++checkout_android = false
++checkout_src_internal = false
++build_with_chromium = false
++checkout_angle_cts = false
++checkout_angle_rust = false
+diff --git a/engine/src/build/config/win/BUILD.gn b/engine/src/build/config/win/BUILD.gn
+index 5e1ad7a..a256f9e 100644
+--- a/engine/src/build/config/win/BUILD.gn
++++ b/engine/src/build/config/win/BUILD.gn
+@@ -65,6 +65,13 @@ config("sdk_link") {
+       "$visual_studio_path\VC\lib\arm64",
+       "$visual_studio_path\VC\atlmfc\lib\arm64",
+     ]
++  } else if (current_cpu == "arm") {
++    ldflags = [ "/MACHINE:ARM" ]
++    lib_dirs = [
++      "$windows_sdk_path\Lib\winv6.3\um\arm",
++      "$visual_studio_path\VC\lib\arm",
++      "$visual_studio_path\VC\atlmfc\lib\arm",
++    ]
+   } else {
+     assert(false, "Unsupported CPU type")
+   }
+diff --git a/engine/src/build/toolchain/custom/BUILD.gn b/engine/src/build/toolchain/custom/BUILD.gn
+index c5d2a60..7d9dd5a 100644
+--- a/engine/src/build/toolchain/custom/BUILD.gn
++++ b/engine/src/build/toolchain/custom/BUILD.gn
+@@ -26,12 +26,33 @@ toolchain("custom") {
+   target_triple_flags = "--target=${custom_target_triple}"
+   sysroot_flags = "--sysroot ${custom_sysroot}"
+ 
++  # Windows engine cross-built on Linux with llvm-mingw. The GN configs emit
++  # MSVC style flags for Windows; custom_flag_translator turns them into GCC
++  # style flags before running the compiler.
++  is_mingw = target_os == "win"
++  if (is_mingw) {
++    cc = "$custom_flag_translator ${toolchain_bin}/${custom_target_triple}-clang"
++    cxx = "$custom_flag_translator ${toolchain_bin}/${custom_target_triple}-clang++"
++    ld = cxx
++    target_triple_flags = ""
++    sysroot_flags = ""
++  }
++
+   custom_lib_flags = "-L${custom_toolchain}/lib"
+ 
+   # These library switches can apply to all tools below.
+   lib_switch = "-l"
+   lib_dir_switch = "-L"
+ 
++  if (is_mingw) {
++    not_needed([
++                 "custom_lib_flags",
++                 "nm",
++                 "readelf",
++                 "strip",
++               ])
++  }
++
+   tool("cc") {
+     depfile = "{{output}}.d"
+     command = "$cc -MD -MF $depfile $target_triple_flags $sysroot_flags {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
+@@ -70,6 +91,24 @@ toolchain("custom") {
+     output_prefix = "lib"
+   }
+ 
++  if (is_mingw) {
++    tool("solink") {
++      dllname = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
++      libname = "$dllname.lib"
++      rspfile = "$dllname.rsp"
++      command = "$ld -shared -static {{ldflags}} -o $dllname -Wl,--out-implib,$libname -Wl,--gc-sections -Wl,--start-group @$rspfile -Wl,--end-group {{solibs}} {{libs}} ${custom_extra_ldflags}"
++      rspfile_content = "{{inputs}}"
++      description = "SOLINK $dllname"
++      default_output_extension = ".dll"
++      restat = true
++      outputs = [
++        dllname,
++        libname,
++      ]
++      link_output = libname
++      depend_output = libname
++    }
++  } else {
+   tool("solink") {
+     soname = "{{target_output_name}}{{output_extension}}"  # e.g. "libfoo.so".
+     sofile = "{{root_out_dir}}/$soname"  # Possibly including toolchain dir.
+@@ -115,7 +154,19 @@ toolchain("custom") {
+     link_output = sofile
+     depend_output = tocfile
+   }
++  }
+ 
++  if (is_mingw) {
++    tool("link") {
++      outfile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
++      rspfile = "$outfile.rsp"
++      command = "$ld -static {{ldflags}} -o $outfile -Wl,--gc-sections -Wl,--start-group @$rspfile -Wl,--end-group {{solibs}} {{libs}} ${custom_extra_ldflags}"
++      rspfile_content = "{{inputs}}"
++      description = "LINK $outfile"
++      default_output_extension = ".exe"
++      outputs = [ outfile ]
++    }
++  } else {
+   tool("link") {
+     exename = "{{target_output_name}}{{output_extension}}"
+     outfile = "{{root_out_dir}}/$exename"
+@@ -129,6 +180,7 @@ toolchain("custom") {
+       outfile,
+     ]
+   }
++  }
+ 
+   tool("stamp") {
+     command = "touch {{output}}"
+diff --git a/engine/src/build/toolchain/custom/custom.gni b/engine/src/build/toolchain/custom/custom.gni
+index 6d7bc6c..cd4c3d0 100644
+--- a/engine/src/build/toolchain/custom/custom.gni
++++ b/engine/src/build/toolchain/custom/custom.gni
+@@ -14,4 +14,11 @@ declare_args() {
+ 
+   # The target triple. For example: arm-linux-gnueabihf.
+   custom_target_triple = ""
++
++  # Windows targets only: program that rewrites MSVC style flags into GCC style
++  # flags and then runs the compiler given as its first argument.
++  custom_flag_translator = ""
++
++  # Extra flags appended to every link command.
++  custom_extra_ldflags = ""
+ }
+diff --git a/engine/src/flutter/BUILD.gn b/engine/src/flutter/BUILD.gn
+index 417a4b7..ab0f626 100644
+--- a/engine/src/flutter/BUILD.gn
++++ b/engine/src/flutter/BUILD.gn
+@@ -17,6 +17,10 @@ import("$dart_src/build/dart/copy_tree.gni")
+ # using it. https://github.com/flutter/flutter/issues/113303
+ declare_args() {
+   full_dart_sdk = false
++
++  # Skip the umbrella groups, so that a port only needs the sources of the
++  # targets it asks for.
++  engine_core_only = false
+ }
+ 
+ config("config") {
+@@ -71,6 +75,7 @@ config("export_dynamic_test_symbols") {
+   }
+ }
+ 
++if (!engine_core_only) {
+ group("flutter") {
+   testonly = true
+ 
+@@ -184,7 +189,9 @@ group("flutter") {
+     public_deps += [ "//flutter/shell/platform/embedder:embedder-archive" ]
+   }
+ }
++}
+ 
++if (!engine_core_only) {
+ group("unittests") {
+   testonly = true
+ 
+@@ -310,8 +317,9 @@ group("unittests") {
+     }
+   }
+ }
++}
+ 
+-if (build_engine_artifacts) {
++if (build_engine_artifacts && !engine_core_only) {
+   group("archives") {
+     testonly = true
+ 
+@@ -319,13 +327,15 @@ if (build_engine_artifacts) {
+   }
+ }
+ 
+-group("dist") {
+-  testonly = true
++if (!engine_core_only) {
++  group("dist") {
++    testonly = true
+ 
+-  deps = [
+-    "//flutter/lib/gpu/dist",
+-    "//flutter/sky/dist",
+-  ]
++    deps = [
++      "//flutter/lib/gpu/dist",
++      "//flutter/sky/dist",
++    ]
++  }
+ }
+ 
+ if (is_fuchsia && enable_unittests) {
+diff --git a/engine/src/flutter/fml/string_conversion.cc b/engine/src/flutter/fml/string_conversion.cc
+index e2f62c0..6c100b8 100644
+--- a/engine/src/flutter/fml/string_conversion.cc
++++ b/engine/src/flutter/fml/string_conversion.cc
+@@ -11,7 +11,7 @@
+ 
+ #include "flutter/fml/build_config.h"
+ 
+-#if defined(FML_OS_WIN)
++#if defined(FML_OS_WIN) && defined(_MSC_VER)
+ // TODO(naifu): https://github.com/flutter/flutter/issues/98074
+ // Eliminate this workaround for a link error on Windows when the underlying
+ // bug is fixed.
+diff --git a/engine/src/flutter/fml/thread.cc b/engine/src/flutter/fml/thread.cc
+index 8fc4359..a346ab1 100644
+--- a/engine/src/flutter/fml/thread.cc
++++ b/engine/src/flutter/fml/thread.cc
+@@ -15,6 +15,7 @@
+ #include "flutter/fml/synchronization/waitable_event.h"
+ 
+ #if defined(FML_OS_WIN)
++#include <process.h>
+ #include <windows.h>
+ #elif defined(OS_FUCHSIA)
+ #include <lib/zx/thread.h>
+@@ -45,7 +46,7 @@ class ThreadHandle {
+ ThreadHandle::ThreadHandle(ThreadFunction&& function) {
+   thread_ = (HANDLE*)_beginthreadex(
+       nullptr, Thread::GetDefaultStackSize(),
+-      [](void* arg) -> unsigned {
++      [](void* arg) __stdcall -> unsigned {
+         std::unique_ptr<ThreadFunction> function(
+             reinterpret_cast<ThreadFunction*>(arg));
+         (*function)();
+@@ -113,6 +114,17 @@ void SetThreadName(const std::string& name) {
+   constexpr std::string::size_type kLinuxMaxThreadNameLen = 15;
+   pthread_setname_np(pthread_self(),
+                      name.substr(0, kLinuxMaxThreadNameLen).c_str());
++#elif defined(FML_OS_WIN) && !defined(_MSC_VER)
++  // Clang has no structured exception handling for MinGW targets, so use the
++  // API that Windows 10 1607 and later provide for naming threads.
++  using SetThreadDescriptionProc = HRESULT(WINAPI*)(HANDLE, PCWSTR);
++  static const auto set_description =
++      reinterpret_cast<SetThreadDescriptionProc>(::GetProcAddress(
++          ::GetModuleHandleW(L"KernelBase.dll"), "SetThreadDescription"));
++  if (set_description != nullptr) {
++    const std::wstring wide_name(name.begin(), name.end());
++    set_description(::GetCurrentThread(), wide_name.c_str());
++  }
+ #elif defined(FML_OS_WIN)
+   THREADNAME_INFO info;
+   info.dwType = 0x1000;
+diff --git a/engine/src/flutter/impeller/compiler/BUILD.gn b/engine/src/flutter/impeller/compiler/BUILD.gn
+index 3de409a..82a2279 100644
+--- a/engine/src/flutter/impeller/compiler/BUILD.gn
++++ b/engine/src/flutter/impeller/compiler/BUILD.gn
+@@ -5,6 +5,12 @@
+ import("//flutter/impeller/tools/impeller.gni")
+ import("//flutter/shell/version/version.gni")
+ 
++declare_args() {
++  # Check compiled SkSL with Skia. Only needed for runtime effects; turning it
++  # off saves building Skia for the host.
++  impellerc_validate_sksl = true
++}
++
+ impeller_component("utilities") {
+   # Current versions of libcxx have deprecated some of the UTF-16 string
+   # conversion APIs.
+@@ -25,10 +31,17 @@ impeller_component("utilities") {
+ 
+ impeller_component("compiler_lib") {
+   include_dirs = [ "//flutter/third_party/vulkan-deps/spirv-cross/src/" ]
++  deps = []
++  if (impellerc_validate_sksl) {
++    deps += [ "//flutter/skia" ]
++  }
+ 
+   # Current versions of libcxx have deprecated some of the UTF-16 string
+   # conversion APIs.
+   defines = [ "_LIBCPP_DISABLE_DEPRECATION_WARNINGS" ]
++  if (!impellerc_validate_sksl) {
++    defines += [ "IMPELLERC_SKIP_SKSL_VALIDATION" ]
++  }
+ 
+   sources = [
+     "code_gen_template.h",
+@@ -71,7 +84,6 @@ impeller_component("compiler_lib") {
+     "../runtime_stage",
+     "//flutter/fml",
+     "//flutter/impeller/shader_bundle:shader_bundle_flatbuffers",
+-    "//flutter/skia",
+ 
+     # All third_party deps must be included by the global license script.
+     "//third_party/abseil-cpp/absl/status",
+diff --git a/engine/src/flutter/impeller/compiler/compiler.cc b/engine/src/flutter/impeller/compiler/compiler.cc
+index 939ce61..23c6d53 100644
+--- a/engine/src/flutter/impeller/compiler/compiler.cc
++++ b/engine/src/flutter/impeller/compiler/compiler.cc
+@@ -23,8 +23,10 @@
+ #include "impeller/compiler/types.h"
+ #include "impeller/compiler/uniform_sorter.h"
+ #include "impeller/compiler/utilities.h"
++#if !defined(IMPELLERC_SKIP_SKSL_VALIDATION)
+ #include "third_party/skia/include/core/SkString.h"
+ #include "third_party/skia/include/effects/SkRuntimeEffect.h"
++#endif
+ 
+ namespace impeller {
+ namespace compiler {
+@@ -626,6 +628,9 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
+ }
+ 
+ absl::Status Compiler::ValidateSkSLResult(const std::string& sksl) {
++#if defined(IMPELLERC_SKIP_SKSL_VALIDATION)
++  return absl::OkStatus();
++#else
+   // Validate compiled SkSL by trying to create a SkRuntimeEffect.
+   SkRuntimeEffect::Result result =
+       SkRuntimeEffect::MakeForShader(SkString(sksl));
+@@ -676,6 +681,7 @@ absl::Status Compiler::ValidateSkSLResult(const std::string& sksl) {
+   }
+ 
+   return absl::InternalError("SkSL validation failed.");
++#endif  // defined(IMPELLERC_SKIP_SKSL_VALIDATION)
+ }
+ 
+ Compiler::~Compiler() = default;
+diff --git a/engine/src/flutter/impeller/tools/shaders_gles.gni b/engine/src/flutter/impeller/tools/shaders_gles.gni
+index 7a7e772..7d75d0d 100644
+--- a/engine/src/flutter/impeller/tools/shaders_gles.gni
++++ b/engine/src/flutter/impeller/tools/shaders_gles.gni
+@@ -35,15 +35,15 @@ template("impeller_shaders_gles") {
+       gles_language_version = invoker.gles_language_version
+     }
+ 
+-    # Metal reflectors generate a superset of information.
+-    if (impeller_enable_metal || impeller_enable_vulkan) {
+-      if (is_300) {
+-        intermediates_subdir = "gles3"
+-        mnemonic = "IMPELLERC_GLES3"
+-      } else {
+-        intermediates_subdir = "gles"
+-        mnemonic = "IMPELLERC_GLES2"
+-      }
++    # The GLES 3 variant always needs its own directory: with only the GLES
++    # backend enabled it would collide with the GLES 2 outputs. Metal
++    # reflectors generate a superset of information.
++    if (is_300) {
++      intermediates_subdir = "gles3"
++      mnemonic = "IMPELLERC_GLES3"
++    } else if (impeller_enable_metal || impeller_enable_vulkan) {
++      intermediates_subdir = "gles"
++      mnemonic = "IMPELLERC_GLES2"
+     }
+     shader_target_flags = [ "--opengl-es" ]
+ 
+@@ -113,8 +113,13 @@ template("impeller_shaders_gles") {
+       public_deps += [ ":$analyze_lib" ]
+     }
+ 
++    # GLES 2 and GLES 3 reflect to the same symbols, so only one may be linked.
+     if (!impeller_enable_metal && !impeller_enable_vulkan) {
+-      public_deps += [ ":$reflect_gles" ]
++      if (is_300) {
++        not_needed([ "reflect_gles" ])
++      } else {
++        public_deps += [ ":$reflect_gles" ]
++      }
+     }
+   }
+ }
+diff --git a/engine/src/flutter/lib/snapshot/BUILD.gn b/engine/src/flutter/lib/snapshot/BUILD.gn
+index d08c7d5..d2fb4d2 100644
+--- a/engine/src/flutter/lib/snapshot/BUILD.gn
++++ b/engine/src/flutter/lib/snapshot/BUILD.gn
+@@ -14,6 +14,12 @@ if (is_fuchsia) {
+   import("//flutter/tools/fuchsia/gn-sdk/src/gn_configs.gni")
+ }
+ 
++declare_args() {
++  # Directory with isolate_snapshot.bin, isolate_snapshot_instructions.bin and
++  # platform_strong.dill, for builds without the Dart SDK that generates them.
++  prebuilt_snapshot_dir = ""
++}
++
+ # Generates the Dart/Flutter core platform files and tools.
+ #
+ # This target generates the platform-specific snapshots and snapshot-related
+@@ -78,52 +84,66 @@ generated_file("vm_isolate_snapshot_instructions") {
+ #
+ # See: `bin_to_linkable` rules below that build these outputs into linkable form
+ # See: https://github.com/flutter/flutter/wiki/Flutter-engine-operation-in-AOT-Mode
+-compiled_action("generate_snapshot_bin") {
+-  if (target_cpu == "x86" && host_os == "linux") {
+-    # By default Dart will create a 32-bit gen_snapshot host binary if the target
+-    # platform is 32-bit.  Override this to create a 64-bit gen_snapshot for x86
+-    # targets because some host platforms may not support 32-bit binaries.
+-    tool = "$dart_src/runtime/bin:gen_snapshot_host_targeting_host"
+-    toolchain = "//build/toolchain/$host_os:clang_x64"
+-  } else {
+-    tool = "$dart_src/runtime/bin:gen_snapshot"
++if (prebuilt_snapshot_dir != "") {
++  copy("generate_snapshot_bin") {
++    sources = [
++      "$prebuilt_snapshot_dir/isolate_snapshot.bin",
++      "$prebuilt_snapshot_dir/isolate_snapshot_instructions.bin",
++    ]
++    outputs = [ "$target_gen_dir/{{source_file_part}}" ]
++    public_deps = [
++      ":vm_isolate_snapshot_data",
++      ":vm_isolate_snapshot_instructions",
++    ]
+   }
++} else {
++  compiled_action("generate_snapshot_bin") {
++    if (target_cpu == "x86" && host_os == "linux") {
++      # By default Dart will create a 32-bit gen_snapshot host binary if the target
++      # platform is 32-bit.  Override this to create a 64-bit gen_snapshot for x86
++      # targets because some host platforms may not support 32-bit binaries.
++      tool = "$dart_src/runtime/bin:gen_snapshot_host_targeting_host"
++      toolchain = "//build/toolchain/$host_os:clang_x64"
++    } else {
++      tool = "$dart_src/runtime/bin:gen_snapshot"
++    }
+ 
+-  platform_kernel = "$root_out_dir/flutter_patched_sdk/platform_strong.dill"
++    platform_kernel = "$root_out_dir/flutter_patched_sdk/platform_strong.dill"
+ 
+-  inputs = [ platform_kernel ]
+-  deps = [ ":kernel_platform_files" ]
+-  public_deps = [
+-    ":vm_isolate_snapshot_data",
+-    ":vm_isolate_snapshot_instructions",
+-  ]
++    inputs = [ platform_kernel ]
++    deps = [ ":kernel_platform_files" ]
++    public_deps = [
++      ":vm_isolate_snapshot_data",
++      ":vm_isolate_snapshot_instructions",
++    ]
+ 
+-  isolate_snapshot_data = "$target_gen_dir/isolate_snapshot.bin"
+-  isolate_snapshot_instructions =
+-      "$target_gen_dir/isolate_snapshot_instructions.bin"
+-  outputs = [
+-    isolate_snapshot_data,
+-    isolate_snapshot_instructions,
+-  ]
++    isolate_snapshot_data = "$target_gen_dir/isolate_snapshot.bin"
++    isolate_snapshot_instructions =
++        "$target_gen_dir/isolate_snapshot_instructions.bin"
++    outputs = [
++      isolate_snapshot_data,
++      isolate_snapshot_instructions,
++    ]
+ 
+-  args = [
+-    "--snapshot_kind=core",
+-    "--enable_mirrors=false",
+-    "--snapshot_data=" + rebase_path(isolate_snapshot_data, root_build_dir),
+-    "--snapshot_text=" +
+-        rebase_path(isolate_snapshot_instructions, root_build_dir),
+-  ]
++    args = [
++      "--snapshot_kind=core",
++      "--enable_mirrors=false",
++      "--snapshot_data=" + rebase_path(isolate_snapshot_data, root_build_dir),
++      "--snapshot_text=" +
++          rebase_path(isolate_snapshot_instructions, root_build_dir),
++    ]
+ 
+-  if (is_debug && flutter_runtime_mode != "profile" &&
+-      flutter_runtime_mode != "release" &&
+-      flutter_runtime_mode != "jit_release") {
+-    args += [ "--enable_asserts" ]
+-  }
++    if (is_debug && flutter_runtime_mode != "profile" &&
++        flutter_runtime_mode != "release" &&
++        flutter_runtime_mode != "jit_release") {
++      args += [ "--enable_asserts" ]
++    }
+ 
+-  args += [ rebase_path(platform_kernel, root_build_dir) ]
++    args += [ rebase_path(platform_kernel, root_build_dir) ]
+ 
+-  metadata = {
+-    entitlement_file_path = [ "gen_snapshot" ]
++    metadata = {
++      entitlement_file_path = [ "gen_snapshot" ]
++    }
+   }
+ }
+ 
+@@ -269,29 +289,36 @@ source_set("snapshot") {
+ }
+ 
+ # Compiles the Dart/Flutter core libraries to kernel bytecode.
+-compile_platform("strong_platform") {
+-  single_root_scheme = "org-dartlang-sdk"
+-  single_root_base = rebase_path("../../../", root_build_dir)
+-  libraries_specification_uri =
+-      "org-dartlang-sdk:///flutter/lib/snapshot/libraries.json"
+-
+-  outputs = [
+-    "$root_out_dir/flutter_patched_sdk/platform_strong.dill",
+-    "$root_out_dir/flutter_patched_sdk/vm_outline_strong.dill",
+-  ]
++if (prebuilt_snapshot_dir != "") {
++  copy("strong_platform") {
++    sources = [ "$prebuilt_snapshot_dir/platform_strong.dill" ]
++    outputs = [ "$root_out_dir/flutter_patched_sdk/{{source_file_part}}" ]
++  }
++} else {
++  compile_platform("strong_platform") {
++    single_root_scheme = "org-dartlang-sdk"
++    single_root_base = rebase_path("../../../", root_build_dir)
++    libraries_specification_uri =
++        "org-dartlang-sdk:///flutter/lib/snapshot/libraries.json"
++
++    outputs = [
++      "$root_out_dir/flutter_patched_sdk/platform_strong.dill",
++      "$root_out_dir/flutter_patched_sdk/vm_outline_strong.dill",
++    ]
+ 
+-  pool = "//build/toolchain:toolchain_pool"
+-
+-  is_runtime_mode_release =
+-      flutter_runtime_mode == "release" || flutter_runtime_mode == "jit_release"
+-  args = [
+-    "--enable-experiment=generic-metadata",
+-    "--nnbd-strong",
+-    "--target=flutter",
+-    "-Ddart.vm.product=$is_runtime_mode_release",
+-    "-Ddart.isVM=true",
+-    "dart:core",
+-  ]
++    pool = "//build/toolchain:toolchain_pool"
++
++    is_runtime_mode_release =
++        flutter_runtime_mode == "release" || flutter_runtime_mode == "jit_release"
++    args = [
++      "--enable-experiment=generic-metadata",
++      "--nnbd-strong",
++      "--target=flutter",
++      "-Ddart.vm.product=$is_runtime_mode_release",
++      "-Ddart.isVM=true",
++      "dart:core",
++    ]
++  }
+ }
+ 
+ # Fuchsia's snapshot requires a different platform with extra dart: libraries.
+diff --git a/engine/src/flutter/runtime/dart_vm.cc b/engine/src/flutter/runtime/dart_vm.cc
+index 9545914..fc62eda 100644
+--- a/engine/src/flutter/runtime/dart_vm.cc
++++ b/engine/src/flutter/runtime/dart_vm.cc
+@@ -339,6 +339,15 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
+   }
+ #endif  // !OS_FUCHSIA
+ 
++#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_JIT_RELEASE)
++  // The framework is built for release mode, where code inside asserts throws.
++  // Embedders that accept switches turn asserts off with one, but desktop
++  // release engines ignore switches.
++  enable_asserts = false;
++  PushBackAll(&args, kDartWriteProtectCodeArgs,
++              std::size(kDartWriteProtectCodeArgs));
++#endif
++
+ #if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG)
+ #if !FML_OS_IOS && !FML_OS_MACOSX
+   // Debug mode uses the JIT, disable code page write protection to avoid
+diff --git a/engine/src/flutter/shell/platform/embedder/BUILD.gn b/engine/src/flutter/shell/platform/embedder/BUILD.gn
+index c232514..6376248 100644
+--- a/engine/src/flutter/shell/platform/embedder/BUILD.gn
++++ b/engine/src/flutter/shell/platform/embedder/BUILD.gn
+@@ -609,7 +609,7 @@ if (is_mac) {
+   }
+ }
+ 
+-if (host_os == "linux" || host_os == "win" || is_android) {
++if (is_linux || host_os == "win" || is_android) {
+   zip_bundle("embedder-archive") {
+     output =
+         "$full_target_platform_name/$full_target_platform_name-embedder.zip"
+diff --git a/engine/src/flutter/shell/platform/linux/fl_engine.cc b/engine/src/flutter/shell/platform/linux/fl_engine.cc
+index f88d08c..ee3cce3 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_engine.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_engine.cc
+@@ -828,6 +828,12 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+     }
+   }
+ 
++  // Impeller cannot draw into memory. Its text would abort in the software
++  // renderer (FLUTTER_LINUX_RENDERER=software).
++  if (config.type == kSoftware && !has_enable_impeller) {
++    enable_impeller = FALSE;
++  }
++
+   g_autoptr(GPtrArray) command_line_args =
+       g_ptr_array_new_with_free_func(g_free);
+   g_ptr_array_insert(command_line_args, 0, g_strdup("flutter"));
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_window.cc b/engine/src/flutter/shell/platform/windows/flutter_window.cc
+index 2b778dd..0699a75 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_window.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_window.cc
+@@ -488,7 +488,7 @@ void FlutterWindow::InitializeChild(const char* title,
+ 
+   auto* result = CreateWindowEx(
+       0, window_class.lpszClassName, converted_title.c_str(),
+-      WS_CHILD | WS_VISIBLE, CW_DEFAULT, CW_DEFAULT, width, height,
++      WS_CHILD | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, width, height,
+       HWND_MESSAGE, nullptr, window_class.hInstance, this);
+ 
+   if (result == nullptr) {
+diff --git a/engine/src/flutter/shell/platform/windows/host_window.cc b/engine/src/flutter/shell/platform/windows/host_window.cc
+index d80357e..1fa696c 100644
+--- a/engine/src/flutter/shell/platform/windows/host_window.cc
++++ b/engine/src/flutter/shell/platform/windows/host_window.cc
+@@ -377,7 +377,7 @@ void HostWindow::HandleWindowActivation(HWND hwnd, WPARAM wparam) {
+   FocusRootViewOf(this);
+ }
+ 
+-LRESULT HostWindow::WndProc(HWND hwnd,
++LRESULT CALLBACK HostWindow::WndProc(HWND hwnd,
+                             UINT message,
+                             WPARAM wparam,
+                             LPARAM lparam) {
+@@ -825,7 +825,7 @@ std::vector<HostWindow*> HostWindow::GetOwnedWindows() const {
+   } data{window_handle_, &owned_windows};
+ 
+   EnumWindows(
+-      [](HWND hwnd, LPARAM lparam) -> BOOL {
++      [](HWND hwnd, LPARAM lparam) CALLBACK -> BOOL {
+         auto* const data = reinterpret_cast<EnumData*>(lparam);
+         if (GetWindow(hwnd, GW_OWNER) == data->owner_window_handle) {
+           HostWindow* const window = GetThisFromHandle(hwnd);
+diff --git a/engine/src/flutter/shell/platform/windows/host_window.h b/engine/src/flutter/shell/platform/windows/host_window.h
+index c31f796..fd3a788 100644
+--- a/engine/src/flutter/shell/platform/windows/host_window.h
++++ b/engine/src/flutter/shell/platform/windows/host_window.h
+@@ -245,7 +245,10 @@ class HostWindow {
+   // is passed when the non-client area is being created and enables automatic
+   // non-client DPI scaling so that the non-client area automatically
+   // responds to changes in DPI. Delegates other messages to the controller.
+-  static LRESULT WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
++  static LRESULT CALLBACK WndProc(HWND hwnd,
++                                  UINT message,
++                                  WPARAM wparam,
++                                  LPARAM lparam);
+ 
+   // Controller for this window.
+   WindowManager* const window_manager_ = nullptr;
+diff --git a/engine/src/flutter/shell/platform/windows/windows_lifecycle_manager.cc b/engine/src/flutter/shell/platform/windows/windows_lifecycle_manager.cc
+index 669bcbe..71fcaf9 100644
+--- a/engine/src/flutter/shell/platform/windows/windows_lifecycle_manager.cc
++++ b/engine/src/flutter/shell/platform/windows/windows_lifecycle_manager.cc
+@@ -150,7 +150,7 @@ static int64_t NumWindowsForThread(const THREADENTRY32& thread) {
+   int64_t num_windows = 0;
+   ::EnumThreadWindows(
+       thread.th32ThreadID,
+-      [](HWND hwnd, LPARAM lparam) {
++      [](HWND hwnd, LPARAM lparam) CALLBACK -> BOOL {
+         int64_t* windows_ptr = reinterpret_cast<int64_t*>(lparam);
+         if (::GetParent(hwnd) == nullptr) {
+           (*windows_ptr)++;
+diff --git a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.cc b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.cc
+index 7c373df..0bc18f2 100644
+--- a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.cc
++++ b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.cc
+@@ -90,7 +90,7 @@ HRESULT AXPlatformNodeTextProviderWin::GetSelection(SAFEARRAY** selection) {
+   Microsoft::WRL::ComPtr<ITextRangeProvider> text_range_provider =
+       AXPlatformNodeTextRangeProviderWin::CreateTextRangeProvider(
+           std::move(start), std::move(end));
+-  if (&text_range_provider == nullptr)
++  if (text_range_provider == nullptr)
+     return E_OUTOFMEMORY;
+ 
+   // Since we don't support disjoint text ranges, the SAFEARRAY returned
+diff --git a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.h b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.h
+index 9dbb4f7..f54949d 100644
+--- a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.h
++++ b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textprovider_win.h
+@@ -13,6 +13,16 @@
+ #include "ax/ax_node_position.h"
+ #include "ax/platform/ax_platform_node_win.h"
+ 
++#if defined(__MINGW32__)
++// MinGW headers look class IDs up through this template instead of
++// __declspec(uuid). It has to be specialized before the class uses its own ID.
++namespace ui {
++class AXPlatformNodeTextProviderWin;
++}
++__CRT_UUID_DECL(ui::AXPlatformNodeTextProviderWin, 0x3e1c192b, 0x4348, 0x45ac,
++                0x8e, 0xb6, 0x4b, 0x58, 0xee, 0xb3, 0xdc, 0xca)
++#endif
++
+ namespace ui {
+ 
+ class AX_EXPORT __declspec(uuid("3e1c192b-4348-45ac-8eb6-4b58eeb3dcca"))
+diff --git a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textrangeprovider_win.h b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textrangeprovider_win.h
+index d586ac1..35f2f76 100644
+--- a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textrangeprovider_win.h
++++ b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_textrangeprovider_win.h
+@@ -15,6 +15,16 @@
+ #include "ax/platform/ax_platform_node_delegate.h"
+ #include "ax/platform/ax_platform_node_win.h"
+ 
++#if defined(__MINGW32__)
++// MinGW headers look class IDs up through this template instead of
++// __declspec(uuid). It has to be specialized before the class uses its own ID.
++namespace ui {
++class AXPlatformNodeTextRangeProviderWin;
++}
++__CRT_UUID_DECL(ui::AXPlatformNodeTextRangeProviderWin, 0x3071e40d, 0xa10d, 0x45ff,
++                0xa5, 0x9f, 0x6e, 0x8e, 0x11, 0x38, 0xe2, 0xc1)
++#endif
++
+ namespace ui {
+ 
+ class AX_EXPORT __declspec(uuid("3071e40d-a10d-45ff-a59f-6e8e1138e2c1"))
+diff --git a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_win.h b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_win.h
+index 72da0de..37abac0 100644
+--- a/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_win.h
++++ b/engine/src/flutter/third_party/accessibility/ax/platform/ax_platform_node_win.h
+@@ -46,6 +46,16 @@ class VariantVector;
+ }  // namespace win
+ }  // namespace base
+ 
++#if defined(__MINGW32__)
++// MinGW headers look class IDs up through this template instead of
++// __declspec(uuid). It has to be specialized before the class uses its own ID.
++namespace ui {
++class AXPlatformNodeWin;
++}
++__CRT_UUID_DECL(ui::AXPlatformNodeWin, 0x26f5641a, 0x246d, 0x457b,
++                0xa9, 0x6d, 0x07, 0xf3, 0xfa, 0xe6, 0xac, 0xf2)
++#endif
++
+ namespace ui {
+ 
+ class AXPlatformNodeWin;
+diff --git a/engine/src/flutter/third_party/accessibility/base/win/scoped_variant.cc b/engine/src/flutter/third_party/accessibility/base/win/scoped_variant.cc
+index a3f4da9..24be704 100644
+--- a/engine/src/flutter/third_party/accessibility/base/win/scoped_variant.cc
++++ b/engine/src/flutter/third_party/accessibility/base/win/scoped_variant.cc
+@@ -107,7 +107,7 @@ VARIANT* ScopedVariant::Receive() {
+ 
+ VARIANT ScopedVariant::Copy() const {
+   VARIANT ret = {{{VT_EMPTY}}};
+-  ::VariantCopy(&ret, &var_);
++  ::VariantCopy(&ret, const_cast<VARIANT*>(&var_));
+   return ret;
+ }
+ 
+@@ -285,7 +285,7 @@ void ScopedVariant::Set(SAFEARRAY* array) {
+ 
+ void ScopedVariant::Set(const VARIANT& var) {
+   BASE_DCHECK(!IsLeakableVarType(var_.vt)) << "leaking variant: " << var_.vt;
+-  if (FAILED(::VariantCopy(&var_, &var))) {
++  if (FAILED(::VariantCopy(&var_, const_cast<VARIANT*>(&var)))) {
+     BASE_DLOG() << "Error: VariantCopy failed";
+     var_.vt = VT_EMPTY;
+   }
+diff --git a/engine/src/flutter/third_party/libjpeg-turbo/BUILD.gn b/engine/src/flutter/third_party/libjpeg-turbo/BUILD.gn
+index d6bef4c..7ab9c50 100644
+--- a/engine/src/flutter/third_party/libjpeg-turbo/BUILD.gn
++++ b/engine/src/flutter/third_party/libjpeg-turbo/BUILD.gn
+@@ -1,185 +1,126 @@
+-# Copyright 2013 The Flutter Authors. All rights reserved.
+-# Use of this source code is governed by a BSD-style license that can be
+-# found in the LICENSE file.
+-
+-_source_location = "//flutter/third_party/libjpeg-turbo/src"
+-
+-if (current_cpu == "arm") {
+-  import("//build/config/arm.gni")
+-}
+-
+-if (is_fuchsia) {
+-  import("//flutter/tools/fuchsia/gn-sdk/src/gn_configs.gni")
+-}
+-
+-if ((current_cpu == "x86" || current_cpu == "x64") && is_fuchsia &&
+-    !using_fuchsia_sdk) {
+-  import("//third_party/yasm/yasm_assemble.gni")
+-
+-  yasm_assemble("simd_asm") {
+-    defines = []
+-
+-    if (current_cpu == "x86") {
+-      sources = [
+-        "$_source_location/simd/jccolor-mmx.asm",
+-        "$_source_location/simd/jccolor-sse2.asm",
+-        "$_source_location/simd/jcgray-mmx.asm",
+-        "$_source_location/simd/jcgray-sse2.asm",
+-        "$_source_location/simd/jchuff-sse2.asm",
+-        "$_source_location/simd/jcsample-mmx.asm",
+-        "$_source_location/simd/jcsample-sse2.asm",
+-        "$_source_location/simd/jdcolor-mmx.asm",
+-        "$_source_location/simd/jdcolor-sse2.asm",
+-        "$_source_location/simd/jdmerge-mmx.asm",
+-        "$_source_location/simd/jdmerge-sse2.asm",
+-        "$_source_location/simd/jdsample-mmx.asm",
+-        "$_source_location/simd/jdsample-sse2.asm",
+-        "$_source_location/simd/jfdctflt-3dn.asm",
+-        "$_source_location/simd/jfdctflt-sse.asm",
+-        "$_source_location/simd/jfdctfst-mmx.asm",
+-        "$_source_location/simd/jfdctfst-sse2.asm",
+-        "$_source_location/simd/jfdctint-mmx.asm",
+-        "$_source_location/simd/jfdctint-sse2.asm",
+-        "$_source_location/simd/jidctflt-3dn.asm",
+-        "$_source_location/simd/jidctflt-sse.asm",
+-        "$_source_location/simd/jidctflt-sse2.asm",
+-        "$_source_location/simd/jidctfst-mmx.asm",
+-        "$_source_location/simd/jidctfst-sse2.asm",
+-        "$_source_location/simd/jidctint-mmx.asm",
+-        "$_source_location/simd/jidctint-sse2.asm",
+-        "$_source_location/simd/jidctred-mmx.asm",
+-        "$_source_location/simd/jidctred-sse2.asm",
+-        "$_source_location/simd/jquant-3dn.asm",
+-        "$_source_location/simd/jquant-mmx.asm",
+-        "$_source_location/simd/jquant-sse.asm",
+-        "$_source_location/simd/jquantf-sse2.asm",
+-        "$_source_location/simd/jquanti-sse2.asm",
+-        "$_source_location/simd/jsimdcpu.asm",
+-      ]
+-
+-      defines += [
+-        "__x86__",
+-        "PIC",
+-      ]
+-    } else if (current_cpu == "x64") {
+-      sources = [
+-        "$_source_location/simd/jccolor-sse2-64.asm",
+-        "$_source_location/simd/jcgray-sse2-64.asm",
+-        "$_source_location/simd/jchuff-sse2-64.asm",
+-        "$_source_location/simd/jcsample-sse2-64.asm",
+-        "$_source_location/simd/jdcolor-sse2-64.asm",
+-        "$_source_location/simd/jdmerge-sse2-64.asm",
+-        "$_source_location/simd/jdsample-sse2-64.asm",
+-        "$_source_location/simd/jfdctflt-sse-64.asm",
+-        "$_source_location/simd/jfdctfst-sse2-64.asm",
+-        "$_source_location/simd/jfdctint-sse2-64.asm",
+-        "$_source_location/simd/jidctflt-sse2-64.asm",
+-        "$_source_location/simd/jidctfst-sse2-64.asm",
+-        "$_source_location/simd/jidctint-sse2-64.asm",
+-        "$_source_location/simd/jidctred-sse2-64.asm",
+-        "$_source_location/simd/jquantf-sse2-64.asm",
+-        "$_source_location/simd/jquanti-sse2-64.asm",
+-      ]
+-
+-      defines += [
+-        "__x86_64__",
+-        "PIC",
+-      ]
+-    }
+-
+-    defines += [ "ELF" ]
+-  }
+-}
++# libjpeg-turbo 2.1.5.1 的规则（32 位移植用）。ARM 走 NEON C 代码，其他架构走纯 C。
++import("//build/config/arm.gni")
+ 
+ config("libjpeg_config") {
+-  include_dirs = [ _source_location ]
++  include_dirs = [ "src" ]
+ }
+ 
+-static_library("simd") {
+-  configs += [ ":libjpeg_config" ]
+-
+-  if (!is_fuchsia || using_fuchsia_sdk) {
+-    sources = [ "$_source_location/jsimd_none.c" ]
+-  } else if (current_cpu == "x86") {
+-    deps = [ ":simd_asm" ]
++config("libjpeg_internal") {
++  include_dirs = [ "src" ]
++}
+ 
+-    sources = [ "$_source_location/simd/jsimd_i386.c" ]
+-  } else if (current_cpu == "x64") {
+-    deps = [ ":simd_asm" ]
++_neon = (current_cpu == "arm" || current_cpu == "arm64") && arm_use_neon
+ 
+-    sources = [ "$_source_location/simd/jsimd_x86_64.c" ]
+-  } else if (current_cpu == "arm" && arm_version >= 7 &&
+-             (arm_use_neon || arm_optionally_use_neon)) {
+-    sources = [
+-      "$_source_location/simd/jsimd_arm.c",
+-      "$_source_location/simd/jsimd_arm_neon.S",
++if (_neon) {
++  static_library("simd") {
++    configs += [ ":libjpeg_internal" ]
++    include_dirs = [
++      "src/simd",
++      "src/simd/arm",
++    ]
++    defines = [
++      "WITH_SIMD",
++      "NEON_INTRINSICS",
++      "NO_GETENV",
++      "NO_PUTENV",
+     ]
+-  } else if (current_cpu == "arm64") {
+     sources = [
+-      "$_source_location/simd/jsimd_arm64.c",
+-      "$_source_location/simd/jsimd_arm64_neon.S",
++      "src/simd/arm/jccolor-neon.c",
++      "src/simd/arm/jcgray-neon.c",
++      "src/simd/arm/jcphuff-neon.c",
++      "src/simd/arm/jcsample-neon.c",
++      "src/simd/arm/jdcolor-neon.c",
++      "src/simd/arm/jdmerge-neon.c",
++      "src/simd/arm/jdsample-neon.c",
++      "src/simd/arm/jfdctfst-neon.c",
++      "src/simd/arm/jfdctint-neon.c",
++      "src/simd/arm/jidctfst-neon.c",
++      "src/simd/arm/jidctint-neon.c",
++      "src/simd/arm/jidctred-neon.c",
++      "src/simd/arm/jquanti-neon.c",
+     ]
+-  } else {
+-    sources = [ "$_source_location/jsimd_none.c" ]
++    if (current_cpu == "arm") {
++      sources += [
++        "src/simd/arm/aarch32/jchuff-neon.c",
++        "src/simd/arm/aarch32/jsimd.c",
++      ]
++    } else {
++      sources += [
++        "src/simd/arm/aarch64/jchuff-neon.c",
++        "src/simd/arm/aarch64/jsimd.c",
++      ]
++    }
+   }
+ }
+ 
+ static_library("libjpeg") {
+-  sources = [
+-    "$_source_location/jcapimin.c",
+-    "$_source_location/jcapistd.c",
+-    "$_source_location/jccoefct.c",
+-    "$_source_location/jccolor.c",
+-    "$_source_location/jcdctmgr.c",
+-    "$_source_location/jchuff.c",
+-    "$_source_location/jcinit.c",
+-    "$_source_location/jcmainct.c",
+-    "$_source_location/jcmarker.c",
+-    "$_source_location/jcmaster.c",
+-    "$_source_location/jcomapi.c",
+-    "$_source_location/jcparam.c",
+-    "$_source_location/jcphuff.c",
+-    "$_source_location/jcprepct.c",
+-    "$_source_location/jcsample.c",
+-    "$_source_location/jdapimin.c",
+-    "$_source_location/jdapistd.c",
+-    "$_source_location/jdatadst.c",
+-    "$_source_location/jdatasrc.c",
+-    "$_source_location/jdcoefct.c",
+-    "$_source_location/jdcolor.c",
+-    "$_source_location/jddctmgr.c",
+-    "$_source_location/jdhuff.c",
+-    "$_source_location/jdinput.c",
+-    "$_source_location/jdmainct.c",
+-    "$_source_location/jdmarker.c",
+-    "$_source_location/jdmaster.c",
+-    "$_source_location/jdmerge.c",
+-    "$_source_location/jdphuff.c",
+-    "$_source_location/jdpostct.c",
+-    "$_source_location/jdsample.c",
+-    "$_source_location/jerror.c",
+-    "$_source_location/jfdctflt.c",
+-    "$_source_location/jfdctfst.c",
+-    "$_source_location/jfdctint.c",
+-    "$_source_location/jidctflt.c",
+-    "$_source_location/jidctfst.c",
+-    "$_source_location/jidctint.c",
+-    "$_source_location/jidctred.c",
+-    "$_source_location/jmemmgr.c",
+-    "$_source_location/jmemnobs.c",
+-    "$_source_location/jquant1.c",
+-    "$_source_location/jquant2.c",
+-    "$_source_location/jutils.c",
+-  ]
+-
++  configs += [ ":libjpeg_internal" ]
++  public_configs = [ ":libjpeg_config" ]
+   defines = [
+-    "WITH_SIMD",
+     "NO_GETENV",
++    "NO_PUTENV",
+   ]
++  sources = [
++    "src/jcapimin.c",
++    "src/jcapistd.c",
++    "src/jccoefct.c",
++    "src/jccolor.c",
++    "src/jcdctmgr.c",
++    "src/jchuff.c",
++    "src/jcicc.c",
++    "src/jcinit.c",
++    "src/jcmainct.c",
++    "src/jcmarker.c",
++    "src/jcmaster.c",
++    "src/jcomapi.c",
++    "src/jcparam.c",
++    "src/jcphuff.c",
++    "src/jcprepct.c",
++    "src/jcsample.c",
++    "src/jctrans.c",
++    "src/jdapimin.c",
++    "src/jdapistd.c",
++    "src/jdatadst.c",
++    "src/jdatasrc.c",
++    "src/jdcoefct.c",
++    "src/jdcolor.c",
++    "src/jddctmgr.c",
++    "src/jdhuff.c",
++    "src/jdicc.c",
++    "src/jdinput.c",
++    "src/jdmainct.c",
++    "src/jdmarker.c",
++    "src/jdmaster.c",
++    "src/jdmerge.c",
++    "src/jdphuff.c",
++    "src/jdpostct.c",
++    "src/jdsample.c",
++    "src/jdtrans.c",
++    "src/jerror.c",
++    "src/jfdctflt.c",
++    "src/jfdctfst.c",
++    "src/jfdctint.c",
++    "src/jidctflt.c",
++    "src/jidctfst.c",
++    "src/jidctint.c",
++    "src/jidctred.c",
++    "src/jquant1.c",
++    "src/jquant2.c",
++    "src/jutils.c",
++    "src/jmemmgr.c",
++    "src/jmemnobs.c",
++    "src/jaricom.c",
++    "src/jcarith.c",
++    "src/jdarith.c",
++  ]
++  if (_neon) {
++    defines += [ "WITH_SIMD" ]
++    deps = [ ":simd" ]
++  } else {
++    sources += [ "src/jsimd_none.c" ]
++  }
++}
+ 
+-  configs += [ ":libjpeg_config" ]
+-
+-  public_configs = [ ":libjpeg_config" ]
+-
+-  deps = [ ":simd" ]
++group("libjpeg-turbo") {
++  public_deps = [ ":libjpeg" ]
+ }
+diff --git a/engine/src/flutter/third_party/tonic/filesystem/filesystem/file.cc b/engine/src/flutter/third_party/tonic/filesystem/filesystem/file.cc
+index 29bd77f..64e52e4 100644
+--- a/engine/src/flutter/third_party/tonic/filesystem/filesystem/file.cc
++++ b/engine/src/flutter/third_party/tonic/filesystem/filesystem/file.cc
+@@ -21,8 +21,10 @@
+ 
+ #if defined(OS_WIN)
+ #include <BaseTsd.h>
++#if !defined(__MINGW32__)  // MinGW already has ssize_t.
+ typedef SSIZE_T ssize_t;
+ #endif
++#endif
+ 
+ #include "tonic/filesystem/filesystem/eintr_wrapper.h"
+ #include "tonic/filesystem/filesystem/portable_unistd.h"

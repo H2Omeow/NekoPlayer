@@ -35,7 +35,7 @@ object ApiFactory {
     fun init(context: Context) {
         cookieJar = PersistentCookieJar(context.applicationContext)
 
-        httpClient = OkHttpClient.Builder()
+        httpClient = OkHttpClient.Builder().withModernRoots()
             .cookieJar(cookieJar)
             // 让本站社区/云同步/评论接口按界面语言返回错误信息。
             .addInterceptor { chain ->

@@ -1,6 +1,7 @@
 package top.nekoh2o.player.data.sync
 
 import kotlinx.serialization.json.JsonElement
+import top.nekoh2o.player.data.local.LocalMedia
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.Song
 
@@ -24,10 +25,18 @@ data class Credentials(
 object SyncMerge {
 
     fun songs(local: List<Song>, remote: List<Song>): List<Song> {
-        val seen = HashSet<String>()
-        val out = ArrayList<Song>(local.size + remote.size)
-        (local + remote).forEach { if (seen.add(songKey(it))) out.add(it) }
-        return out
+        val out = LinkedHashMap<String, Song>()
+        (local + remote).forEach { song ->
+            val key = songKey(song)
+            out[key] = out[key]?.learn(song.local) ?: song
+        }
+        return out.values.toList()
+    }
+
+    /** 别的设备已经把这个文件传到云存储，记下来就不用再传；不认识的内容也接过来。 */
+    private fun Song.learn(other: LocalMedia?): Song {
+        if (local == null || other == null) return this
+        return copy(local = local.copy(cloudId = local.cloudId.ifEmpty { other.cloudId }, extra = local.extra ?: other.extra))
     }
 
     fun foreign(local: List<JsonElement>, remote: List<JsonElement>): List<JsonElement> =

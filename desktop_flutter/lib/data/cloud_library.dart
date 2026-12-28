@@ -1,5 +1,6 @@
 import '../i18n/tr.dart';
 import '../domain/library.dart';
+import '../domain/local_media.dart';
 import '../domain/online_music.dart';
 import '../domain/music_plugin.dart';
 
@@ -20,8 +21,24 @@ class CloudLibrary {
     return '$source:${source == 'kugou' ? identity.toLowerCase() : identity}';
   }
 
+  static final _fingerprint = RegExp(r'^[a-f0-9]{32}$');
+
   static Track? decodeSong(Map<String, dynamic> song) {
     final source = song['source'] ?? 'netease';
+    if (source == LocalMedia.source) {
+      final hash = song['hash'];
+      final media = song['local'];
+      if (hash is! String || !_fingerprint.hasMatch(hash) || media is! Map<String, dynamic>) return null;
+      return Track.fromLocal(
+        LocalMedia.fromJson(
+          media,
+          fingerprint: hash,
+          title: song['nm']?.toString() ?? '',
+          artist: song['ar']?.toString() ?? '',
+        ),
+        synced: true,
+      );
+    }
     MusicPluginSource? plugin;
     if (song['pluginSource'] is Map<String, dynamic>) {
       try {
@@ -64,11 +81,24 @@ class CloudLibrary {
         artwork: song['pc']?.toString() ?? '',
         pluginSource: plugin,
         pluginData: Map<String, dynamic>.from(song['pluginData'] as Map? ?? {}),
+        via: song['via'] == OnlineSong.cit ? OnlineSong.cit : '',
       ),
     );
   }
 
+  /// 编号故意不是数字：旧的安卓版遇到编号不是数字的歌会原样留着、原样传回来，
+  /// 是数字的话它会当成普通歌曲，把 `local` 丢掉。
+  static Map<String, dynamic> _encodeLocal(Track track) => {
+    'id': track.local!.key,
+    'nm': track.title,
+    'ar': track.artist,
+    'source': LocalMedia.source,
+    'hash': track.local!.fingerprint,
+    'local': track.local!.toCloudJson(),
+  };
+
   static Map<String, dynamic> encodeSong(Track track) {
+    if (track.online == null) return _encodeLocal(track);
     final song = track.online!;
     return {
       'id':
@@ -94,6 +124,7 @@ class CloudLibrary {
       if (song.pluginSource != null)
         'pluginSource': song.pluginSource!.toJson(includeScript: false),
       if (song.pluginData.isNotEmpty) 'pluginData': song.pluginData,
+      if (song.via.isNotEmpty) 'via': song.via,
     };
   }
 
@@ -146,11 +177,8 @@ class CloudLibrary {
     );
   }
 
-  static LibraryData merge(LibraryData local, LibraryData remote) {
-    final tracks = {
-      for (final track in remote.tracks) track.path: track,
-      for (final track in local.tracks) track.path: track,
-    };
+  static LibraryData merge(LibraryData local, LibraryData cloud) {
+    final remote = _align(local, cloud);
     final playlists = {
       for (final playlist in local.playlists) playlist.id: playlist,
     };
@@ -163,7 +191,7 @@ class CloudLibrary {
             );
     }
     return LibraryData(
-      tracks: tracks.values.toList(),
+      tracks: _tracksOf(local, remote),
       favorites: {...local.favorites, ...remote.favorites},
       history: {
         ...local.history,
@@ -188,7 +216,7 @@ class CloudLibrary {
     return keys
         .map((key) => tracks[key])
         .whereType<Track>()
-        .where((track) => track.online != null)
+        .where((track) => track.syncable)
         .map(encodeSong)
         .toList();
   }
@@ -201,8 +229,71 @@ class CloudLibrary {
     final preferredByKey = {for (final song in preferred) songKey(song): song};
     return [
       for (final key in {...preferredByKey.keys, ...byKey.keys})
-        {...?byKey[key], ...?preferredByKey[key]},
+        _over(byKey[key], preferredByKey[key]),
     ];
+  }
+
+  /// 传上去的内容里有哪些本地歌曲，返回它们的标识。
+  static Set<String> localSongs(Map<String, dynamic> payload) => {
+    for (final songs in [
+      payload['favorites'],
+      payload['history'],
+      for (final playlist in items(payload['playlists'])) playlist['songs'],
+    ])
+      for (final song in items(songs))
+        if (song['source'] == LocalMedia.source) '${song['hash']}',
+  };
+
+  /// 用本机的 [song] 盖在云端的 [remote] 上，云端多出来的字段留着。
+  static Map<String, dynamic> _over(Map<String, dynamic>? remote, Map<String, dynamic>? song) => {
+    ...?remote,
+    ...?song,
+    if ((remote?['local'], song?['local']) case (final Map<String, dynamic> theirs, final Map<String, dynamic> ours))
+      'local': {...theirs, ...ours},
+  };
+
+  /// 同一首本地歌曲在这台设备上可能是导入时的路径：把云端的编号换成本机的，不会变成两首。
+  static LibraryData _align(LibraryData local, LibraryData remote) {
+    final known = {
+      for (final track in local.tracks)
+        if (track.local case final media? when media.fingerprint.isNotEmpty && track.path != media.key)
+          media.key: track.path,
+    };
+    if (known.isEmpty) return remote;
+    String path(String key) => known[key] ?? key;
+    return LibraryData(
+      tracks: [
+        for (final track in remote.tracks)
+          known.containsKey(track.path)
+              ? Track(
+                  path: path(track.path),
+                  title: track.title,
+                  artist: track.artist,
+                  local: track.local,
+                  synced: track.synced,
+                )
+              : track,
+      ],
+      favorites: remote.favorites.map(path).toSet(),
+      history: remote.history.map(path).toList(),
+      playlists: [
+        for (final playlist in remote.playlists)
+          playlist.withPaths(playlist.paths.map(path).toSet().toList()),
+      ],
+    );
+  }
+
+  /// 两边都有的歌以本机为准；别的设备把它传到云存储了，这里也要知道。
+  static List<Track> _tracksOf(LibraryData local, LibraryData remote) {
+    final merged = {for (final track in remote.tracks) track.path: track};
+    for (final track in local.tracks) {
+      final theirs = merged[track.path]?.local;
+      final ours = track.local;
+      merged[track.path] = theirs == null || ours == null
+          ? track
+          : track.withLocal(ours.cloudId.isEmpty ? ours.copyWith(cloudId: theirs.cloudId) : ours, synced: true);
+    }
+    return merged.values.toList();
   }
 
   /// 用本地歌曲覆盖云端列表：本地没有的歌曲视为已删除；
@@ -217,7 +308,9 @@ class CloudLibrary {
     final seen = <String>{};
     final result = [
       for (final song in local)
-        if (seen.add(songKey(song))) {...?raw[songKey(song)], ...song},
+        // 本机改回官方来源的歌，不能又从云端捡回标记
+        if (seen.add(songKey(song)))
+          _over(raw[songKey(song)], song)..removeWhere((key, _) => key == 'via' && !song.containsKey(key)),
       for (final song in previous)
         if (decodeSong(song) == null &&
             (songKey(song).endsWith(':') || seen.add(songKey(song))))
@@ -285,47 +378,42 @@ class CloudLibrary {
     session: base.session,
   );
 
-  static List<Track> _unionTracks(LibraryData local, LibraryData other) {
-    final merged = {
-      for (final track in other.tracks) track.path: track,
-      for (final track in local.tracks) track.path: track,
-    };
-    return merged.values.toList();
-  }
-
   /// 拉取覆盖：所选分区以云端为准（删除随之传播）；
-  /// 本机文件条目不会上传，因此保留在对应分区中。
+  /// 还没传上去过的本机文件保留在对应分区中。
   static LibraryData replaceSections(
     LibraryData local,
-    LibraryData remote,
+    LibraryData cloud,
     Set<String> sections,
   ) {
+    final remote = _align(local, cloud);
     final localFiles = {
       for (final track in local.tracks)
-        if (track.online == null) track.path,
+        if (track.online == null && !track.synced) track.path,
     };
     final localById = {
       for (final playlist in local.playlists) playlist.id: playlist,
     };
     return _with(
       local,
-      tracks: _unionTracks(local, remote),
+      tracks: _tracksOf(local, remote),
       favorites: sections.contains('favorites')
           ? {...local.favorites.where(localFiles.contains), ...remote.favorites}
           : null,
       history: sections.contains('history')
           ? [
               ...remote.history,
-              ...local.history.where(localFiles.contains),
+              ...local.history.where((path) => localFiles.contains(path) && !remote.history.contains(path)),
             ].take(historyLimit).toList()
           : null,
       playlists: sections.contains('playlists')
           ? [
               for (final playlist in remote.playlists)
-                playlist.withPaths([
-                  ...playlist.paths,
-                  ...?localById[playlist.id]?.paths.where(localFiles.contains),
-                ]),
+                playlist.withPaths(
+                  {
+                    ...playlist.paths,
+                    ...?localById[playlist.id]?.paths.where(localFiles.contains),
+                  }.toList(),
+                ),
             ]
           : null,
     );
@@ -338,7 +426,7 @@ class CloudLibrary {
     Set<String> sections,
   ) => _with(
     local,
-    tracks: _unionTracks(local, merged),
+    tracks: _tracksOf(local, merged),
     favorites: sections.contains('favorites') ? merged.favorites : null,
     history: sections.contains('history') ? merged.history : null,
     playlists: sections.contains('playlists') ? merged.playlists : null,

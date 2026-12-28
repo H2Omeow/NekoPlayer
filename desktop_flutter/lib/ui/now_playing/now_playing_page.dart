@@ -9,7 +9,11 @@ import '../../domain/library.dart';
 import '../../domain/online_music.dart';
 import '../../player_controller.dart';
 import '../../video/bili_music.dart';
+import '../../asr/asr_lines.dart' show isInstrumentalTitle;
+import '../../asr/lyric_maker.dart';
 import '../embedded_lyrics_view.dart';
+import '../lyric_request.dart';
+import '../local/local_media_dialogs.dart';
 import '../app_shortcuts.dart';
 import '../neko_theme.dart';
 import '../playback_error.dart';
@@ -24,6 +28,7 @@ import '../widgets/artwork.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/paced.dart';
 import 'lyric_tuning.dart';
+import 'spectrum_ring.dart';
 
 /// Full-window "now playing" view: artwork and transport on one side,
 /// synchronised lyrics (plain or the dynamic engine) on the other.
@@ -37,6 +42,8 @@ class FullPlayer extends StatefulWidget {
     this.onDynamicLyrics,
     this.dynamicLyricsUri,
     this.onWatchVideo,
+    this.onWatchLocal,
+    this.onFileInfo,
   });
   final PlayerController controller;
   final void Function(OnlineSong)? onDownload;
@@ -45,6 +52,12 @@ class FullPlayer extends StatefulWidget {
 
   /// B 站来的歌：回到对应的视频，从听到的位置接着看。
   final void Function(OnlineSong)? onWatchVideo;
+
+  /// 正在听的是本地视频：打开画面，从听到的位置接着看。
+  final void Function(Track)? onWatchLocal;
+
+  /// 看本地文件的信息。
+  final void Function(Track)? onFileInfo;
 
   /// Opens the dynamic lyrics page in the system browser.
   final Future<void> Function()? onDynamicLyrics;
@@ -90,7 +103,7 @@ class _FullPlayerState extends State<FullPlayer> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, controller.engine.status]),
+    listenable: Listenable.merge([controller, controller.engine.status, AppearanceScope.maybeOf(context)?.spectrum]),
     builder: (context, _) {
       final track = controller.current;
       final appearance = AppearanceScope.maybeOf(context);
@@ -150,30 +163,42 @@ class _FullPlayerState extends State<FullPlayer> {
           onPressed: () => Navigator.pop(context),
           icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
         ),
-        const Spacer(),
-        if (controller.current != null && widget.onShare != null)
-          IconButton(
-            tooltip: tr('分享歌曲'),
-            onPressed: () {
-              final current = controller.current;
-              if (current != null) widget.onShare!(current);
-            },
-            icon: const Icon(Icons.ios_share_rounded, size: 20),
-          ),
-        if (widget.dynamicLyricsUri != null)
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: [
-              ButtonSegment(value: false, label: Text(tr('歌词'))),
-              ButtonSegment(value: true, label: Text(tr('动态歌词'))),
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (controller.current != null && widget.onShare != null)
+                IconButton(
+                  tooltip: tr('分享歌曲'),
+                  onPressed: () {
+                    final current = controller.current;
+                    if (current != null) widget.onShare!(current);
+                  },
+                  icon: const Icon(Icons.ios_share_rounded, size: 20),
+                ),
+              if (widget.dynamicLyricsUri != null)
+                // 窄窗口里英文、日文放不下，缩小一点，别把右边的按钮挤出去
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                      segments: [
+                        ButtonSegment(value: false, label: Text(tr('歌词'))),
+                        ButtonSegment(value: true, label: Text(tr('动态歌词'))),
+                      ],
+                      selected: {dynamicLyrics},
+                      onSelectionChanged: (value) => setState(() {
+                        dynamicLyrics = value.single;
+                        if (dynamicLyrics) compactLyrics = true;
+                      }),
+                    ),
+                  ),
+                ),
             ],
-            selected: {dynamicLyrics},
-            onSelectionChanged: (value) => setState(() {
-              dynamicLyrics = value.single;
-              if (dynamicLyrics) compactLyrics = true;
-            }),
           ),
+        ),
         if (widget.onDynamicLyrics != null)
           IconButton(
             tooltip: tr('在浏览器中打开动态歌词'),
@@ -207,14 +232,25 @@ class _FullPlayerState extends State<FullPlayer> {
         )
       : LyricsView(controller: controller);
 
-  Widget _artwork(Track? track, double size) => view == PlaybackView.record
+  Widget _artwork(Track? track, double size) => spectrumVisible(context)
+      ? SpectrumRing(
+          engine: controller.engine,
+          settings: AppearanceScope.maybeOf(context)!.spectrum.settings,
+          size: size,
+          track: track,
+          cover: (size) => _plainArtwork(track, size, round: true),
+        )
+      : _plainArtwork(track, size);
+
+  /// [round] 时封面是圆的，外面那圈频谱才贴得上。
+  Widget _plainArtwork(Track? track, double size, {bool round = false}) => view == PlaybackView.record
       ? RotatingRecord(
           playing: controller.playing,
           child: Artwork(size: size, track: track, radius: size),
         )
       : DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(NekoRadius.artwork),
+            borderRadius: BorderRadius.circular(round ? size : NekoRadius.artwork),
             boxShadow: const [
               BoxShadow(
                 blurRadius: 40,
@@ -223,7 +259,7 @@ class _FullPlayerState extends State<FullPlayer> {
               ),
             ],
           ),
-          child: Artwork(size: size, track: track),
+          child: Artwork(size: size, track: track, radius: round ? size : null),
         );
 
   Widget _info(BuildContext context, Track? track, {bool center = false}) {
@@ -232,13 +268,28 @@ class _FullPlayerState extends State<FullPlayer> {
     final palette = NekoPalette.of(context);
     final favorite = track != null && controller.favorites.contains(track.path);
     final online = track?.online;
+    final media = track?.local;
     final quality = controller.currentQuality;
+    final byline = [
+      track?.artist ?? '',
+      online?.album ?? media?.album ?? '',
+      if (media == null && quality != null && quality.isNotEmpty) quality,
+    ].where((part) => part.isNotEmpty).join(' · ');
     final actions = <Widget>[
       if (online != null && widget.onWatchVideo != null && isBiliSong(online))
         Padding(
           padding: const EdgeInsets.only(right: NekoSpace.xs),
           child: FilledButton.tonalIcon(
             onPressed: () => widget.onWatchVideo!(online),
+            icon: const Icon(Icons.ondemand_video_rounded, size: 18),
+            label: Text(tr('看视频')),
+          ),
+        ),
+      if (media != null && media.video && widget.onWatchLocal != null)
+        Padding(
+          padding: const EdgeInsets.only(right: NekoSpace.xs),
+          child: FilledButton.tonalIcon(
+            onPressed: () => widget.onWatchLocal!(track!),
             icon: const Icon(Icons.ondemand_video_rounded, size: 18),
             label: Text(tr('看视频')),
           ),
@@ -271,6 +322,12 @@ class _FullPlayerState extends State<FullPlayer> {
           onPressed: () => widget.onDownload!(online),
           icon: const Icon(Icons.download_rounded),
         ),
+      if (track != null && online == null && widget.onFileInfo != null)
+        IconButton(
+          tooltip: tr('文件信息'),
+          onPressed: () => widget.onFileInfo!(track),
+          icon: const Icon(Icons.info_outline_rounded),
+        ),
     ];
     return Column(
       crossAxisAlignment: center
@@ -286,17 +343,26 @@ class _FullPlayerState extends State<FullPlayer> {
           style: text.headlineMedium,
         ),
         const SizedBox(height: NekoSpace.xs),
-        Text(
-          [
-            track?.artist ?? '',
-            online?.album ?? '',
-            if (quality != null && quality.isNotEmpty) quality,
-          ].where((part) => part.isNotEmpty).join(' · '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: center ? TextAlign.center : TextAlign.start,
-          style: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
-        ),
+        // 本地文件可能没写歌手，不留一行空的
+        if (media == null || byline.isNotEmpty)
+          Text(
+            byline,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: center ? TextAlign.center : TextAlign.start,
+            style: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
+          ),
+        if (media != null) ...[
+          const SizedBox(height: NekoSpace.xs),
+          for (final line in [media.name, mediaSummary(media)])
+            Text(
+              line,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: center ? TextAlign.center : TextAlign.start,
+              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            ),
+        ],
         const SizedBox(height: NekoSpace.sm),
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -515,6 +581,9 @@ class _LyricsViewState extends State<LyricsView> {
     if (lyrics.isEmpty) {
       if (controller.lyricLoading) return Center(child: Text(tr('正在找歌词…')));
       final editable = controller.canEditLyrics;
+      final track = controller.current;
+      final maker = LyricMaker.instance;
+      if (track != null && maker != null && maker.supported) return _emptyWithMaker(track, maker, editable);
       return EmptyState(
         icon: Icons.lyrics_outlined,
         title: tr('暂无歌词'),
@@ -538,6 +607,40 @@ class _LyricsViewState extends State<LyricsView> {
       ],
     );
   }
+
+  /// 没有歌词，但可以在本机听声音生成一份。
+  Widget _emptyWithMaker(Track track, LyricMaker maker, bool editable) => ListenableBuilder(
+    listenable: maker,
+    builder: (context, _) {
+      final job = maker.jobFor(lyricKey(track));
+      final makes = !isInstrumentalTitle(track.title);
+      return EmptyState(
+        icon: Icons.lyrics_outlined,
+        title: tr('暂无歌词'),
+        description: makes
+            ? tr('唱歌比说话难认，错字会比较多，可以自己改')
+            : editable
+            ? tr('没有找到这个视频的歌词，可以自己粘贴一份。')
+            : tr('这首应该是纯音乐。'),
+        action: job != null
+            ? LyricJobProgress(maker: maker, job: job)
+            : Wrap(
+                spacing: NekoSpace.sm,
+                runSpacing: NekoSpace.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (makes)
+                    FilledButton.tonalIcon(
+                      onPressed: () => unawaited(requestLyrics(context, maker, LyricJob(track))),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: Text(tr('生成歌词（实验）')),
+                    ),
+                  if (editable) OutlinedButton(onPressed: () => editLyrics(context, controller), child: Text(tr('添加歌词'))),
+                ],
+              ),
+      );
+    },
+  );
 
   Widget _lyricLines(BuildContext context, List<LyricLine> lyrics) {
     while (keys.length < lyrics.length) {

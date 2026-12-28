@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_corner">20dp</dimen>
+    <color name="widget_surface">#FFFBFAFD</color>
+    <color name="widget_entry">#FFF1EFF5</color>
+    <color name="widget_entry_pressed">#FFE2DEE9</color>
+    <color name="widget_text">#FF1D1B20</color>
+    <color name="widget_accent">#FFD33563</color>
+</resources>

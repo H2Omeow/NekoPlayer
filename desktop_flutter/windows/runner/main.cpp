@@ -1,6 +1,5 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
-#include <shlobj.h>
 #include <shobjidl.h>
 #include <windows.h>
 
@@ -8,7 +7,9 @@
 #include <string>
 
 #include "crash_handler.h"
+#include "data_folder.h"
 #include "flutter_window.h"
+#include "hotfix.h"
 #include "utils.h"
 
 namespace {
@@ -19,14 +20,9 @@ namespace {
 // size) when the user prefers that. The renderer has to be chosen before the
 // engine starts, so it is read here.
 bool PreferImpellerRenderer() {
-  PWSTR root = nullptr;
-  if (FAILED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &root)) ||
-      root == nullptr) {
-    if (root != nullptr) ::CoTaskMemFree(root);
-    return false;
-  }
-  const std::wstring path = std::wstring(root) + L"\\NekoPlayer\\renderer";
-  ::CoTaskMemFree(root);
+  const std::wstring folder = LocalDataFolder();
+  if (folder.empty()) return false;
+  const std::wstring path = folder + L"\\renderer";
   HANDLE file = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
                               nullptr);
@@ -43,6 +39,8 @@ bool PreferImpellerRenderer() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  UsePortableDataFolder();
+  hotfix::WaitForPreviousProcess();
   crash_handler::Install();
   ::SetCurrentProcessExplicitAppUserModelID(L"top.nekoh2o.nekoplayer");
 
@@ -66,7 +64,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-  flutter::DartProject project(L"data");
+  const std::wstring patch = hotfix::Select();
+  flutter::DartProject project = patch.empty()
+      ? flutter::DartProject(L"data")
+      : flutter::DartProject(L"data\\flutter_assets", L"data\\icudtl.dat", patch);
   if (!PreferImpellerRenderer()) {
     project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
   }
@@ -83,6 +84,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::LoadWindowSize(&size.width, &size.height, &maximized);
   window.SetInitialMaximized(maximized);
   if (!window.Create(L"NekoPlayer", origin, size)) {
+    // The engine refused the hotfix. Every start counts, so this ends with the installed version.
+    if (!patch.empty()) hotfix::StartAgain();
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

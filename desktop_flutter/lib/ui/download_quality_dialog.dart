@@ -8,10 +8,14 @@ class DownloadQualityDialog extends StatefulWidget {
     super.key,
     required this.load,
     this.requiresConfirmation = false,
+    this.verified = true,
   });
 
   final Future<List<AudioQuality>> Function(bool Function() accept) load;
   final bool requiresConfirmation;
+
+  /// 列出来的音质都查过能下；Cit 的没查，下载时才知道。
+  final bool verified;
 
   @override
   State<DownloadQualityDialog> createState() => _DownloadQualityDialogState();
@@ -74,7 +78,9 @@ class _DownloadQualityDialogState extends State<DownloadQualityDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              tr('按当前账号逐项检查完整音源，不会下载音频。开始下载时会再次验证权限，不会用试听或低音质冒充。'),
+              widget.verified
+                  ? tr('按当前账号逐项检查完整音源，不会下载音频。开始下载时会再次验证权限，不会用试听或低音质冒充。')
+                  : tr('这首歌从 Cit 下载，开始下载时才知道有没有这种音质。'),
               style: small,
             ),
             const SizedBox(height: 16),

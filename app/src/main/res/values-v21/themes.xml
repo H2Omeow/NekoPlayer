@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 界面本来就是深色的。系统的「强制深色」会把白色的播放按钮之类反成黑色，声明不要替我们反色。 -->
+    <style name="Theme.NekoPlayer" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:isLightTheme" tools:targetApi="29">false</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+    </style>
+</resources>

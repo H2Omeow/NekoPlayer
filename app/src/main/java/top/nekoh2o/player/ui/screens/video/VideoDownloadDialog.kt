@@ -61,7 +61,8 @@ fun VideoDownloadDialog(
                 Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Option(tr("视频"), null, choice.video) { choice = choice.copy(video = it) }
                 Option(tr("音频"), null, choice.audio) { choice = choice.copy(audio = it) }
-                Option(tr("弹幕"), tr("存成 ASS 字幕，多数播放器会自动加载"), choice.danmaku) { choice = choice.copy(danmaku = it) }
+                Option(tr("字幕"), tr("有字幕就存成 SRT 文件，没有就跳过"), choice.subtitles) { choice = choice.copy(subtitles = it) }
+                Option(tr("弹幕"), tr("存成 ASS 文件，多数播放器会当字幕自动加载"), choice.danmaku) { choice = choice.copy(danmaku = it) }
                 HorizontalDivider(Modifier.padding(vertical = NekoSpace.xs))
                 val both = choice.video && choice.audio
                 Option(

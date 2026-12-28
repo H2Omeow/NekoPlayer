@@ -30,7 +30,7 @@ internal object SleepTimer {
         job = scope.launch {
             delay(minutes * 60_000L)
             PlaybackService.pause()
-            VideoNow.session?.core?.pause()
+            VideoNow.core?.pause()
             _minutes.value = 0
             fired.tryEmit(Unit)
         }

@@ -1,5 +1,6 @@
 package top.nekoh2o.player.playback
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import top.nekoh2o.player.data.model.LyricLine
@@ -22,8 +23,14 @@ object FloatingLyricState {
     /** 悬浮窗开着没有。 */
     val enabled = MutableStateFlow(false)
 
-    /** 正在送歌词过来的界面。 */
-    var feeder: Any? = null
+    /** 让悬浮窗回到一开始的位置。 */
+    val resetPosition = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** 界面在的时候，由它给出正在放的歌的歌词。 */
+    var feeder: (() -> List<LyricLine>)? = null
+
+    /** 在界面以外的地方（控制中心）开关了，界面上的开关跟着变。 */
+    val switched = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
     fun setEnabled(v: Boolean) {
         enabled.value = v

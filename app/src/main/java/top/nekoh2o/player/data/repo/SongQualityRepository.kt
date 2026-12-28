@@ -9,6 +9,7 @@ import kotlinx.serialization.json.*
 import top.nekoh2o.player.data.model.Song
 import top.nekoh2o.player.data.net.*
 import top.nekoh2o.player.data.plugins.reachableSong
+import top.nekoh2o.player.playback.UnplayableSongException
 import java.io.IOException
 
 data class AudioQuality(val id: String, val label: String, val rank: Int, val size: Long = 0, val hash: String = "")
@@ -17,7 +18,8 @@ data class ResolvedAudio(val quality: AudioQuality, val url: String, val headers
 /** Discovers the track's formats, then checks the current account's actual URL entitlement. */
 class SongQualityRepository internal constructor(
     private val discovery: (suspend (Song, Boolean) -> List<AudioQuality>)?,
-    private val urlResolver: (suspend (Song, AudioQuality, Boolean) -> ResolvedAudio?)?
+    private val urlResolver: (suspend (Song, AudioQuality, Boolean) -> ResolvedAudio?)?,
+    private val cit: CitSource = CitSource.shared
 ) {
     constructor() : this(null, null)
     private val native get() = ApiFactory.nativeMusic
@@ -42,7 +44,28 @@ class SongQualityRepository internal constructor(
     /** 内置音源停了的歌改问官方；测试里给了假接口的不用。 */
     private suspend fun reachable(song: Song) = if (discovery == null) reachableSong(song) else song
 
+    /** Cit 取不到时照官方的放，不会因为赞赏过期就放不了；只有次数用完时等一等再说。 */
+    private suspend fun viaCit(
+        song: Song, preferred: String, exact: Boolean, prefix: String = "", official: suspend (Song, String) -> ResolvedAudio?
+    ): ResolvedAudio {
+        val reason = try {
+            val audio = cit.resolve(song, preferred, exact)
+            return audio.copy(quality = audio.quality.copy(id = prefix + audio.quality.id))
+        } catch (e: UnplayableSongException) { e }
+        val audio = try { official(song.copy(via = null), CitSource.officialQuality(preferred)) }
+        catch (e: CancellationException) { throw e }
+        // 官方那边也说放不了：放列表时直接换下一首
+        catch (_: UnplayableSongException) { throw reason }
+        catch (e: Exception) { throw IOException(reason.message, e) }
+        // 两边都不行，说 Cit 的原因：歌是从那里点的
+        if (audio == null) throw reason
+        cit.fellBack(reason.message.orEmpty())
+        return audio
+    }
+
     suspend fun resolvePlayback(original: Song, preferred: String): ResolvedAudio? {
+        // 和官方的不是同一个文件，缓存要分开存，不然两边各一半会拼坏
+        if (CitSource.handles(original)) return viaCit(original, preferred, false, "cit-", ::resolvePlayback)
         val song=reachable(original)
         val choices=candidates(song,false)
         val mapped=if (discovery == null && top.nekoh2o.player.data.plugins.PluginStore.isPluginSource(song.source))
@@ -59,6 +82,8 @@ class SongQualityRepository internal constructor(
     }
 
     suspend fun downloadable(original: Song): List<AudioQuality> = coroutineScope {
+        // 每问一种音质都算全站的次数，所以全列出来，真下载时才取一次
+        if (CitSource.handles(original)) return@coroutineScope CitSource.qualities
         val song=reachable(original)
         val candidates=candidates(song,true)
         val slots=Semaphore(3)
@@ -67,6 +92,7 @@ class SongQualityRepository internal constructor(
     }
 
     suspend fun resolveDownload(original: Song, id: String): ResolvedAudio? {
+        if (CitSource.handles(original)) return viaCit(original, id, true, official = ::resolveDownload)
         val song=reachable(original)
         val choices=candidates(song,true)
         val choice=choices.firstOrNull { it.id==id } ?: choices.firstOrNull { it.id==preferredFor(song.source,id) } ?:return null
@@ -113,6 +139,9 @@ class SongQualityRepository internal constructor(
         internal val kgLabels=linkedMapOf("128" to (tr("标准 128k") to 0),"320" to (tr("高品质 320k") to 2),"flac" to (tr("无损 FLAC") to 3),
             "high" to ("Hi-Res" to 4),"viper_atmos" to (tr("全景声") to 5),"viper_tape" to (tr("蝰蛇磁带") to 5),
             "viper_clear" to (tr("蝰蛇超清") to 6),"super" to (tr("超清母带") to 7))
+        /** 音质编号给人看的名字。 */
+        internal fun labelOf(id: String): String = ncLevels.indexOf(id).takeIf { it >= 0 }?.let { ncLabels[it] }
+            ?: kgLabels[id]?.first ?: top.nekoh2o.player.data.plugins.pluginQuality(id).label
         internal fun preferredFor(source: String, preferred: String): String = if (source.startsWith("animemusic-")) mapOf(
             "standard" to "128k", "higher" to "192k", "exhigh" to "320k", "lossless" to "flac", "hires" to "hires"
         )[preferred] ?: preferred else if(source!="kugou") preferred else mapOf(

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,10 @@ import 'package:nekoplayer_desktop/video/bili_subtitles.dart';
 import 'package:nekoplayer_desktop/video/video_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nekoplayer_desktop/asr/lyric_maker.dart';
+import 'package:nekoplayer_desktop/extensions/app_extension.dart';
+
+import 'asr_fakes.dart';
 import 'video_fakes.dart';
 
 Map<String, dynamic> _track(String language, String name, {int translated = 0}) => {
@@ -187,6 +193,27 @@ void main() {
       expect(find.text('英文二'), findsOneWidget);
     });
 
+    testWidgets('保存字幕：没在显示就存最合适的那份', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('neko-srt-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final before = FileSelectorPlatform.instance;
+      addTearDown(() => FileSelectorPlatform.instance = before);
+      final picker = _Picker(folder.path);
+      FileSelectorPlatform.instance = picker;
+      await open(tester);
+      await hover(tester, find.byIcon(Icons.closed_caption_off_outlined));
+      await tester.tap(find.text('保存字幕'));
+      final file = File('${folder.path}/out.srt');
+      for (var step = 0; step < 400 && find.textContaining('字幕已保存').evaluate().isEmpty; step++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      expect(picker.suggested, endsWith('.zh-CN.srt'));
+      expect(file.readAsStringSync(), allOf(startsWith('1\n00:00:'), contains('中文一')));
+      expect(find.text('字幕已保存：out.srt'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('没取到和没有字幕分得清，点一下重试', (tester) async {
       client.routes['/x/v2/dm/view'] = (_) => throw const BiliException('网络不好');
       final hub = await open(tester);
@@ -200,6 +227,48 @@ void main() {
       await tester.pump();
       expect(hub.session!.subtitlesFailed, isFalse);
       expect(find.byIcon(Icons.closed_caption_off_outlined), findsNothing);
+    });
+
+    testWidgets('没有字幕时可以生成，做好就显示；下次打开直接能用', (tester) async {
+      client.routes['/x/v2/dm/view'] = (_) => _list([]);
+      final extension = FakeExtension(ExtensionStage.absent);
+      final maker = FakeMaker(extension);
+      addTearDown(maker.dispose);
+      final hub = await open(tester);
+      final key = lyricKey(hub.session!.asTrack!);
+      await hover(tester, find.byIcon(Icons.closed_caption_off_outlined));
+      await tester.tap(find.text('生成字幕'));
+      await tester.pumpAndSettle();
+      expect(find.text('生成字幕要先下载扩展'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '下载'));
+      // 查剩余空间要真的读磁盘，界面走假时钟，两边交替推进
+      for (var step = 0; step < 200 && extension.downloads == 0; step++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect((extension.downloads, maker.jobFor(key)?.running), (1, false));
+      extension.go(ExtensionStage.installed);
+      await tester.pump();
+      await tester.pump();
+      expect(maker.jobFor(key)!.running, isTrue);
+      maker.answer.complete(const [SubtitleCue(1, 5, '前面的话'), SubtitleCue(18, 24, '听出来的话')]);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('听出来的话'), findsOneWidget);
+      expect((store.settings.subtitles, hub.session!.subtitle?.name), (true, '自动生成，可能有错'));
+      await tester.pumpWidget(const SizedBox());
+
+      final again = await open(tester);
+      expect(again.session!.subtitle?.name, '自动生成，可能有错');
+      expect(find.text('听出来的话'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+
+      // B 站有字幕时先用 B 站的
+      client.routes['/x/v2/dm/view'] = (_) => _list([_track('ai-zh', '中文（自动生成）')]);
+      final official = await open(tester);
+      expect(official.session!.subtitle?.name, '中文（自动生成）');
     });
 
     testWidgets('显示正放到哪一段，点别的段跳过去', (tester) async {
@@ -223,4 +292,19 @@ void main() {
       }
     });
   });
+}
+
+class _Picker extends FileSelectorPlatform {
+  _Picker(this.folder);
+  final String folder;
+  String? suggested;
+
+  @override
+  Future<FileSaveLocation?> getSaveLocation({
+    List<XTypeGroup>? acceptedTypeGroups,
+    SaveDialogOptions options = const SaveDialogOptions(),
+  }) async {
+    suggested = options.suggestedName;
+    return FileSaveLocation('$folder/out.srt');
+  }
 }

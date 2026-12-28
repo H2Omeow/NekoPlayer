@@ -2,6 +2,10 @@ package top.nekoh2o.player.data.repo
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.nekoh2o.player.data.model.DownloadedSong
@@ -16,6 +20,10 @@ object DownloadIndex {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private lateinit var prefs: SharedPreferences
     private val songs = java.util.concurrent.ConcurrentHashMap<String, DownloadedSong>()
+
+    private val _changes = MutableStateFlow(0)
+    /** 每次增减都加一：后台自动清理删了歌，列表也要跟着变。 */
+    val changes: StateFlow<Int> = _changes.asStateFlow()
 
     @Synchronized fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences("download_index", Context.MODE_PRIVATE)
@@ -80,6 +88,7 @@ object DownloadIndex {
             )
         }
         prefs.edit().putString("entries", json.encodeToString(list)).apply()
+        _changes.update { it + 1 }
     }
 
     /** 避免 Song 的嵌套序列化依赖，用扁平化的替代类型。 */

@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../i18n/tr.dart';
 import 'bili_episodes.dart';
+import 'bili_find.dart';
+import 'bili_live.dart';
 import 'bili_mine.dart';
 import 'bili_player_api.dart';
 import 'bili_replies.dart';
@@ -135,6 +137,7 @@ class BiliDanmaku {
     required this.color,
     required this.content,
     this.weight = 1,
+    this.gradient = false,
   });
 
   final int progressMs;
@@ -143,6 +146,9 @@ class BiliDanmaku {
   final int color;
   final String content;
   final int weight;
+
+  /// 大会员渐变色。
+  final bool gradient;
 }
 
 class BiliPlaySource {
@@ -271,12 +277,16 @@ class BiliAccount {
     this.name = '',
     this.face = '',
     this.isLogin = false,
+    this.vip = false,
   });
 
   final int mid;
   final String name;
   final String face;
   final bool isLogin;
+
+  /// 大会员；发动图、渐变色弹幕要用。
+  final bool vip;
 
   static const guest = BiliAccount();
 }
@@ -326,6 +336,7 @@ class BiliException implements Exception {
   String toString() => message;
 }
 
+const biliUserAgent = _userAgent;
 const _userAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -339,6 +350,7 @@ class BiliSession {
   static const _keyMid = 'bili_mid';
   static const _keyName = 'bili_name';
   static const _keyFace = 'bili_face';
+  static const _keyVip = 'bili_vip';
   static const _keyDevice = 'bili_device_cookie';
 
   SharedPreferences? _prefs;
@@ -359,6 +371,7 @@ class BiliSession {
       name: _prefs!.getString(_keyName) ?? '',
       face: _prefs!.getString(_keyFace) ?? '',
       isLogin: (_prefs!.getString(_keyCookie) ?? '').isNotEmpty,
+      vip: _prefs!.getBool(_keyVip) ?? false,
     );
     _changes.add(account);
   }
@@ -391,6 +404,7 @@ class BiliSession {
     await _prefs!.setInt(_keyMid, next.mid);
     await _prefs!.setString(_keyName, next.name);
     await _prefs!.setString(_keyFace, next.face);
+    await _prefs!.setBool(_keyVip, next.vip);
     account = next;
     _changes.add(account);
   }
@@ -450,6 +464,7 @@ class BiliSession {
     await _prefs!.remove(_keyMid);
     await _prefs!.remove(_keyName);
     await _prefs!.remove(_keyFace);
+    await _prefs!.remove(_keyVip);
     account = BiliAccount.guest;
     _changes.add(account);
   }
@@ -480,6 +495,8 @@ class BiliClient {
   late final BiliSpaceApi space = BiliSpaceApi(this);
   late final BiliMineApi mine = BiliMineApi(this);
   late final BiliSuggestApi suggest = BiliSuggestApi(this);
+  late final BiliLiveApi live = BiliLiveApi(this);
+  late final BiliFindApi find = BiliFindApi(this);
 
   String _mixinKey = '';
   String _followingOffset = '';
@@ -515,6 +532,7 @@ class BiliClient {
             name: (data['uname'] as String?) ?? '',
             face: normalizeUrl((data['face'] as String?) ?? ''),
             isLogin: data['isLogin'] == true,
+            vip: asInt(data['vipStatus']) == 1,
           ),
         );
       }
@@ -523,12 +541,12 @@ class BiliClient {
     }
   }
 
-  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank'}) async {
+  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank', int duration = 0}) async {
     if (keyword.trim().isEmpty) return const [];
     final url =
         'https://api.bilibili.com/x/web-interface/wbi/search/type'
         '?search_type=video&keyword=${Uri.encodeQueryComponent(keyword)}'
-        '&page=$page&order=$order';
+        '&page=$page&order=$order${duration > 0 ? '&duration=$duration' : ''}';
     final body = await getJson(url, signed: true);
     final data = body['data'];
     if (data is! Map) throw const BiliException('搜索无结果');
@@ -654,30 +672,6 @@ class BiliClient {
       default:
         return BiliQrPoll(BiliQrState.expired, message: '登录失败（$code）');
     }
-  }
-
-  Future<bool> postDanmaku({
-    required int cid,
-    required int aid,
-    required String content,
-    required int progressMs,
-    int mode = 1,
-    int fontSize = 25,
-    int color = 0xFFFFFF,
-  }) async {
-    await postAction('https://api.bilibili.com/x/v2/dm/post', {
-      'type': '1',
-      'oid': '$cid',
-      'aid': '$aid',
-      'msg': content,
-      'progress': '$progressMs',
-      'mode': '$mode',
-      'fontsize': '$fontSize',
-      'color': '$color',
-      'pool': '0',
-      'rnd': '${DateTime.now().microsecondsSinceEpoch}',
-    });
-    return true;
   }
 
   /// 当前账号是否已点赞/投币/收藏该视频；未登录时返回全空状态。
@@ -840,7 +834,43 @@ class BiliClient {
   /// 而不是把限流、参数错误、网络错误一律说成「请先登录」。
   ///
   /// 返回响应里的 `data`（没有就是空表）。
-  Future<Map<String, dynamic>> postAction(String url, Map<String, String> data, {Set<int> alsoOk = const {}}) async {
+  Future<Map<String, dynamic>> postAction(String url, Map<String, String> data, {Set<int> alsoOk = const {}}) async =>
+      _dataOf(await _post(Uri.parse(url), form: {...data, 'csrf': _requireCsrf()}, alsoOk: alsoOk));
+
+  /// 有的接口把结果写在 message 里（直播弹幕被拦下来时）。
+  Future<String> postForMessage(String url, Map<String, String> data) async {
+    final body = await _post(Uri.parse(url), form: {...data, 'csrf': _requireCsrf()});
+    return asText(body['message']).isEmpty ? asText(body['msg']) : asText(body['message']);
+  }
+
+  /// 正文是 JSON 的写操作，csrf 放在地址里。
+  Future<Map<String, dynamic>> postJson(String url, Map<String, Object?> data) async => _dataOf(
+    await _post(Uri.parse(url).replace(queryParameters: {'csrf': _requireCsrf()}), json: jsonEncode(data)),
+  );
+
+  static Map<String, dynamic> _dataOf(Map<Object?, Object?> body) {
+    final result = body['data'];
+    return result is Map ? Map<String, dynamic>.from(result) : const {};
+  }
+
+  Future<Map<Object?, Object?>> _post(
+    Uri uri, {
+    Map<String, String>? form,
+    String? json,
+    Set<int> alsoOk = const {},
+  }) async {
+    await _ensureDeviceCookie();
+    final response = await _send(uri, signed: false, method: 'POST', form: form, json: json, withDevice: true);
+    return _accept(response, alsoOk);
+  }
+
+  /// 带一个文件的写操作；[cancel] 能中途断开。
+  Future<Map<String, dynamic>> postFile(
+    String url,
+    Map<String, String> data, {
+    required BiliFile file,
+    BiliCancel? cancel,
+  }) async {
     final csrf = _requireCsrf();
     await _ensureDeviceCookie();
     final response = await _send(
@@ -848,8 +878,18 @@ class BiliClient {
       signed: false,
       method: 'POST',
       form: {...data, 'csrf': csrf},
+      file: file,
+      cancel: cancel,
       withDevice: true,
     );
+    return _dataOf(_accept(response, const {}));
+  }
+
+  /// 给地址加上签名；签名拿不到时原样返回，服务器要是不收会说明原因。
+  Future<String> signUrl(String url) async => (await _signed(Uri.parse(url))).toString();
+
+  /// 业务码不对时抛 [BiliException]，对的时候返回整个响应。
+  static Map<Object?, Object?> _accept(_BiliResponse response, Set<int> alsoOk) {
     Object? decoded;
     try {
       decoded = jsonDecode(response.body);
@@ -858,10 +898,7 @@ class BiliClient {
     }
     if (decoded is! Map) throw const BiliException('B 站返回了无法识别的内容');
     final code = (decoded['code'] as num?)?.toInt() ?? -1;
-    if (code == 0 || alsoOk.contains(code)) {
-      final result = decoded['data'];
-      return result is Map ? Map<String, dynamic>.from(result) : const {};
-    }
+    if (code == 0 || alsoOk.contains(code)) return decoded;
     final message = (decoded['message'] as String?) ?? '';
     throw BiliException(message.isEmpty ? '操作失败（$code）' : message, code);
   }
@@ -932,11 +969,15 @@ class BiliClient {
     required bool signed,
     String method = 'GET',
     Map<String, String>? form,
+    String? json,
     bool binary = false,
     bool withDevice = false,
     bool withLogin = true,
+    BiliFile? file,
+    BiliCancel? cancel,
   }) async {
     final request = await _client.openUrl(method, uri).timeout(patience, onTimeout: () => throw _tooSlow);
+    cancel?.attach(request.abort);
     request.followRedirects = false;
     _baseHeaders.forEach(request.headers.set);
     if (withLogin) _cookieHeaders.forEach(request.headers.set);
@@ -945,14 +986,24 @@ class BiliClient {
       final login = _session.cookieHeader;
       request.headers.set('Cookie', login.isEmpty ? device : '$login; $device');
     }
-    if (form != null) {
+    if (file != null) {
+      final (type, body) = file.encode(form ?? const {});
+      request.headers.contentType = type;
+      request.contentLength = body.length;
+      request.add(body);
+    } else if (form != null) {
       final payload = form.entries
           .map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
           .join('&');
       request.headers.contentType = ContentType('application', 'x-www-form-urlencoded');
       request.write(payload);
+    } else if (json != null) {
+      request.headers.contentType = ContentType.json;
+      request.add(utf8.encode(json));
     }
-    final response = await request.close().timeout(patience, onTimeout: () {
+    // 大图在慢的网络上要传很久
+    final wait = file == null ? patience : patience * 6;
+    final response = await request.close().timeout(wait, onTimeout: () {
       request.abort();
       throw _tooSlow;
     });
@@ -1009,6 +1060,47 @@ class BiliClient {
     } catch (_) {
       return _mixinKey;
     }
+  }
+}
+
+/// 随表单一起传的文件。
+class BiliFile {
+  const BiliFile({required this.field, required this.name, required this.mime, required this.bytes});
+
+  final String field;
+  final String name;
+  final String mime;
+  final List<int> bytes;
+
+  (ContentType, List<int>) encode(Map<String, String> fields) {
+    final boundary = '----NekoPlayer${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    final head = StringBuffer();
+    for (final entry in fields.entries) {
+      head.write('--$boundary\r\nContent-Disposition: form-data; name="${entry.key}"\r\n\r\n${entry.value}\r\n');
+    }
+    head.write('--$boundary\r\nContent-Disposition: form-data; name="$field"; filename="$name"\r\nContent-Type: $mime\r\n\r\n');
+    return (
+      ContentType('multipart', 'form-data', parameters: {'boundary': boundary}),
+      [...utf8.encode('$head'), ...bytes, ...utf8.encode('\r\n--$boundary--\r\n')],
+    );
+  }
+}
+
+/// 取消正在进行的上传。
+class BiliCancel {
+  bool _cancelled = false;
+  void Function()? _abort;
+
+  bool get cancelled => _cancelled;
+
+  void attach(void Function() abort) {
+    _abort = abort;
+    if (_cancelled) abort();
+  }
+
+  void cancel() {
+    _cancelled = true;
+    _abort?.call();
   }
 }
 
@@ -1341,6 +1433,7 @@ BiliDanmaku? _parseDanmakuElem(List<int> bytes) {
   var color = 0xFFFFFF;
   var weight = 1;
   var content = '';
+  var colorful = 0;
   final reader = _ProtoReader(bytes);
   while (!reader.done) {
     final tag = reader.varint();
@@ -1359,11 +1452,13 @@ BiliDanmaku? _parseDanmakuElem(List<int> bytes) {
         content = utf8.decode(reader.lengthDelimited(), allowMalformed: true);
       case 9:
         weight = reader.varint();
+      case 24 when wire == 0:
+        colorful = reader.varint();
       default:
         reader.skip(wire);
     }
   }
-  if (mode >= 7 && mode <= 9) return null; // 高级/代码弹幕本期不支持
+  if (mode == 8 || mode == 9) return null; // 代码弹幕是一段程序，不支持
   return BiliDanmaku(
     progressMs: progress,
     mode: mode,
@@ -1371,6 +1466,7 @@ BiliDanmaku? _parseDanmakuElem(List<int> bytes) {
     color: color,
     content: content,
     weight: weight,
+    gradient: colorful == 60001,
   );
 }
 

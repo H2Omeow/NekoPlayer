@@ -26,7 +26,7 @@ internal suspend fun PointerInputScope.detectVideoGestures(
     boostEnabled: () -> Boolean,
     dragEnabled: () -> Boolean,
     onTap: () -> Unit,
-    onDoubleTap: (Offset) -> Unit,
+    onDoubleTap: () -> Unit,
     onBoostStart: () -> Unit,
     onBoostEnd: () -> Unit,
     onDragStart: (Offset) -> Unit,
@@ -40,7 +40,7 @@ internal suspend fun PointerInputScope.detectVideoGestures(
         when (awaitPress(down, if (boostEnabled()) longPressMillis else null, dragEnabled)) {
             PressResult.UP -> {
                 if (secondTap) {
-                    onDoubleTap(down.position)
+                    onDoubleTap()
                     return@awaitEachGesture
                 }
                 val next = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }

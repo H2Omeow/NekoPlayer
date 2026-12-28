@@ -3,7 +3,7 @@
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
-#include <shlobj.h>
+#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <string>
 #include <utility>
+
+#include "data_folder.h"
 
 #ifndef NEKO_NO_WEBVIEW2
 #include <wrl.h>
@@ -142,17 +144,6 @@ struct LyricsView::State : std::enable_shared_from_this<LyricsView::State> {
     return found;
   }
 
-  static std::wstring UserDataFolder() {
-    PWSTR root = nullptr;
-    std::wstring folder;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &root)) && root != nullptr) {
-      folder = std::wstring(root) + L"\\NekoPlayer\\WebView2";
-      SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
-    }
-    if (root != nullptr) CoTaskMemFree(root);
-    return folder;
-  }
-
   void Emit(const char* type, const std::string& message) {
     channel->InvokeMethod("event", std::make_unique<EncodableValue>(EncodableMap{
         {EncodableValue("sessionId"), EncodableValue(session_id)},
@@ -204,7 +195,7 @@ struct LyricsView::State : std::enable_shared_from_this<LyricsView::State> {
       return;
     }
     std::weak_ptr<State> weak = shared_from_this();
-    const std::wstring data_folder = UserDataFolder();
+    const std::wstring data_folder = LocalDataFolder(L"WebView2");
     const HRESULT started = CreateCoreWebView2EnvironmentWithOptions(
         nullptr, data_folder.empty() ? nullptr : data_folder.c_str(), nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(

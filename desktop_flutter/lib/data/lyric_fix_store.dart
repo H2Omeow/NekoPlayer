@@ -51,6 +51,11 @@ class LyricFixStore {
 
   void setChoice(String key, LyricChoice choice) => _update(key, {...?_entries[key], 'choice': choice.name});
 
+  /// 不再指定来源，按默认的先后来。
+  void clearChoice(String key) {
+    if (_entries[key]?['choice'] != null) _update(key, {..._entries[key]!}..remove('choice'));
+  }
+
   /// 传 null 就是不要本机的修正了。保存修正时，原来的提前或延后已经算在里面，选过的来源也不再算数。
   void setCorrection(String key, SongLyric? lyric) =>
       _update(key, lyric == null ? const {} : {'lyric': lyric.lyric, 'translation': lyric.translation});

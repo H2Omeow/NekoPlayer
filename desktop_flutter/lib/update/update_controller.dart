@@ -13,6 +13,8 @@ import '../data/preferences_file.dart';
 import '../diagnostics/app_info.dart';
 import '../diagnostics/crash_guard.dart';
 import '../diagnostics/crash_log.dart';
+import 'hotfix.dart';
+import 'hotfix_state.dart';
 import 'update_checker.dart';
 import 'update_installer.dart';
 import 'update_task.dart';
@@ -76,15 +78,28 @@ class UpdateController extends ChangeNotifier {
     UpdateDownloadTransport? downloadTransport,
     Future<Directory> Function()? directory,
     Future<void> Function()? quit,
+    HotfixRuntime? hotfix,
+    Future<void> Function()? relaunch,
     String currentVersion = appVersion,
   }) : _store = store,
        _checker = checker ?? UpdateChecker(currentVersion: currentVersion),
+       _quit = quit ?? _quitForUpdate,
+       _relaunch = relaunch ?? relaunchAfterExit,
        currentVersion = normalizeVersion(currentVersion) {
+    if (hotfix ?? HotfixRuntime.current case final runtime?) {
+      this.hotfix = HotfixController(
+        runtime: runtime,
+        checker: _checker,
+        sources: () => downloadSources,
+        currentVersion: this.currentVersion,
+        transport: downloadTransport,
+      );
+    }
     task = UpdateTask(
       checker: _checker,
       sources: () => downloadSources,
       directory: directory ?? _updatesDirectory,
-      quit: quit ?? _quitForUpdate,
+      quit: _quit,
       currentVersion: this.currentVersion,
       installer: installer,
       transport: downloadTransport,
@@ -94,7 +109,13 @@ class UpdateController extends ChangeNotifier {
   final LibraryStore _store;
   final UpdateChecker _checker;
 
+  final Future<void> Function() _quit;
+  final Future<void> Function() _relaunch;
+
   late final UpdateTask task;
+
+  /// 热更新；这份软件不支持时为 null。
+  HotfixController? hotfix;
 
   /// 当前版本号（不带构建号），如 `1.5.2`。
   final String currentVersion;
@@ -104,11 +125,18 @@ class UpdateController extends ChangeNotifier {
   Future<ReleaseInfo>? _fetching;
   Timer? _autoTimer;
   bool _checking = false;
+  bool _patching = false;
   bool _disposed = false;
 
   UpdatePreferences get preferences => _preferences;
   bool get autoCheck => _preferences.autoCheck;
   bool get checking => _checking;
+
+  /// 正在下载补丁。
+  bool get patching => _patching;
+
+  /// 「热更新」开关；还没问过用户时为 null。
+  bool? get hotfixChoice => _preferences.hotfix;
 
   /// 「更新源」设置：[updateSourceChoices] 之一。
   String get sourceChoice => _preferences.source;
@@ -135,6 +163,40 @@ class UpdateController extends ChangeNotifier {
     _preferences = _preferences.copyWith(autoCheck: value);
     _notify();
     await _save();
+  }
+
+  Future<void> setHotfix(bool value) async {
+    await load();
+    _preferences = _preferences.copyWith(hotfix: value);
+    _notify();
+    await _save();
+  }
+
+  /// 能热更新就把 [release] 的补丁下好，返回 true 表示下次启动时生效；返回 false 时走完整更新。
+  Future<bool> prepareHotfix(ReleaseInfo release) async {
+    await load();
+    final hotfix = this.hotfix;
+    if (hotfix == null || _disposed || hotfixChoice != true) return false;
+    _patching = true;
+    _notify();
+    try {
+      return await hotfix.prepare(release);
+    } finally {
+      _patching = false;
+      _notify();
+    }
+  }
+
+  /// 「立即重启」：新进程等这个退出以后再启动，不然会以为软件已经开着。
+  Future<bool> restart() async {
+    try {
+      await _relaunch();
+    } catch (failure) {
+      CrashLog.info('hotfix', 'cannot restart: $failure');
+      return false;
+    }
+    await _quit();
+    return true;
   }
 
   /// 切换更新源。选自定义镜像时要同时给出前缀（会校验并补结尾的 `/`），

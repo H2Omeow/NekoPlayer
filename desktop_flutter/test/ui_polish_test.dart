@@ -5,6 +5,8 @@ import 'package:nekoplayer_desktop/data/account_store.dart';
 import 'package:nekoplayer_desktop/ui/cloud_files_page.dart';
 import 'package:nekoplayer_desktop/ui/widgets/horizontal_shelf.dart';
 
+import 'cloud_fakes.dart';
+
 double _opacityOf(WidgetTester tester, String tooltip) => tester
     .widget<AnimatedOpacity>(
       find.ancestor(
@@ -63,17 +65,20 @@ void main() {
     expect(_opacityOf(tester, '向右滚动'), 0);
   });
 
-  testWidgets('云存储未登录时只给登录入口，不显示额度和上传', (tester) async {
+  testWidgets('云存储未登录时，自己的页面只给登录入口，不显示额度和上传', (tester) async {
     var loginTaps = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: CloudFilesPage(
           accounts: AccountStore(),
+          transfers: fakeTransfers(FakeCloudClient()),
           onLogin: () => loginTaps++,
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, '文件'));
+    await tester.pumpAndSettle();
 
     expect(find.text('登录后使用云存储'), findsOneWidget);
     expect(find.text('上传文件'), findsNothing);
@@ -92,10 +97,18 @@ void main() {
 
   testWidgets('从视频页打开的云存储没有登录回调时提示去设置里登录', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(home: CloudFilesPage(accounts: AccountStore())),
+      MaterialApp(
+        home: CloudFilesPage(
+          accounts: AccountStore(),
+          transfers: fakeTransfers(FakeCloudClient()),
+        ),
+      ),
     );
-    await tester.pump();
-
+    await tester.pumpAndSettle();
+    // 先停在公开文件库，同样说清楚去哪登录
+    expect(find.textContaining('设置 → 账号与同步'), findsOneWidget);
+    await tester.tap(find.widgetWithText(Tab, '文件'));
+    await tester.pumpAndSettle();
     expect(find.text('登录后使用云存储'), findsOneWidget);
     expect(find.textContaining('设置 → 账号与同步'), findsOneWidget);
     expect(find.text('登录 NekoPlayer 账号'), findsNothing);

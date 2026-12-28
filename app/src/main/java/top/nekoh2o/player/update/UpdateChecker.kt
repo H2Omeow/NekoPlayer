@@ -1,5 +1,6 @@
 package top.nekoh2o.player.update
 
+import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import top.nekoh2o.player.data.net.withModernRoots
 
 /**
  * 从哪里取更新：GitHub 直连，或「前缀 + 完整 GitHub 地址」形式的镜像站。
@@ -53,7 +55,9 @@ class UpdateChecker(
     private val client: OkHttpClient = defaultClient(),
     private val repoUrl: String = REPO_URL,
     private val apiUrl: String = LATEST_API,
-    private val rawBase: String = RAW_BASE
+    private val rawBase: String = RAW_BASE,
+    /** 安卓 4.4 要用单独编译的安装包。 */
+    private val kitkat: Boolean = Build.VERSION.SDK_INT in 1..20
 ) {
     @Serializable
     private data class Asset(
@@ -93,7 +97,7 @@ class UpdateChecker(
 
     suspend fun latest(source: UpdateSource = DIRECT): ReleaseInfo = withContext(Dispatchers.IO) {
         try {
-            parse(get(source.wrap(apiUrl), json = true)).copy(source = source)
+            parse(get(source.wrap(apiUrl), json = true), kitkat).copy(source = source)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -118,7 +122,7 @@ class UpdateChecker(
             notes = notes.trim(),
             pageUrl = "$repoUrl/releases/tag/$tag",
             publishedAt = "",
-            apkUrl = "$repoUrl/releases/download/$tag/NekoPlayer-$tag.apk",
+            apkUrl = if (kitkat) kitkatApk(tag) else "$repoUrl/releases/download/$tag/NekoPlayer-$tag.apk",
             apkSize = 0,
             source = source
         )
@@ -154,7 +158,7 @@ class UpdateChecker(
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
         private val TAG_IN_URL = Regex("/releases/tag/([^/?#]+)")
 
-        private fun defaultClient() = OkHttpClient.Builder()
+        private fun defaultClient() = OkHttpClient.Builder().withModernRoots()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)
@@ -171,11 +175,20 @@ class UpdateChecker(
             return if (t.endsWith("/")) t else "$t/"
         }
 
-        internal fun parse(body: String): ReleaseInfo {
+        /**
+         * 安卓 4.4 专用的安装包单独放在一个预发布里：2.0.0 及更早的版本会装最新发布里的第一个 .apk，
+         * 放在一起，所有人都可能装上它。
+         */
+        private fun kitkatApk(tag: String) = "$REPO_URL/releases/download/android4.4-$tag/NekoPlayer-$tag$KITKAT_SUFFIX"
+        private const val KITKAT_SUFFIX = "-android4.4.apk"
+
+        internal fun parse(body: String, kitkat: Boolean = false): ReleaseInfo {
             val r = json.decodeFromString<Release>(body)
             val version = r.tag.trim().removePrefix("v").removePrefix("V")
             if (version.isEmpty() || r.draft || r.prerelease) throw IOException("没有可用的正式版本")
-            val apk = r.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) && it.url.isNotEmpty() }
+            val apk = if (kitkat) Asset(url = kitkatApk(r.tag.trim())) else r.assets.firstOrNull {
+                it.name.endsWith(".apk", ignoreCase = true) && it.url.isNotEmpty() && !it.name.endsWith(KITKAT_SUFFIX, ignoreCase = true)
+            }
             return ReleaseInfo(
                 version = version,
                 title = r.name?.takeIf { it.isNotBlank() } ?: "NekoPlayer $version",

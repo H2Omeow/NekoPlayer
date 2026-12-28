@@ -32,6 +32,8 @@ data class BiliNavData(
     val face: String = "",
     val money: Double = 0.0,
     @SerialName("level_info") val level: BiliLevelInfo = BiliLevelInfo(),
+    /** 1 = 大会员在有效期内。 */
+    @SerialName("vipStatus") val vipStatus: Int = 0,
     @SerialName("wbi_img") val wbiImg: BiliWbiImg = BiliWbiImg()
 )
 
@@ -260,7 +262,7 @@ data class BiliReplyMember(
 )
 
 @Serializable
-data class BiliEmote(val url: String = "")
+data class BiliEmote(val url: String = "", @SerialName("gif_url") val gif: String = "")
 
 @Serializable
 data class BiliReplyPicture(
@@ -434,7 +436,9 @@ data class DanmakuItem(
     val fontSize: Int,
     val color: Int,
     val content: String,
-    val weight: Int = 0
+    val weight: Int = 0,
+    /** 大会员渐变彩色。 */
+    val colorful: Boolean = false
 )
 
 data class PlaySource(
@@ -455,7 +459,9 @@ data class BiliAccount(
     val mid: Long = 0,
     val name: String = "",
     val face: String = "",
-    val isLogin: Boolean = false
+    val isLogin: Boolean = false,
+    /** 大会员在有效期内。 */
+    val vip: Boolean = false
 )
 
 data class CommentItem(
@@ -476,6 +482,8 @@ data class CommentItem(
     val location: String = "",
     /** `[表情名]` → 图片地址。 */
     val emotes: Map<String, String> = emptyMap(),
+    /** 有动图版的表情 → 动图地址。 */
+    val animatedEmotes: Map<String, String> = emptyMap(),
     val pictures: List<BiliPicture> = emptyList(),
     val replyCount: Int = 0,
     /** 楼中楼预览，最多几条；完整列表另外取。 */

@@ -1,4 +1,5 @@
 #include "desktop_integration.h"
+#include "../../native/overlay_canvas.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,19 +7,17 @@
 #include <gio/gio.h>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 struct DesktopIntegration {
   FlMethodChannel* channel = nullptr;
   GtkWindow* main_window = nullptr;
   GtkWidget* lyrics_window = nullptr;
-  GtkWidget* lyric = nullptr;
-  GtkWidget* next_lyric = nullptr;
-  GtkWidget* lyric_title = nullptr;
-  GtkWidget* progress = nullptr;
-  GtkWidget* progress_time = nullptr;
-  GtkWidget* controls = nullptr;
-  GtkWidget* play_button = nullptr;
-  GtkWidget* progress_row = nullptr;
+  OverlayCanvas canvas;
+  std::vector<uint32_t> composed;
+  double lyrics_opacity = 1;
+  gboolean lyrics_visible = FALSE;
+  gboolean lyrics_locked = FALSE;
   GDBusConnection* bus = nullptr;
   GDBusNodeInfo* node = nullptr;
   guint owner = 0;
@@ -540,14 +539,22 @@ static gboolean lyrics_configure(GtkWidget* widget, GdkEventConfigure*, gpointer
 static gboolean lyrics_delete(GtkWidget* widget, GdkEvent*, gpointer data) {
   auto* self = static_cast<DesktopIntegration*>(data);
   gtk_widget_hide(widget);
+  self->lyrics_visible = FALSE;
+  self->canvas.Clear();
   fl_method_channel_invoke_method(self->channel, "overlayClosed", nullptr, nullptr, nullptr, nullptr);
   return TRUE;
 }
 
 static gboolean lyrics_press(GtkWidget* widget, GdkEventButton* event, gpointer data) {
   auto* self = static_cast<DesktopIntegration*>(data);
-  if (event->button == 1) {
-    if (event->type == GDK_2BUTTON_PRESS) {
+  if (event->button == 1 && event->type != GDK_3BUTTON_PRESS) {
+    const int factor = gtk_widget_get_scale_factor(widget);
+    const int button = self->canvas.ButtonAt(static_cast<int>(event->x * factor), static_cast<int>(event->y * factor));
+    if (button >= 0) {
+      // GTK 在双击消息之前还会再发一次单击，这里只认单击，连点两下就是两次
+      static const char* const names[] = {"previous", "toggle", "next"};
+      if (event->type == GDK_BUTTON_PRESS && button < 3) action(self, names[button]);
+    } else if (event->type == GDK_2BUTTON_PRESS) {
       action(self, "toggle");
     } else if (self->layer_shell && self->positioning) {
       // Layer-shell surfaces are positioned by margins, so GTK's native move
@@ -584,31 +591,114 @@ static gboolean lyrics_release(GtkWidget*, GdkEventButton* event, gpointer data)
   return FALSE;
 }
 
-static void lyrics_control(GtkButton* button, gpointer data) {
+// 位图放大多少倍：界面缩放乘上字体缩放（只调了字体 DPI 的桌面也要跟着变大）。
+static double text_scale(GtkWidget* widget) {
+  const double resolution = gdk_screen_get_resolution(gtk_widget_get_screen(widget));
+  return resolution > 0 ? CLAMP(resolution / 96, 1, 4) : 1;
+}
+
+static GdkMonitor* lyrics_monitor(DesktopIntegration* self) {
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(self->main_window));
+  for (GtkWidget* widget : {self->lyrics_window, GTK_WIDGET(self->main_window)}) {
+    GdkWindow* window = widget == nullptr ? nullptr : gtk_widget_get_window(widget);
+    GdkMonitor* monitor = window == nullptr ? nullptr : gdk_display_get_monitor_at_window(display, window);
+    if (monitor != nullptr) return monitor;
+  }
+  GdkMonitor* primary = gdk_display_get_primary_monitor(display);
+  return primary != nullptr ? primary : gdk_display_get_monitor(display, 0);
+}
+
+// Dart 按这里的倍数画图；width 是屏幕有多少像素宽。
+static FlValue* lyrics_metrics(DesktopIntegration* self) {
+  GtkWidget* widget = self->lyrics_window != nullptr ? self->lyrics_window : GTK_WIDGET(self->main_window);
+  int factor = gtk_widget_get_scale_factor(widget);
+  GdkRectangle area{0, 0, 1920, 1080};
+  GdkMonitor* monitor = lyrics_monitor(self);
+  if (monitor != nullptr) {
+    gdk_monitor_get_geometry(monitor, &area);
+    if (self->lyrics_window == nullptr) factor = gdk_monitor_get_scale_factor(monitor);
+  }
+  FlValue* metrics = fl_value_new_map();
+  fl_value_set_string_take(metrics, "scale", fl_value_new_float(std::max(1, factor) * text_scale(widget)));
+  fl_value_set_string_take(metrics, "width", fl_value_new_float(static_cast<double>(area.width) * std::max(1, factor)));
+  return metrics;
+}
+
+static void lyrics_rescaled(GObject*, GParamSpec*, gpointer data) {
   auto* self = static_cast<DesktopIntegration*>(data);
-  const auto* name = static_cast<const char*>(g_object_get_data(G_OBJECT(button), "neko-action"));
-  if (name != nullptr) action(self, name);
+  g_autoptr(FlValue) metrics = lyrics_metrics(self);
+  fl_method_channel_invoke_method(self->channel, "overlayScale", metrics, nullptr, nullptr, nullptr);
 }
 
-static void format_time(gint64 microseconds, char* out, size_t length) {
-  const gint64 seconds = std::max<gint64>(0, microseconds) / 1000000;
-  g_snprintf(out, length, "%lld:%02lld", static_cast<long long>(seconds / 60), static_cast<long long>(seconds % 60));
+static gboolean lyrics_draw(GtkWidget* widget, cairo_t* cr, gpointer data) {
+  auto* self = static_cast<DesktopIntegration*>(data);
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  cairo_set_source_rgba(cr, 0, 0, 0, 0);
+  cairo_paint(cr);
+  if (self->canvas.empty()) return TRUE;
+  self->composed.resize(static_cast<size_t>(self->canvas.width) * static_cast<size_t>(self->canvas.height));
+  self->canvas.Compose(self->composed.data());
+  cairo_surface_t* surface = cairo_image_surface_create_for_data(
+      reinterpret_cast<unsigned char*>(self->composed.data()), CAIRO_FORMAT_ARGB32,
+      self->canvas.width, self->canvas.height, self->canvas.width * 4);
+  const double factor = gtk_widget_get_scale_factor(widget);
+  cairo_surface_set_device_scale(surface, factor, factor);
+  cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+  cairo_set_source_surface(cr, surface, 0, 0);
+  cairo_paint_with_alpha(cr, self->lyrics_opacity);
+  // 画布还攥着这块内存的话，要先放开再还回去
+  cairo_set_source_rgba(cr, 0, 0, 0, 0);
+  cairo_surface_destroy(surface);
+  return TRUE;
 }
 
+static void apply_lyrics_lock(DesktopIntegration* self) {
+  if (self->lyrics_window == nullptr || !gtk_widget_get_realized(self->lyrics_window)) return;
+  cairo_region_t* region = self->lyrics_locked ? cairo_region_create() : nullptr;
+  gdk_window_input_shape_combine_region(gtk_widget_get_window(self->lyrics_window), region, 0, 0);
+  if (region != nullptr) cairo_region_destroy(region);
+}
+
+// 窗口跟着图的大小走，左右以中间为准。
 static void resize_lyrics(DesktopIntegration* self) {
+  const int factor = std::max(1, gtk_widget_get_scale_factor(self->lyrics_window));
+  const int width = std::max(1, (self->canvas.width + factor - 1) / factor);
+  const int height = std::max(1, (self->canvas.height + factor - 1) / factor);
+  int old_width = 0;
+  int old_height = 0;
+  gtk_widget_get_size_request(self->lyrics_window, &old_width, &old_height);
+  if (old_width == width && old_height == height) return;
+  gtk_widget_set_size_request(self->lyrics_window, width, height);
+  gtk_window_resize(GTK_WINDOW(self->lyrics_window), width, height);
+  if (old_width > 0 && old_width != width && self->has_lyrics_position && self->positioning && !self->dragging_lyrics) {
+    self->lyrics_x = std::max(0.0, self->lyrics_x + (old_width - width) / 2.0);
+    apply_lyrics_position(self);
+    if (self->layer_shell) notify_lyrics_position(self);
+  }
+}
+
+// 回到一开始的位置：屏幕上方中间。
+static void reset_lyrics(DesktopIntegration* self) {
+  self->has_lyrics_position = FALSE;
+  self->dragging_lyrics = FALSE;
   if (self->lyrics_window == nullptr) return;
-  GtkWidget* box = gtk_bin_get_child(GTK_BIN(self->lyrics_window));
-  if (box == nullptr) return;
-  gint minimum_width = 0;
-  gint natural_width = 0;
-  gint minimum_height = 0;
-  gint natural_height = 0;
-  gtk_widget_get_preferred_width(box, &minimum_width, &natural_width);
-  gtk_widget_get_preferred_height(box, &minimum_height, &natural_height);
-  gint width = gtk_widget_get_allocated_width(self->lyrics_window);
-  if (width < 320) width = std::max(natural_width, 760);
-  const auto border = gtk_container_get_border_width(GTK_CONTAINER(box));
-  gtk_window_resize(GTK_WINDOW(self->lyrics_window), width, natural_height + border * 2);
+  auto* window = GTK_WINDOW(self->lyrics_window);
+  if (self->layer_shell) {
+    const auto& api = layer_shell_api();
+    api.set_anchor(window, 0, FALSE);  // LEFT
+    api.set_margin(window, 0, 0);
+    api.set_anchor(window, 2, TRUE);   // TOP
+    api.set_margin(window, 2, 100);
+  } else if (self->positioning) {
+    GdkMonitor* monitor = lyrics_monitor(self);
+    if (monitor == nullptr) return;
+    GdkRectangle area;
+    gdk_monitor_get_workarea(monitor, &area);
+    int width = 0;
+    int height = 0;
+    gtk_window_get_size(window, &width, &height);
+    gtk_window_move(window, area.x + (area.width - width) / 2, area.y + std::min(100, std::max(0, area.height - height)));
+  }
 }
 
 static void create_lyrics(DesktopIntegration* self) {
@@ -619,7 +709,6 @@ static void create_lyrics(DesktopIntegration* self) {
   gtk_window_set_keep_above(window, TRUE);
   gtk_window_set_skip_taskbar_hint(window, TRUE);
   gtk_window_set_accept_focus(window, FALSE);
-  gtk_window_set_default_size(window, 760, 120);
   gtk_window_set_position(window, GTK_WIN_POS_CENTER);
   gtk_widget_set_app_paintable(self->lyrics_window, TRUE);
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_widget_get_screen(self->lyrics_window));
@@ -640,39 +729,6 @@ static void create_lyrics(DesktopIntegration* self) {
       api.set_margin(window, 2, 100);    // TOP margin for the default spot
     }
   }
-  GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-  gtk_container_set_border_width(GTK_CONTAINER(box), 14);
-  self->lyric_title = gtk_label_new("");
-  self->lyric = gtk_label_new("");
-  self->next_lyric = gtk_label_new("");
-  for (auto* label : {self->lyric_title, self->lyric, self->next_lyric}) {
-    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-    gtk_label_set_max_width_chars(GTK_LABEL(label), 60);
-    gtk_box_pack_start(GTK_BOX(box), label, FALSE, FALSE, 0);
-  }
-  self->progress_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-  self->progress = gtk_progress_bar_new();
-  gtk_progress_bar_set_show_text(GTK_PROGRESS_BAR(self->progress), FALSE);
-  gtk_widget_set_valign(self->progress, GTK_ALIGN_CENTER);
-  gtk_box_pack_start(GTK_BOX(self->progress_row), self->progress, TRUE, TRUE, 0);
-  self->progress_time = gtk_label_new("0:00 / 0:00");
-  gtk_box_pack_end(GTK_BOX(self->progress_row), self->progress_time, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(box), self->progress_row, FALSE, FALSE, 0);
-  self->controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-  gtk_widget_set_halign(self->controls, GTK_ALIGN_CENTER);
-  const auto add_button = [self](const char* name, const char* label) {
-    GtkWidget* button = gtk_button_new_with_label(label);
-    gtk_button_set_relief(GTK_BUTTON(button), GTK_RELIEF_NONE);
-    g_object_set_data(G_OBJECT(button), "neko-action", const_cast<char*>(name));
-    g_signal_connect(button, "clicked", G_CALLBACK(lyrics_control), self);
-    gtk_box_pack_start(GTK_BOX(self->controls), button, FALSE, FALSE, 0);
-    return button;
-  };
-  add_button("previous", "◀◀");
-  self->play_button = add_button("toggle", "▶");
-  add_button("next", "▶▶");
-  gtk_box_pack_start(GTK_BOX(box), self->controls, FALSE, FALSE, 0);
-  gtk_container_add(GTK_CONTAINER(window), box);
   gtk_widget_add_events(self->lyrics_window,
       GDK_BUTTON_PRESS_MASK | GDK_BUTTON_MOTION_MASK | GDK_BUTTON_RELEASE_MASK);
   g_signal_connect(self->lyrics_window, "button-press-event", G_CALLBACK(lyrics_press), self);
@@ -680,19 +736,11 @@ static void create_lyrics(DesktopIntegration* self) {
   g_signal_connect(self->lyrics_window, "button-release-event", G_CALLBACK(lyrics_release), self);
   g_signal_connect(self->lyrics_window, "configure-event", G_CALLBACK(lyrics_configure), self);
   g_signal_connect(self->lyrics_window, "delete-event", G_CALLBACK(lyrics_delete), self);
-  GtkCssProvider* css = gtk_css_provider_new();
-  gtk_css_provider_load_from_data(css,
-      "window { background-color: transparent; background-image: none; }\n"
-      "label { font-family: 'Noto Sans CJK SC', sans-serif; }\n"
-      "progressbar trough { min-height: 5px; border-radius: 3px; background-color: rgba(255,255,255,0.16); }\n"
-      "progressbar progress { min-height: 5px; border-radius: 3px; background-color: #ff8c96; }\n"
-      "button { background: rgba(255,255,255,0.08); color: #f8f3fa; border: none; border-radius: 8px; padding: 4px 16px; }\n"
-      "button:hover { background: rgba(255,255,255,0.18); }",
-      -1, nullptr);
-  gtk_style_context_add_provider(gtk_widget_get_style_context(self->lyrics_window), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-  g_object_unref(css);
+  g_signal_connect(self->lyrics_window, "draw", G_CALLBACK(lyrics_draw), self);
+  g_signal_connect(self->lyrics_window, "notify::scale-factor", G_CALLBACK(lyrics_rescaled), self);
+  // 先定好大小再放到位置上，不然窗口管理器会按空窗口居中
+  resize_lyrics(self);
   apply_lyrics_position(self);
-  gtk_widget_show_all(self->lyrics_window);
 }
 
 static FlValue* lookup(FlValue* values, const char* key) {
@@ -733,11 +781,11 @@ static void update(DesktopIntegration* self, FlValue* values) {
       (fl_value_get_type(saved_y) == FL_VALUE_TYPE_FLOAT || fl_value_get_type(saved_y) == FL_VALUE_TYPE_INT)) {
     const double x = fl_value_get_type(saved_x) == FL_VALUE_TYPE_FLOAT ? fl_value_get_float(saved_x) : fl_value_get_int(saved_x);
     const double y = fl_value_get_type(saved_y) == FL_VALUE_TYPE_FLOAT ? fl_value_get_float(saved_y) : fl_value_get_int(saved_y);
-    if (!self->has_lyrics_position || std::abs(x - self->lyrics_x) > 1 || std::abs(y - self->lyrics_y) > 1) {
+    // 只在一开始用一次：之后窗口自己最清楚在哪，晚到的旧位置会把正在拖的窗口拉回去
+    if (!self->has_lyrics_position && self->lyrics_window == nullptr) {
       self->has_lyrics_position = TRUE;
       self->lyrics_x = x;
       self->lyrics_y = y;
-      apply_lyrics_position(self);
     }
   }
   if (self->bus != nullptr) {
@@ -753,48 +801,52 @@ static void update(DesktopIntegration* self, FlValue* values) {
       g_dbus_connection_emit_signal(self->bus, nullptr, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", g_variant_new("(x)", self->position), nullptr);
     }
   }
-  if (!boolean(values, "lyricsVisible")) {
+  self->lyrics_visible = boolean(values, "lyricsVisible");
+  self->lyrics_locked = boolean(values, "lyricsLocked");
+  const double opacity = CLAMP(number(values, "lyricsOpacity"), .25, 1);
+  if (std::abs(opacity - self->lyrics_opacity) > .001) {
+    self->lyrics_opacity = opacity;
+    if (self->lyrics_window != nullptr) gtk_widget_queue_draw(self->lyrics_window);
+  }
+  if (!self->lyrics_visible) {
     if (self->lyrics_window != nullptr) gtk_widget_hide(self->lyrics_window);
+    // 下次打开时别先闪一下旧的歌词
+    self->canvas.Clear();
     return;
   }
-  if (self->lyrics_window == nullptr) create_lyrics(self);
-  const auto lyric = text(values, "lyric");
-  const auto next = text(values, "nextLyric");
-  const auto caption = text(values, "title") +
-      (text(values, "artist").empty() ? "" : " · " + text(values, "artist"));
-  g_autofree char* escaped = g_markup_escape_text(lyric.c_str(), -1);
-  g_autofree char* escaped_next = g_markup_escape_text(next.c_str(), -1);
-  g_autofree char* escaped_title = g_markup_escape_text(caption.c_str(), -1);
-  const double size = CLAMP(number(values, "lyricsSize"), 18, 64);
-  g_autofree char* title_markup = g_strdup_printf("<span foreground='#9d94ad' size='%d'>%s</span>", static_cast<int>(MAX(11.0, size * .45) * PANGO_SCALE), escaped_title);
-  g_autofree char* markup = g_strdup_printf("<span foreground='#ff8c96' size='%d' weight='bold'>%s</span>", static_cast<int>(size * PANGO_SCALE), escaped);
-  g_autofree char* next_markup = g_strdup_printf("<span foreground='#cac2dc' size='%d'>%s</span>", static_cast<int>(size * .65 * PANGO_SCALE), escaped_next);
-  gtk_label_set_markup(GTK_LABEL(self->lyric_title), title_markup);
-  gtk_label_set_markup(GTK_LABEL(self->lyric), markup);
-  gtk_label_set_markup(GTK_LABEL(self->next_lyric), next_markup);
-  gtk_widget_set_visible(self->lyric_title, boolean(values, "showTitle"));
-  gtk_widget_set_visible(self->progress_row, boolean(values, "showProgress"));
-  gtk_widget_set_visible(self->controls, boolean(values, "showControls"));
-  const gint64 position = number(values, "position");
-  const gint64 duration = number(values, "duration");
-  gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(self->progress),
-      duration > 0 ? CLAMP(static_cast<double>(position) / duration, 0, 1) : 0);
-  char left[16];
-  char right[16];
-  char both[40];
-  format_time(position, left, sizeof(left));
-  format_time(duration, right, sizeof(right));
-  g_snprintf(both, sizeof(both), "%s / %s", left, right);
-  gtk_label_set_text(GTK_LABEL(self->progress_time), both);
-  gtk_button_set_label(GTK_BUTTON(self->play_button), self->playing ? "❚❚" : "▶");
-  gtk_widget_set_opacity(self->lyrics_window, CLAMP(number(values, "lyricsOpacity"), .25, 1));
-  gtk_widget_show(self->lyrics_window);
-  resize_lyrics(self);
-  if (gtk_widget_get_realized(self->lyrics_window)) {
-    cairo_region_t* region = boolean(values, "lyricsLocked") ? cairo_region_create() : nullptr;
-    gdk_window_input_shape_combine_region(gtk_widget_get_window(self->lyrics_window), region, 0, 0);
-    if (region != nullptr) cairo_region_destroy(region);
+  apply_lyrics_lock(self);
+}
+
+static const uint8_t* bytes(FlValue* values, const char* key, size_t* length) {
+  auto* value = lookup(values, key);
+  *length = 0;
+  if (value == nullptr || fl_value_get_type(value) != FL_VALUE_TYPE_UINT8_LIST) return nullptr;
+  *length = fl_value_get_length(value);
+  return fl_value_get_uint8_list(value);
+}
+
+// 整张歌词图。窗口在第一张图到了以后才建，不会先出现一块空的。
+static void show_frame(DesktopIntegration* self, FlValue* values) {
+  if (!self->lyrics_visible) return;
+  size_t length = 0;
+  const uint8_t* pixels = bytes(values, "pixels", &length);
+  if (!self->canvas.SetFrame(static_cast<int>(number(values, "width")), static_cast<int>(number(values, "height")), pixels, length)) return;
+  const uint8_t* sung = bytes(values, "sung", &length);
+  if (sung != nullptr) {
+    self->canvas.SetSung(static_cast<int>(number(values, "sungTop")), static_cast<int>(number(values, "sungHeight")), sung, length);
   }
+  self->canvas.SetFill(static_cast<int>(number(values, "fill")));
+  auto* buttons = lookup(values, "buttons");
+  const bool listed = buttons != nullptr && fl_value_get_type(buttons) == FL_VALUE_TYPE_INT32_LIST;
+  self->canvas.SetButtons(listed ? fl_value_get_int32_list(buttons) : nullptr, listed ? fl_value_get_length(buttons) : 0);
+  if (self->lyrics_window == nullptr) create_lyrics(self);
+  resize_lyrics(self);
+  if (!gtk_widget_get_visible(self->lyrics_window)) {
+    gtk_widget_show(self->lyrics_window);
+    apply_lyrics_position(self);
+  }
+  apply_lyrics_lock(self);
+  gtk_widget_queue_draw(self->lyrics_window);
 }
 
 static void bus_closed(GDBusConnection*, gboolean remote_peer_vanished, GError* error, gpointer) {
@@ -889,6 +941,28 @@ static void channel_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     const bool enable = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(args);
     if (enable) gtk_window_fullscreen(self->main_window);
     else gtk_window_unfullscreen(self->main_window);
+  } else if (method == "overlayMetrics") {
+    g_autoptr(FlValue) metrics = lyrics_metrics(self);
+    fl_method_call_respond_success(call, metrics, nullptr);
+    return;
+  } else if (method == "overlayFrame") {
+    show_frame(self, fl_method_call_get_args(call));
+    g_autoptr(FlValue) metrics = lyrics_metrics(self);
+    fl_method_call_respond_success(call, metrics, nullptr);
+    return;
+  } else if (method == "overlayPatch") {
+    FlValue* args = fl_method_call_get_args(call);
+    size_t length = 0;
+    const uint8_t* pixels = bytes(args, "pixels", &length);
+    if (self->canvas.Patch(static_cast<int>(number(args, "top")), static_cast<int>(number(args, "height")), pixels, length) &&
+        self->lyrics_window != nullptr) {
+      gtk_widget_queue_draw(self->lyrics_window);
+    }
+  } else if (method == "overlayFill") {
+    self->canvas.SetFill(static_cast<int>(number(fl_method_call_get_args(call), "fill")));
+    if (self->lyrics_window != nullptr) gtk_widget_queue_draw(self->lyrics_window);
+  } else if (method == "overlayReset") {
+    reset_lyrics(self);
   } else if (method == "show") gtk_window_present(self->main_window);
   else if (method == "state") update(self, fl_method_call_get_args(call));
   else if (method == "notify") show_notification(self, fl_method_call_get_args(call));

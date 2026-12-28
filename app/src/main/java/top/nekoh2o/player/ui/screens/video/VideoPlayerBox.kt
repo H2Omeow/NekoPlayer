@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -60,8 +61,20 @@ class SubtitleMenu(
     val failed: Boolean,
     /** 换成这一份，null 是关闭。 */
     val onSelect: (BiliSubtitle?) -> Unit,
-    val onRetry: () -> Unit
+    val onRetry: () -> Unit,
+    /** 菜单最后一项「生成字幕」；不提供时是 null。 */
+    val generate: SubtitleGenerate? = null,
+    /** 把字幕存成文件；不提供时是 null。 */
+    val onSave: (() -> Unit)? = null
 )
+
+class SubtitleGenerate(val label: String, val onClick: () -> Unit)
+
+/** 菜单里代表「生成字幕」的那一项，不是真的字幕。 */
+private val GENERATE = BiliSubtitle("", "", "")
+
+/** 「保存字幕」那一项。 */
+private val SAVE = BiliSubtitle("save", "", "")
 
 /** 全屏时比这还窄（手机竖着），进度条单独占一行。 */
 private val StackedWidth = 560.dp
@@ -79,6 +92,8 @@ fun VideoPlayerBox(
     core: VideoCore,
     source: PlaySource?,
     title: String,
+    /** 第一帧出来之前垫着的封面。 */
+    cover: String = "",
     danmaku: List<DanmakuItem>,
     danmakuSettings: DanmakuSettings,
     playerSettings: PlayerSettings,
@@ -92,6 +107,8 @@ fun VideoPlayerBox(
     loadError: String? = null,
     onRetryLoad: () -> Unit = {},
     onToggleDanmaku: (Boolean) -> Unit = {},
+    /** 全屏时控制条上的「发弹幕」。 */
+    onComposeDanmaku: (() -> Unit)? = null,
     /** 没有字幕时为 null。 */
     subtitles: SubtitleMenu? = null,
     subtitleText: () -> String = { "" },
@@ -137,14 +154,6 @@ fun VideoPlayerBox(
     var hintValue by remember { mutableFloatStateOf(0f) }
     var draggingBrightness by remember { mutableStateOf(false) }
     var speedBeforeBoost by remember { mutableFloatStateOf(1f) }
-    // 双击快进/后退的提示没有「松手」时机，显示一会儿自己消失
-    var seekHint by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(seekHint) {
-        if (seekHint != null) {
-            delay(800)
-            seekHint = null
-        }
-    }
 
     // 拖进度条或开着菜单时不自动隐藏控制条
     var menuOpen by remember { mutableStateOf(false) }
@@ -182,19 +191,8 @@ fun VideoPlayerBox(
                             controlsVisible = !controlsVisible
                         }
                     },
-                    onDoubleTap = { offset ->
-                        val half = size.width / 2f
-                        val step = currentSettings.doubleTapSeekSec.coerceIn(3, 60) * 1000L
-                        if (offset.x < half * 0.72f) {
-                            core.seekTo((exo.currentPosition - step).coerceAtLeast(0))
-                            seekHint = tr("◀◀ 后退 {seconds} 秒", "seconds" to step / 1000)
-                        } else if (offset.x > size.width - half * 0.72f) {
-                            core.seekTo((exo.currentPosition + step).coerceAtMost(core.durationMs.coerceAtLeast(0)))
-                            seekHint = tr("快进 {seconds} 秒 ▶▶", "seconds" to step / 1000)
-                        } else {
-                            core.togglePlay()
-                        }
-                    },
+                    // 和 B 站一样，双击哪里都是暂停、播放
+                    onDoubleTap = { core.togglePlay() },
                     onBoostStart = {
                         speedBeforeBoost = core.speed
                         core.changeSpeed(currentSettings.longPressSpeed)
@@ -252,6 +250,11 @@ fun VideoPlayerBox(
             onRelease = { it.player = null }
         )
 
+        if (core.aspect == null && cover.isNotEmpty()) {
+            biliImage(cover, Modifier.fillMaxSize(), ContentScale.Fit)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        }
+
         // 弹幕层（在画面之上、控制条之下）；系统小窗里字太大，只留画面
         if (!pip) DanmakuOverlay(
             items = danmaku,
@@ -300,6 +303,7 @@ fun VideoPlayerBox(
                     onSeekPreview = { seekPreviewMs = it },
                     onSeek = core::seekTo,
                     onToggleDanmaku = onToggleDanmaku,
+                    onComposeDanmaku = onComposeDanmaku,
                     onOpenDanmakuSettings = onOpenDanmakuSettings,
                     onSpeed = core::changeSpeed,
                     onMenuOpen = { menuOpen = it },
@@ -353,7 +357,7 @@ fun VideoPlayerBox(
             }
         }
 
-        (gestureHint ?: seekHint)?.let { hint ->
+        gestureHint?.let { hint ->
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -458,7 +462,8 @@ internal fun PlayerChrome(
     onToggleFullscreen: () -> Unit,
     onOpenPlayerSettings: () -> Unit,
     subtitles: SubtitleMenu? = null,
-    chapters: List<BiliChapter> = emptyList()
+    chapters: List<BiliChapter> = emptyList(),
+    onComposeDanmaku: (() -> Unit)? = null
 ) {
     val qualities = remember(acceptQuality, acceptLabels) { qualityOptions(acceptQuality, acceptLabels) }
     val speeds = SpeedSteps.map { it to speedText(it) }
@@ -507,6 +512,9 @@ internal fun PlayerChrome(
                 tr("显示弹幕"),
                 tint = if (danmakuOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)
             )
+        }
+        if (onComposeDanmaku != null) IconButton(onClick = onComposeDanmaku) {
+            Icon(Icons.Outlined.Edit, tr("发弹幕"), tint = Color.White)
         }
         IconButton(onClick = onOpenDanmakuSettings) {
             Icon(Icons.Outlined.Tune, tr("弹幕设置"), tint = Color.White)
@@ -605,12 +613,22 @@ private fun SubtitleButton(menu: SubtitleMenu, onOpen: (Boolean) -> Unit) {
             selected = { _, _ -> false }, icon = Icons.Outlined.ClosedCaptionOff, enabled = true
         )
     } else {
+        val tracks = if (menu.tracks.isEmpty()) emptyList()
+        else listOf<Pair<BiliSubtitle?, String>>(null to tr("关闭字幕")) + menu.tracks.map { it to it.name }
         ChromeMenu(
             tr("字幕"), tr("字幕"),
-            listOf<Pair<BiliSubtitle?, String>>(null to tr("关闭字幕")) + menu.tracks.map { it to it.name },
-            menu.onSelect, onOpen,
+            tracks + listOfNotNull(menu.onSave?.takeIf { tracks.isNotEmpty() }?.let { SAVE to tr("保存字幕") }, menu.generate?.let { GENERATE to it.label }),
+            { track ->
+                when {
+                    track === GENERATE -> menu.generate?.onClick?.invoke()
+                    track === SAVE -> menu.onSave?.invoke()
+                    else -> menu.onSelect(track)
+                }
+            },
+            onOpen,
             selected = { track, _ -> track == menu.current },
-            icon = if (menu.current == null) Icons.Outlined.ClosedCaptionOff else Icons.Filled.ClosedCaption
+            icon = if (menu.current == null) Icons.Outlined.ClosedCaptionOff else Icons.Filled.ClosedCaption,
+            enabled = true
         )
     }
 }

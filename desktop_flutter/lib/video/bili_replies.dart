@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'bili_client.dart';
+import 'bili_upload.dart';
 
 /// 评论里的一张图。
 class BiliPicture {
@@ -23,6 +26,7 @@ class BiliReply {
     this.level = 0,
     this.vip = false,
     this.emotes = const {},
+    this.animatedEmotes = const {},
     this.pictures = const [],
     this.like = 0,
     this.liked = false,
@@ -47,6 +51,9 @@ class BiliReply {
 
   /// 表情名（带方括号）→ 图片地址。
   final Map<String, String> emotes;
+
+  /// 有动图版的表情：名字 → 动图地址。
+  final Map<String, String> animatedEmotes;
   final List<BiliPicture> pictures;
   final int like;
   final bool liked;
@@ -69,6 +76,7 @@ class BiliReply {
     level: level,
     vip: vip,
     emotes: emotes,
+    animatedEmotes: animatedEmotes,
     pictures: pictures,
     like: like ?? this.like,
     liked: liked ?? this.liked,
@@ -147,7 +155,13 @@ class BiliReplyApi {
   );
 
   /// 发评论；给了 [root] 和 [parent] 就是回复。返回服务端生成的新评论。
-  Future<BiliReply> add(int aid, String message, {int root = 0, int parent = 0}) async {
+  Future<BiliReply> add(
+    int aid,
+    String message, {
+    int root = 0,
+    int parent = 0,
+    List<UploadedPicture> pictures = const [],
+  }) async {
     final data = await client.postAction('https://api.bilibili.com/x/v2/reply/add', {
       'type': '1',
       'oid': '$aid',
@@ -155,6 +169,16 @@ class BiliReplyApi {
       'plat': '1',
       if (root > 0) 'root': '$root',
       if (root > 0) 'parent': '${parent > 0 ? parent : root}',
+      if (pictures.isNotEmpty)
+        'pictures': jsonEncode([
+          for (final picture in pictures)
+            {
+              'img_src': picture.url,
+              'img_width': picture.width,
+              'img_height': picture.height,
+              'img_size': picture.sizeKb,
+            },
+        ]),
     });
     final reply = data['reply'];
     if (reply is Map) return parseReply(reply);
@@ -166,6 +190,9 @@ class BiliReplyApi {
       uname: account.name,
       face: account.face,
       message: message,
+      pictures: [
+        for (final picture in pictures) BiliPicture(url: normalizeUrl(picture.url), width: picture.width, height: picture.height),
+      ],
       root: root,
       ctime: DateTime.now().millisecondsSinceEpoch ~/ 1000,
     );
@@ -220,6 +247,11 @@ BiliReply parseReply(Map raw) {
       for (final entry in part(content, 'emote').entries)
         if (entry.value is Map && asText((entry.value as Map)['url']).isNotEmpty)
           '${entry.key}': normalizeUrl(asText((entry.value as Map)['url'])),
+    },
+    animatedEmotes: {
+      for (final entry in part(content, 'emote').entries)
+        if (entry.value is Map && asText((entry.value as Map)['gif_url']).isNotEmpty)
+          '${entry.key}': normalizeUrl(asText((entry.value as Map)['gif_url'])),
     },
     pictures: [
       if (pictures is List)

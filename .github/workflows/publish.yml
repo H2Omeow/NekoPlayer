@@ -32,6 +32,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Tags, to see which installed versions a patch works on
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -48,51 +50,70 @@ jobs:
           import os
           from pathlib import Path
           import sys
-          sys.path.insert(0, 'desktop_flutter/tool')
+          sys.path[:0] = ['desktop_flutter/tool', 'tools/hotfix']
           from package_release import release_version
+          import plan
           version = release_version()
           tag = 'v' + version
           if os.environ['GITHUB_REF_TYPE'] == 'tag' and os.environ['GITHUB_REF_NAME'] != tag:
               raise ValueError('Tag does not match release version')
+          architectures = ('x64', 'arm64', 'x86', 'arm')
           expected = {f'NekoPlayer-{tag}.apk'}
-          for arch in ('x64', 'arm64'):
-              expected.add(f'NekoPlayer-{tag}-windows-{arch}-setup.exe')
-              expected.update(f'NekoPlayer-{tag}-linux-{arch}.{extension}' for extension in ('deb', 'rpm', 'tar.gz'))
+          # Setup is an x86 program, which 32-bit ARM Windows cannot run.
+          expected.update(f'NekoPlayer-{tag}-windows-{arch}-setup.exe' for arch in architectures if arch != 'arm')
+          expected.update(f'NekoPlayer-{tag}-windows-{arch}-portable.zip' for arch in architectures)
+          expected.update(f'NekoPlayer-{tag}-linux-{arch}.{extension}' for arch in architectures
+                          for extension in ('deb', 'rpm', 'pkg.tar.zst', 'AppImage', 'tar.gz'))
           directory = Path('dist')
+          # A -fix release also has patches for hot updates, for the platforms where only code has changed.
+          expected |= plan.write_index(version, directory)
           actual = {path.name for path in directory.iterdir()}
           if actual != expected:
               raise ValueError(f'Release incomplete or unexpected assets: missing={expected-actual}, extra={actual-expected}')
           lines = []
           for name in sorted(expected):
               path = directory / name
-              if path.stat().st_size < 1_000_000:
+              if path.stat().st_size < 1_000_000 and name != 'hotfix.json':
                   raise ValueError(f'Invalid release asset size: {name}')
               with path.open('rb') as stream:
                   lines.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {name}\n')
           (directory / 'SHA256SUMS').write_text(''.join(lines))
           with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
-              stream.write(f'tag={tag}\n')
+              stream.write(f'tag={tag}\nassets={len(expected) + 1}\n')
       - uses: actions/upload-artifact@v4
         with:
           name: verified-release
           path: dist/*
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: kitkat-android
+          path: kitkat-dist
       - name: Publish release atomically
         if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          ASSETS: ${{ steps.version.outputs.assets }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo 'Refusing to overwrite an existing release.' >&2
-            exit 1
-          fi
+          # The package for Android 4.4 gets a prerelease of its own: up to v2.0.0 the app installs whichever
+          # .apk comes first in the latest release, so this one must not be next to the normal one.
+          kitkat_tag="android4.4-$RELEASE_TAG"
+          for tag in "$RELEASE_TAG" "$kitkat_tag"; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Refusing to overwrite the existing release $tag." >&2
+              exit 1
+            fi
+          done
           gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "NekoPlayer ${RELEASE_TAG#v}" \
             --notes-file "docs/RELEASE_${RELEASE_TAG}.md" --draft dist/*
-          gh release view "$RELEASE_TAG" --json assets --jq '.assets | length' | grep -qx 10
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets | length' | grep -qx "$ASSETS"
+          gh release create "$kitkat_tag" --target "$GITHUB_SHA" --title "NekoPlayer ${RELEASE_TAG#v} (Android 4.4)" \
+            --notes "只给安卓 4.4 用的安装包，安卓 5.0 及以上请到 [$RELEASE_TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG) 下载。" \
+            --prerelease --latest=false kitkat-dist/*
           # "-pre" is a prerelease; stable and "-fix" releases are both latest.
           if [[ "$RELEASE_TAG" == *-pre* ]]; then
             gh release edit "$RELEASE_TAG" --draft=false --prerelease=true --latest=false

@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../deep_links.dart';
 import '../i18n/app_language.dart';
 import '../i18n/tr.dart';
+import '../update/hotfix_state.dart';
 import 'neko_theme.dart';
 
 /// 启动时发现好像已经开着一个 NekoPlayer，但它不回应。返回 true 表示仍然打开，false 表示再试一次。
@@ -27,7 +28,10 @@ Future<bool> askAboutOtherInstance() async {
       home: OtherInstancePage(
         onRetry: () => answer.complete(false),
         onContinue: () => answer.complete(true),
-        onQuit: () => exit(0),
+        onQuit: () {
+          HotfixRuntime.current?.giveBack();
+          exit(0);
+        },
       ),
     ),
   );

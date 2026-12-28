@@ -3,15 +3,17 @@ package top.nekoh2o.player.ui.screens.video
 import top.nekoh2o.player.ui.Immersive
 import top.nekoh2o.player.ui.components.ScreenHeader
 
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -45,6 +47,7 @@ import kotlinx.coroutines.launch
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliAccount
 import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.MessageSession
 import top.nekoh2o.player.data.bilibili.VideoItem
 import top.nekoh2o.player.data.repo.VideoCategory
 import top.nekoh2o.player.data.repo.VideoRepository
@@ -52,6 +55,10 @@ import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
 import top.nekoh2o.player.data.store.VideoSettingsStore
 import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
+import top.nekoh2o.player.ui.screens.video.live.LiveHome
+import top.nekoh2o.player.ui.screens.video.live.LiveHomeState
+import top.nekoh2o.player.ui.screens.video.live.LivePages
+import top.nekoh2o.player.ui.screens.video.live.LiveRoomScreen
 import top.nekoh2o.player.ui.theme.NekoSpace
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
@@ -62,12 +69,17 @@ sealed interface VideoRoute {
     data object Profile : VideoRoute
     data class Up(val mid: Long) : VideoRoute
     data class Library(val kind: LibraryKind) : VideoRoute
+    data class Live(val roomId: Long) : VideoRoute
+    data class Read(val id: Long) : VideoRoute
+    data object Messages : VideoRoute
+    /** 只记是谁，消息内容不存。 */
+    data class Chat(val mid: Long) : VideoRoute
 }
 
 @Composable
 fun VideoScreen(onLogin: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val repo = remember { VideoRepository() }
+    val repo = VideoPages.repo
     val settingsStore = remember { VideoSettingsStore(context) }
     val history = remember { VideoHistoryStore(context) }
     val settings by settingsStore.state.collectAsState()
@@ -98,12 +110,14 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
             val left = routeStack.removeAt(routeStack.lastIndex)
             if (left !in routeStack) pageStates.remove(left)
             // 返回就是不看了：停掉并记住进度，不留在底部小播放器里接着放
-            if (left is VideoRoute.Detail && !settings.player.keepPlaying) VideoNow.close()
+            if ((left is VideoRoute.Detail || left is VideoRoute.Live) && !settings.player.keepPlaying) VideoNow.close()
         }
         syncStack()
     }
     val openVideo = { bvid: String -> push(VideoRoute.Detail(bvid)) }
     val openUp = { mid: Long -> if (mid != 0L) push(VideoRoute.Up(mid)) }
+    val openRoom = { room: Long -> if (room != 0L) push(VideoRoute.Live(room)) }
+    val openArticle = { id: Long -> push(VideoRoute.Read(id)) }
     var showLogin by remember { mutableStateOf(false) }
     var showCloud by remember { mutableStateOf(false) }
     var showDanmakuSheet by remember { mutableStateOf(false) }
@@ -123,6 +137,10 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
         else VideoNow.session?.takeIf { it.bvid == wanted.bvid }?.continueFrom(wanted.start)
         if ((routeStack.last() as? VideoRoute.Detail)?.bvid != wanted.bvid) push(VideoRoute.Detail(wanted.bvid, wanted.start))
     }
+    LaunchedEffect(VideoNow.liveRequest) {
+        openRoom(VideoNow.liveRequest ?: return@LaunchedEffect)
+        VideoNow.liveRequest = null
+    }
     // 合集自动放到下一集：页面跟着换，返回时不用一集一集退
     val playing = VideoNow.session?.bvid
     LaunchedEffect(playing) {
@@ -132,8 +150,18 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
             syncStack()
         }
     }
-    val home = remember { HomeFeedState(repo, scope) }
+    val home = VideoPages.home
 
+    val feedback = remember { VideoFeedback(context, scope, repo) }
+    val openChat = { mid: Long, session: MessageSession? ->
+        if (!account.isLogin) showLogin = true
+        else {
+            pageStates.getOrPut(VideoRoute.Chat(mid)) { ChatState(session ?: MessageSession(mid), repo, scope, { readPicture(context, it) }) }
+            push(VideoRoute.Chat(mid))
+        }
+    }
+
+    CompositionLocalProvider(LocalVideoFeedback provides feedback.takeIf { route is VideoRoute.Home || route is VideoRoute.Detail }) {
     Box(Modifier.fillMaxSize()) {
         when (val r = route) {
             VideoRoute.Home -> VideoHomeContent(
@@ -143,6 +171,8 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 historyVersion = historyVersion,
                 onOpenVideo = { bvid, start, cid -> push(VideoRoute.Detail(bvid, VideoStart(start, cid))) },
                 onOpenUp = openUp,
+                live = LivePages.home(repo),
+                onOpenRoom = openRoom,
                 onOpenSearch = { q -> push(VideoRoute.Search(q)) },
                 onOpenProfile = { push(VideoRoute.Profile) },
                 onLogin = {
@@ -164,6 +194,7 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 onOpenLibrary = { push(VideoRoute.Library(it)) },
                 onOpenUploads = { openUp(account.mid) },
                 onOpenCloudFiles = { showCloud = true },
+                onOpenMessages = { push(VideoRoute.Messages) },
                 onOpenPlayerSettings = { showPlayerSheet = true },
                 onOpenDanmakuSettings = { showDanmakuSheet = true },
                 onChanged = { historyVersion++ }
@@ -172,7 +203,29 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 state = pageStates.getOrPut(r) { SearchPageState(r.query, repo, scope) } as SearchPageState,
                 onBack = { pop() },
                 onOpenVideo = openVideo,
-                onOpenUp = openUp
+                onOpenUp = openUp,
+                onOpenRoom = openRoom,
+                onOpenArticle = openArticle
+            )
+            is VideoRoute.Live -> LiveRoomScreen(
+                roomId = r.roomId,
+                settings = settings,
+                repo = repo,
+                loggedIn = account.isLogin,
+                onBack = { pop() },
+                onOpenVideo = openVideo,
+                onOpenUp = openUp,
+                onLogin = { showLogin = true },
+                onOpenDanmakuSettings = { showDanmakuSheet = true },
+                onToggleDanmaku = { on -> settingsStore.update { it.copy(danmaku = it.danmaku.copy(enabled = on)) } }
+            )
+            is VideoRoute.Read -> ArticleScreen(
+                state = pageStates.getOrPut(r) { ArticlePageState(r.id, repo, scope) } as ArticlePageState,
+                onBack = { pop() },
+                onOpenVideo = openVideo,
+                onOpenUp = openUp,
+                onOpenArticle = openArticle,
+                onOpenRoom = openRoom
             )
             is VideoRoute.Up -> VideoUpScreen(
                 state = pageStates.getOrPut(r) { UpPageState(r.mid, repo, scope) } as UpPageState,
@@ -180,7 +233,22 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 onBack = { pop() },
                 onLogin = { showLogin = true },
                 onOpenVideo = openVideo,
-                onOpenUp = openUp
+                onOpenUp = openUp,
+                onOpenRoom = openRoom,
+                onMessage = { openChat(r.mid, null) }
+            )
+            VideoRoute.Messages -> VideoMessagesScreen(
+                state = pageStates.getOrPut(r) { MessageListState(repo, scope) } as MessageListState,
+                loggedIn = account.isLogin,
+                onBack = { pop() },
+                onLogin = { showLogin = true },
+                onOpen = { openChat(it.peer, it) }
+            )
+            is VideoRoute.Chat -> VideoChatScreen(
+                state = pageStates.getOrPut(r) { ChatState(MessageSession(r.mid), repo, scope, { readPicture(context, it) }) } as ChatState,
+                onBack = { pop() },
+                onOpenUp = openUp,
+                onOpenVideo = openVideo
             )
             is VideoRoute.Library -> VideoLibraryScreen(
                 state = pageStates.getOrPut(r) { LibraryState(r.kind, account.mid, repo, scope) } as LibraryState,
@@ -204,11 +272,12 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
                 onToggleAutoPlay = { on -> settingsStore.update { it.copy(player = it.player.copy(autoPlayNext = on)) } },
                 onSubtitle = { track ->
                     settingsStore.update {
-                        it.copy(player = it.player.copy(subtitles = track != null, subtitleLanguage = track?.family ?: it.player.subtitleLanguage))
+                        it.copy(player = it.player.copy(subtitles = track != null, subtitleLanguage = track?.takeIf { t -> t.cues == null }?.family ?: it.player.subtitleLanguage))
                     }
                 }
             )
         }
+    }
     }
 
     // 缩在系统小窗里时只留画面，回来再接着显示
@@ -256,7 +325,7 @@ fun VideoScreen(onLogin: (() -> Unit)? = null) {
     }
 }
 
-/** 首页推荐流；由 [VideoScreen] 保管，看完视频回来还在原来的分区和位置。 */
+/** 首页推荐流；由 [VideoPages] 保管，看完视频、切了标签回来都还在原来的分区和位置。 */
 @Stable
 class HomeFeedState(private val repo: VideoRepository, private val scope: CoroutineScope) {
     var category by mutableStateOf(VideoCategory.RECOMMEND)
@@ -275,13 +344,26 @@ class HomeFeedState(private val repo: VideoRepository, private val scope: Corout
     private var page = 1
     private var job: Job? = null
     private var loadedFor: Pair<VideoCategory, Boolean>? = null
+    /** 内容该换新的了：变一次，页面就从头加载一次。 */
+    var generation by mutableIntStateOf(0)
+        private set
+
+    /** 重新打开软件：页面显示出来时换一批新的。 */
+    fun expire() {
+        if (loadedFor == null) return
+        loadedFor = null
+        generation++
+    }
 
     /** 第一次显示、换分区或登录状态变了才重新加载。 */
     fun show(next: VideoCategory, loggedIn: Boolean) {
         category = next
+        // 直播分区的内容不归这里管
+        if (next == VideoCategory.STREAM) return
         if (loadedFor == next to loggedIn) return
         loadedFor = next to loggedIn
         items = emptyList()
+        grid.requestScrollToItem(0)
         load(true)
     }
 
@@ -331,10 +413,24 @@ internal fun VideoHomeContent(
     onOpenUp: (Long) -> Unit,
     onOpenSearch: (String) -> Unit,
     onOpenProfile: () -> Unit,
-    onLogin: () -> Unit
+    onLogin: () -> Unit,
+    live: LiveHomeState? = null,
+    onOpenRoom: (Long) -> Unit = {}
 ) {
+    val chips = rememberLazyListState()
+    if (state.category == VideoCategory.STREAM && live != null) {
+        val bleed = Modifier.bleed(NekoSpace.lg)
+        LiveHome(live, account.isLogin, onOpenRoom, onOpenUp, onLogin, bleed) {
+            Column(bleed) {
+                HomeHeader(account, onSearch = { onOpenSearch("") }, onLogin = onLogin)
+                CategoryRow(state, account.isLogin, chips, Modifier.padding(top = NekoSpace.lg))
+            }
+        }
+        return
+    }
     val category = state.category
     val items = state.items
+    val shown = items.withoutHidden()
     val loading = state.loading
     val error = state.error
     val hasMore = state.hasMore
@@ -343,7 +439,7 @@ internal fun VideoHomeContent(
     // 「关注」分区未登录时不发请求，直接给登录入口，而不是显示成一次加载失败
     val needsLogin = category == VideoCategory.FOLLOW && !account.isLogin
 
-    LaunchedEffect(account.isLogin) { state.show(state.category, account.isLogin) }
+    LaunchedEffect(account.isLogin, state.generation) { state.show(state.category, account.isLogin) }
     LaunchedEffect(historyVersion) { resume = history.resumeCandidates(8) }
 
     // 滑到接近底部时自动加载下一页
@@ -385,15 +481,7 @@ internal fun VideoHomeContent(
                     }
                 }
                 item(span = fullSpan) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm),
-                        contentPadding = PaddingValues(horizontal = NekoSpace.lg),
-                        modifier = Modifier.bleed(NekoSpace.lg)
-                    ) {
-                        items(VideoCategory.entries) { c ->
-                            VideoChip(tr(c.label), c == category) { state.show(c, account.isLogin) }
-                        }
-                    }
+                    CategoryRow(state, account.isLogin, chips, Modifier.bleed(NekoSpace.lg))
                 }
                 if (resume.isNotEmpty()) {
                     item(span = fullSpan) {
@@ -487,7 +575,7 @@ internal fun VideoHomeContent(
                     }
                 }
 
-                items(items, key = { it.bvid }) { video ->
+                items(shown, key = { it.bvid }) { video ->
                     VideoGridCard(item = video, onClick = { onOpenVideo(video.bvid, 0L, 0L) }, onOpenUp = onOpenUp)
                 }
 
@@ -520,8 +608,18 @@ internal fun VideoHomeContent(
     }
 }
 
+@Composable
+private fun CategoryRow(state: HomeFeedState, loggedIn: Boolean, scroll: LazyListState, modifier: Modifier) = LazyRow(
+    state = scroll,
+    horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm),
+    contentPadding = PaddingValues(horizontal = NekoSpace.lg),
+    modifier = modifier
+) {
+    items(VideoCategory.entries) { c -> VideoChip(tr(c.label), c == state.category) { state.show(c, loggedIn) } }
+}
+
 /** 让整行内容越过网格的左右内边距、贴到屏幕两侧（标题栏和横向滚动条用）。 */
-private fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, constraints ->
+internal fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, constraints ->
     val extra = horizontal.roundToPx()
     val width = constraints.maxWidth + extra * 2
     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
@@ -552,6 +650,10 @@ private fun encodeVideoRoute(route: VideoRoute): String = when (route) {
     is VideoRoute.Detail -> "detail:${route.bvid}:${route.start.positionMs}:${route.start.cid}:${route.start.page}"
     is VideoRoute.Up -> "up:${route.mid}"
     is VideoRoute.Library -> "library:${route.kind.name}"
+    is VideoRoute.Live -> "live:${route.roomId}"
+    is VideoRoute.Read -> "read:${route.id}"
+    VideoRoute.Messages -> "messages"
+    is VideoRoute.Chat -> "chat:${route.mid}"
 }
 
 private fun decodeVideoRoute(code: String): VideoRoute {
@@ -569,6 +671,10 @@ private fun decodeVideoRoute(code: String): VideoRoute {
                 page = parts.getOrNull(4)?.toIntOrNull() ?: 0
             )
         )
+        "live" -> VideoRoute.Live(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
+        "read" -> VideoRoute.Read(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
+        "messages" -> VideoRoute.Messages
+        "chat" -> VideoRoute.Chat(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
         "up" -> VideoRoute.Up(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
         "library" -> VideoRoute.Library(
             LibraryKind.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: LibraryKind.HISTORY

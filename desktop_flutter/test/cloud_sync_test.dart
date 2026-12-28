@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/i18n/app_language.dart';
 import 'package:nekoplayer_desktop/data/account_store.dart';
 import 'package:nekoplayer_desktop/data/cloud_library.dart';
 import 'package:nekoplayer_desktop/data/site_client.dart';
@@ -257,6 +258,7 @@ void main() {
       }, registerCode: 'ABCD-2345');
       expect(opened.path, '/register');
       expect(opened.queryParameters['code'], 'ABCD-2345');
+      expect(opened.queryParameters['lang'], AppLanguage.currentTag);
       expect(opened.queryParameters['redirect'], startsWith('http://127.0.0.1:'));
     });
 

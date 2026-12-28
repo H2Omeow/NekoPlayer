@@ -11,8 +11,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import top.nekoh2o.player.data.local.LocalMedia
+import top.nekoh2o.player.data.local.localSong
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.sync.LOCAL_ENTRY
+import top.nekoh2o.player.data.sync.LOCAL_HASH
+import top.nekoh2o.player.data.sync.SyncSection
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
@@ -61,5 +68,43 @@ class LocalStoreTest {
         repeat(2) { store.deletePlaylist("a") }
         assertEquals(listOf("a"), deleted)
         watching.cancel()
+    }
+
+    // ---------- 本地文件 ----------
+
+    private val local = localSong(LOCAL_HASH, "夜曲", "猫", LocalMedia(name = "夜曲.flac", size = 5))
+
+    /** 旧版本从云端收到本地歌曲时看不懂，原样存着；升级以后要出现在列表里。 */
+    @Test
+    fun `local songs an older version could not read show up after the update`() {
+        val app = RuntimeEnvironment.getApplication()
+        val other = JsonPrimitive("看不懂的")
+        store.replaceFavorites(songs.take(1), listOf(LOCAL_ENTRY, other))
+        store.replaceHistory(emptyList(), listOf(LOCAL_ENTRY))
+        store.replacePlaylists(listOf(Playlist("a", "甲", songs.take(2).toMutableList(), listOf(other, LOCAL_ENTRY))), emptyList())
+        val updated = LocalStore(app)
+        assertEquals(listOf("歌1", "夜曲"), updated.favorites.map { it.nm })
+        assertEquals(listOf<JsonElement>(other), updated.foreignFavorites)
+        assertEquals(listOf("夜曲"), updated.history.map { it.nm })
+        assertEquals(listOf("歌1", "歌2", "夜曲"), updated.playlists.single().songs.map { it.nm })
+        assertEquals(listOf<JsonElement>(other), updated.playlists.single().foreignSongs)
+        assertEquals(listOf(LOCAL_HASH), updated.localSongs().map { it.hash })
+        assertEquals("改好以后就存下来了", updated.favorites, LocalStore(app).favorites)
+    }
+
+    @Test
+    fun `an uploaded file is remembered everywhere it is used`() = runBlocking {
+        store.replaceFavorites(listOf(local), emptyList())
+        store.addToPlaylist("a", local)
+        store.addToPlaylist("b", local)
+        val touched = mutableListOf<SyncSection>()
+        val watching = launch(Dispatchers.Unconfined) { store.changes.collect { touched += it } }
+        repeat(2) { store.setCloudId(LOCAL_HASH, "c1") }
+        store.setCloudId("0".repeat(32), "c2")
+        watching.cancel()
+        assertEquals("只改到的才同步，再记一遍不算改", listOf(SyncSection.FAVORITES, SyncSection.PLAYLISTS), touched)
+        val saved = LocalStore(RuntimeEnvironment.getApplication())
+        assertEquals("c1", saved.favorites.single().local?.cloudId)
+        assertEquals(listOf("c1", "c1"), saved.playlists.map { it.songs.last().local?.cloudId })
     }
 }

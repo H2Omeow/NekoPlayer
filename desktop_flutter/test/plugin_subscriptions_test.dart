@@ -42,7 +42,7 @@ class FixtureRuntime implements PluginScriptRuntime {
 }
 
 Future<String> bundled() =>
-    File('assets/music_plugins/animemusic.json').readAsString();
+    File('../shared_assets/assets/music_plugins/animemusic.json').readAsString();
 
 void main() {
   test('script checksums accept hex and base64 and reject modifications', () {

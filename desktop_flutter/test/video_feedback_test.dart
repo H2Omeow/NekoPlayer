@@ -70,6 +70,26 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('换页的同时整个界面关掉，不再去收提示', (tester) async {
+    await open(tester);
+    fail(-101);
+    await tester.pumpAndSettle();
+    content.currentState!.pop();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 换页的同时弹出新提示：收掉的是旧的，新的留着
+    await open(tester);
+    fail(-101);
+    await tester.pumpAndSettle();
+    content.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Text('另一页')));
+    fail(-101);
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('弹出提示的页面已经关了，点「登录」照样打开登录窗口', (tester) async {
     await open(tester, observe: false);
     fail(-101);

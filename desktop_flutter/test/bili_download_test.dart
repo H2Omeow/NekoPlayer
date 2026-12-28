@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/domain/lyric_aligner.dart' show SubtitleCue;
 import 'package:nekoplayer_desktop/ui/video/video_download_dialog.dart';
 import 'package:nekoplayer_desktop/video/bili_client.dart';
 import 'package:nekoplayer_desktop/video/bili_download.dart';
+import 'package:nekoplayer_desktop/video/bili_subtitles.dart';
 import 'package:nekoplayer_desktop/video/danmaku_ass.dart';
+import 'package:nekoplayer_desktop/video/subtitle_srt.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -32,6 +35,31 @@ class _Client extends FakeBiliClient {
 
   @override
   Future<List<BiliDanmaku>> allDanmaku(int cid, int aid, int durationSec) async => [_line(1000, '你好')];
+
+  /// 有哪几种字幕；null 是取不到。
+  List<(String, int)>? tracks = [];
+
+  @override
+  Future<Map<String, dynamic>> getJson(String url, {bool signed = false, bool withLogin = true}) async {
+    if (url.contains('/subtitle/')) {
+      return {
+        'body': [
+          {'from': 1.5, 'to': 3, 'content': url.split('/').last},
+        ],
+      };
+    }
+    if (tracks == null) throw const BiliException('网络不好');
+    return {
+      'data': {
+        'subtitle': {
+          'subtitles': [
+            for (final (language, kind) in tracks!)
+              {'lan': language, 'lan_doc': language, 'subtitle_url': '//i0.hdslb.com/subtitle/$language', 'ai_type': kind},
+          ],
+        },
+      },
+    };
+  }
 }
 
 void main() {
@@ -67,6 +95,7 @@ void main() {
     late HttpServer server;
     late Directory folder;
     late BiliDownloads downloads;
+    late _Client client;
     final referers = <String?>[];
 
     setUp(() async {
@@ -84,7 +113,7 @@ void main() {
         }
         request.response.close();
       });
-      downloads = BiliDownloads(_Client('http://127.0.0.1:${server.port}'));
+      downloads = BiliDownloads(client = _Client('http://127.0.0.1:${server.port}'));
     });
     tearDown(() async {
       downloads.dispose();
@@ -128,6 +157,31 @@ void main() {
       expect(again.files.single, endsWith('(2).m4a'));
     });
 
+    test('字幕每种语言存一份，和弹幕分得开；机器翻译的不要', () async {
+      client.tracks = [('ai-zh', 0), ('zh-Hans', 0), ('zh-Hant', 0), ('en-US', 0), ('ai-ja', 1)];
+      final task = await run(const BiliDownloadChoice(video: false, danmaku: true));
+      final name = videoFileName('示例', sampleVideo.bvid);
+      expect(task.error, isNull);
+      expect(names(), unorderedEquals(['$name.m4a', '$name.ass', '$name.zh-CN.srt', '$name.zh-TW.srt', '$name.en.srt']));
+      expect(File('${folder.path}/$name.zh-CN.srt').readAsStringSync(), '1\n00:00:01,500 --> 00:00:03,000\nzh-Hans\n\n');
+      final again = await run(const BiliDownloadChoice(video: false, audio: false), id: 't2');
+      expect(again.files.first, endsWith('$name (2).zh-CN.srt'));
+    });
+
+    test('没有字幕照常下载；没取到也不连累视频，但要说一声；关掉就不问', () async {
+      expect((await run(const BiliDownloadChoice(video: false))).error, isNull);
+      client.tracks = null;
+      final failed = await run(const BiliDownloadChoice(video: false), id: 't2');
+      expect((failed.phase, failed.files.length), (BiliDownloadPhase.completed, 1));
+      expect(failed.error, contains('字幕'));
+      expect((await run(const BiliDownloadChoice(video: false, subtitles: false), id: 't3')).error, isNull);
+    });
+
+    test('只要字幕而视频没有，就说没有', () async {
+      final task = await run(const BiliDownloadChoice(video: false, audio: false));
+      expect((task.phase, task.error), (BiliDownloadPhase.failed, '这个视频没有字幕'));
+    });
+
     test('以前没下完留下的临时文件隔天清掉，别的不碰', () async {
       final old = DateTime.now().subtract(const Duration(days: 2));
       void file(String name, {bool stale = true}) {
@@ -162,6 +216,29 @@ void main() {
     });
   });
 
+  test('SRT 的时间和空行', () {
+    expect(
+      subtitleSrt(const [SubtitleCue(3661.0004, 3662.5, ' 第一行\n\n第二行 '), SubtitleCue(3663, 3664, ' '), SubtitleCue(3665, 3664, '后面')]),
+      '1\n01:01:01,000 --> 01:01:02,500\n第一行\n第二行\n\n2\n01:01:05,000 --> 01:01:05,000\n后面\n\n',
+    );
+    const mine = BiliSubtitle(language: 'neko-generated', name: '', url: '', cues: []);
+    const translated = BiliSubtitle(language: 'ai-en', name: '', url: 'x', translated: true);
+    expect(subtitleSuffix(mine), 'srt');
+    expect(subtitlesToSave(const [translated]), [translated], reason: '只有机器翻译的也要');
+  });
+
+  testWidgets('设置里的开关默认开，改的就是下载窗口的默认', (tester) async {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+    await const BiliDownloadChoice(danmaku: true).saveAsDefault();
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SubtitleDownloadTile())));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    await tester.tap(find.text('下载视频时一起下载字幕'));
+    await tester.pumpAndSettle();
+    final saved = await BiliDownloadChoice.loadDefault();
+    expect((saved.subtitles, saved.danmaku), (false, true));
+  });
+
   testWidgets('合并要两样都选；勾了「记为默认」下次还是这样', (tester) async {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     Future<void> open() async {
@@ -191,6 +268,8 @@ void main() {
     await tester.tap(find.text('音频'));
     await tester.pump();
     await tester.tap(find.text('合并成一个视频文件'));
+    await tester.ensureVisible(find.text('记为默认选择'));
+    await tester.pump();
     await tester.tap(find.text('记为默认选择'));
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, '下载'));

@@ -3,22 +3,27 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:media_kit/media_kit.dart' hide Track;
 
 import '../../diagnostics/crash_log.dart';
 import '../../diagnostics/mpv_logging.dart';
+import '../../asr/lyric_maker.dart';
+import '../../domain/library.dart' show Track;
 import '../../domain/lyric_aligner.dart' show SubtitleCue;
+import '../../domain/lyric_source.dart' show LyricOrigin;
 import '../../i18n/tr.dart';
 import '../../playback/buffer_speed.dart';
 import '../../playback/desktop_video_controller.dart';
 import '../../playback/sound_handoff.dart';
 import '../../video/bili_client.dart';
 import '../../video/bili_episodes.dart';
+import '../../video/bili_music.dart' show biliTrack;
 import '../../video/bili_playback.dart';
 import '../../video/bili_player_api.dart';
 import '../../video/bili_story.dart';
 import '../../video/bili_subtitles.dart';
 import '../../video/video_settings.dart';
+import '../now_playing/lyric_tuning.dart' show lyricOriginLabel;
 import 'video_surface.dart';
 
 /// 「已跳到上次看到的…」提示。
@@ -36,7 +41,7 @@ class ResumeNotice {
 ///
 /// 播放器、当前视频、进度都在这里，不归播放页所有：离开播放页视频接着播，由底部播放条接管；
 /// 回到播放页只是重新把画面摆出来，不会重新加载。关闭时才释放播放器。
-class VideoSession extends ChangeNotifier {
+class VideoSession extends ChangeNotifier implements VolumeOwner {
   VideoSession({
     required this.client,
     required this.store,
@@ -46,6 +51,7 @@ class VideoSession extends ChangeNotifier {
   }) : _random = random {
     _member = client.session.account.isLogin;
     _accounts = client.session.changes.listen((account) => unawaited(_onAccount(account)));
+    _made = LyricMaker.instance?.made.listen((made) => unawaited(_onMade(made)));
   }
 
   final BiliClient client;
@@ -59,6 +65,7 @@ class VideoSession extends ChangeNotifier {
   VideoSurface? surface;
   Player? get _player => surface?.player;
   final _subscriptions = <StreamSubscription<dynamic>>[];
+  StreamSubscription<LyricsMade>? _made;
   Timer? _autosave;
   Timer? _reportTimer;
   bool _disposed = false;
@@ -73,6 +80,9 @@ class VideoSession extends ChangeNotifier {
   /// 这一段的字幕；[subtitlesFailed] 是没取到，不是没有。
   List<BiliSubtitle> subtitles = const [];
   bool subtitlesFailed = false;
+
+  /// B 站字幕以外能用的：自己或别人修正过的歌词、本机生成的，好的在前。
+  List<BiliSubtitle> extraSubtitles = const [];
 
   /// 正在显示的那一份，没开时是 null。
   BiliSubtitle? subtitle;
@@ -93,7 +103,15 @@ class VideoSession extends ChangeNotifier {
   final _clock = PositionClock();
 
   /// 比 [position] 更准的当前位置，和音乐换声音时对齐用。
-  Duration get livePosition => _clock.read(moving: playing && !buffering, rate: settings.rate);
+  Duration get livePosition => _clock.read(moving: playing && !buffering, rate: rate);
+
+  /// 画面出来了没有；没出来时播放器上先垫着封面。
+  bool pictureShown = false;
+
+  /// 按住画面或右方向键时临时快放，松开回到用户选的倍速。
+  static const boostRate = 3.0;
+  bool boosting = false;
+  double get rate => boosting ? boostRate : settings.rate;
 
   /// 正在把声音交给音乐：这时放完了也不接着放下一个。
   bool leaving = false;
@@ -158,6 +176,7 @@ class VideoSession extends ChangeNotifier {
   int get partIndex => parts.indexWhere((part) => part.cid == cid);
   bool get interactive => detail?.interactive ?? false;
   BiliSeason? get season => interactive ? null : detail?.season;
+  @override
   double get volume => settings.muted ? 0 : settings.volume;
 
   /// 当前这一 P 的时长；播放器还没报时长时用接口给的。
@@ -343,6 +362,10 @@ class VideoSession extends ChangeNotifier {
         position = value;
         _clock.update(value);
         positionTick.value = value;
+        if (!pictureShown && value > Duration.zero) {
+          pictureShown = true;
+          _notify();
+        }
         if (_troubleAt case final at? when value - at > const Duration(seconds: 1)) {
           _troubleAt = null;
           error = null;
@@ -435,6 +458,7 @@ class VideoSession extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     unawaited(_accounts.cancel());
+    unawaited(_made?.cancel());
     unawaited(_close(afterFrame: false));
     _disposed = true;
     _resumeTimer?.cancel();
@@ -452,6 +476,7 @@ class VideoSession extends ChangeNotifier {
     danmaku = const [];
     subtitles = const [];
     subtitlesFailed = false;
+    extraSubtitles = const [];
     subtitle = null;
     _cues = const [];
     chapters = const [];
@@ -460,6 +485,8 @@ class VideoSession extends ChangeNotifier {
     position = Duration.zero;
     duration = Duration.zero;
     _streamLoaded = false;
+    pictureShown = false;
+    boosting = false;
     positionTick.value = Duration.zero;
     bufferTick.value = Duration.zero;
     _followPosition();
@@ -507,7 +534,7 @@ class VideoSession extends ChangeNotifier {
         play: true,
       );
       if (token != _partToken) return;
-      await _player?.setRate(settings.rate);
+      await _player?.setRate(rate);
       if (notice != null) _showResume(notice);
       unawaited(_logDecoder());
       unawaited(_loadDanmaku(next, current, danmakuSeconds > 0 ? danmakuSeconds : current.video.durationSec, token));
@@ -553,21 +580,62 @@ class VideoSession extends ChangeNotifier {
       subtitlesFailed = true;
     }
     _notify();
+    if (settings.subtitles && subtitle == null && subtitles.isEmpty) {
+      await loadExtraSubtitles();
+      if (_disposed || token != _partToken || subtitle != null || extraSubtitles.isEmpty) return;
+      unawaited(_showSubtitle(extraSubtitles.first));
+    }
+  }
+
+  /// 正在放的这一 P 当成歌曲是哪一首，字幕和歌词靠它对上；互动视频分不清是哪一 P，是 null。
+  Track? get asTrack {
+    final current = detail?.video ?? video;
+    if (current == null || cid == 0 || interactive) return null;
+    return biliTrack(current, part: part, multiPart: parts.length > 1);
+  }
+
+  /// 看看有没有 [extraSubtitles]；打开字幕菜单时也会来问。
+  Future<void> loadExtraSubtitles() async {
+    final song = asTrack?.online;
+    final maker = LyricMaker.instance;
+    if (song == null || maker == null) return;
+    final token = _partToken;
+    final found = await maker.saved(song, online: subtitles.isEmpty);
+    if (_disposed || token != _partToken) return;
+    final old = subtitle;
+    extraSubtitles = [
+      for (final lyric in found)
+        BiliSubtitle(language: 'neko-${lyric.origin.name}', name: lyricOriginLabel(lyric), url: '', cues: lyricCues(lyric)),
+    ];
+    // 重新取过以后是新的一份，正显示的要接上
+    if (old?.cues != null) {
+      unawaited(_showSubtitle(extraSubtitles.where((track) => track.language == old!.language).firstOrNull));
+    }
+    _notify();
+  }
+
+  Future<void> _onMade(LyricsMade made) async {
+    if (made.outcome != LyricOutcome.done || made.job.key != asTrack?.online?.key) return;
+    final token = _partToken;
+    await loadExtraSubtitles();
+    if (_disposed || token != _partToken || !made.job.video) return;
+    final track = extraSubtitles.where((track) => track.language == 'neko-${LyricOrigin.generated.name}').firstOrNull;
+    if (track != null) await selectSubtitle(track);
   }
 
   /// 换一种字幕，null 是不显示。之后的视频也照这次选的来。
   Future<void> selectSubtitle(BiliSubtitle? track) {
-    store.updateSettings(settings.copyWith(subtitles: track != null, subtitleLanguage: track?.family));
+    store.updateSettings(settings.copyWith(subtitles: track != null, subtitleLanguage: track?.cues == null ? track?.family : null));
     return _showSubtitle(track);
   }
 
   Future<void> _showSubtitle(BiliSubtitle? track) async {
     final token = _partToken;
     subtitle = track;
-    _cues = const [];
+    _cues = track?.cues ?? const [];
     _followPosition();
     _notify();
-    if (track == null) return;
+    if (track == null || track.cues != null) return;
     try {
       final cues = await biliSubtitleCues(client, track);
       if (_disposed || token != _partToken || subtitle != track) return;
@@ -883,9 +951,12 @@ class VideoSession extends ChangeNotifier {
   double? _heldVolume;
 
   /// 开始和结束拖音量滑块。拖到头变成静音时，要记住的是拖之前的音量，不是快到头时的那一点点。
+  @override
   void holdVolume() => _heldVolume = settings.muted ? null : settings.volume;
+  @override
   void releaseVolume() => _heldVolume = null;
 
+  @override
   void setVolume(double value) {
     final next = value.clamp(0, 100).toDouble();
     // 拖到 0 等于静音；再次取消静音时回到最后一次听得见的音量
@@ -902,8 +973,15 @@ class VideoSession extends ChangeNotifier {
     _notify();
   }
 
-  void setRate(double rate) {
-    store.updateSettings(settings.copyWith(rate: rate));
+  void setRate(double value) {
+    store.updateSettings(settings.copyWith(rate: value));
+    unawaited(_player?.setRate(rate));
+    _notify();
+  }
+
+  void boost(bool on) {
+    if (on == boosting || (on && !playing)) return;
+    boosting = on;
     unawaited(_player?.setRate(rate));
     _notify();
   }

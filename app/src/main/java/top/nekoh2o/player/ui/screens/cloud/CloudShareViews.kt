@@ -61,7 +61,7 @@ internal fun CloudShareDialog(file: CloudFile, onDismiss: () -> Unit, onShare: (
                 ModeRow(direct, Icons.Outlined.Link, tr("直接文件链接"), tr("点开就下载，不用登录，也能放进下载工具。每次下载扣你的额度，额度不够时对方下不了。")) { direct = true }
                 Text(tr("有效期"), Modifier.padding(top = NekoSpace.sm), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
-                    listOf(1, 7, 30, 365).forEach { NekoChip(tr("{days} 天", "days" to it), days == it, { days = it }) }
+                    listOf(1, 7, 30, 0).forEach { NekoChip(if (it == 0) tr("永不") else tr("{days} 天", "days" to it), days == it, { days = it }) }
                 }
                 Text(tr("下载次数"), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(NekoSpace.sm)) {
@@ -124,7 +124,7 @@ internal fun CloudSharesContent(shares: List<CloudShare>, onCopy: (CloudShare) -
                                 if (share.direct) tr("直接文件链接") else tr("网页链接"),
                                 if (share.maxDownloads > 0) tr("已下载 {count} / {limit} 次", "count" to share.downloads, "limit" to share.maxDownloads)
                                 else tr("已下载 {count} 次", "count" to share.downloads),
-                                tr("{date} 到期", "date" to cloudDate(share.expiresAt))
+                                if (share.expiresAt == 0L) tr("永不过期") else tr("{date} 到期", "date" to cloudDate(share.expiresAt))
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

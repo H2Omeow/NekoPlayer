@@ -22,6 +22,7 @@ import kotlinx.coroutines.runInterruptible
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import java.io.File
 import java.io.IOException
@@ -41,7 +42,7 @@ sealed interface InstallState {
 }
 
 /** 安装包里读出来的身份信息。 */
-internal data class ApkFacts(val packageName: String, val versionCode: Long, val certificates: Set<String>)
+internal data class ApkFacts(val packageName: String, val versionCode: Long, val certificates: Set<String>, val versionName: String = "")
 
 /**
  * 下载新版安装包并交给系统安装器。
@@ -66,7 +67,7 @@ object UpdateInstaller {
     @Volatile
     var dialogVisible = false
 
-    internal var client: OkHttpClient = OkHttpClient.Builder()
+    internal var client: OkHttpClient = OkHttpClient.Builder().withModernRoots()
         .connectTimeout(10, TimeUnit.SECONDS)
         // 20 秒收不到任何数据就算这个来源不通，换下一个
         .readTimeout(20, TimeUnit.SECONDS)
@@ -251,7 +252,8 @@ object UpdateInstaller {
 
     @Suppress("DEPRECATION")
     private val signatureFlags =
-        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        // 有的系统读未安装的包时，只认旧的那个
+        (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0) or PackageManager.GET_SIGNATURES
 
     private fun readApk(context: Context, file: File): ApkFacts? =
         context.packageManager.getPackageArchiveInfo(file.path, signatureFlags)?.facts()
@@ -261,14 +263,15 @@ object UpdateInstaller {
 
     @Suppress("DEPRECATION")
     private fun PackageInfo.facts(): ApkFacts {
-        val signatures = if (Build.VERSION.SDK_INT >= 28) {
+        val signatures = (if (Build.VERSION.SDK_INT >= 28) {
             signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
-        } else signatures
+        } else null) ?: signatures
         return ApkFacts(
             packageName,
             if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong(),
             signatures.orEmpty().filterNotNull()
-                .mapTo(HashSet()) { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).hex() }
+                .mapTo(HashSet()) { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).hex() },
+            versionName.orEmpty()
         )
     }
 }

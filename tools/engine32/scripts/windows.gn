@@ -1,0 +1,4 @@
+script_executable = "python3"
+buildconfig = "//build/config/BUILDCONFIG.gn"
+secondary_source = "//flutter/build/secondary/"
+root = "//flutter/shell/platform/windows"

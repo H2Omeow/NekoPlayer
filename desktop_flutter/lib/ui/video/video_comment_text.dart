@@ -6,7 +6,13 @@ import 'package:flutter/material.dart';
 import '../../i18n/tr.dart';
 import '../../video/bili_replies.dart';
 import '../neko_theme.dart';
+import '../../video/bili_client.dart';
+import '../../video/bili_upload.dart';
+import '../widgets/still_image.dart';
+import 'comment_pictures.dart';
 import 'video_badges.dart';
+import 'video_feedback.dart';
+import 'video_images.dart';
 import 'video_widgets.dart';
 
 /// 评论正文：表情图排在文字里，时间点可以点，超过 6 行先折叠。
@@ -18,10 +24,18 @@ class CommentText extends StatefulWidget {
     required this.style,
     this.pinned = false,
     this.onSeek,
+    this.animatedEmotes = const {},
+    this.collapsible = true,
   });
 
   final String message;
   final Map<String, String> emotes;
+
+  /// 正文里的表情不动（一动整个窗口都要重画），点开看会动的。
+  final Map<String, String> animatedEmotes;
+
+  /// 太长时先折叠。
+  final bool collapsible;
   final TextStyle? style;
 
   /// 置顶评论在正文最前面放一个「置顶」。
@@ -42,7 +56,7 @@ class _CommentTextState extends State<CommentText> {
   @override
   void didUpdateWidget(CommentText old) {
     super.didUpdateWidget(old);
-    if (old.message == widget.message) return;
+    if (old.message == widget.message && old.emotes == widget.emotes) return;
     _clearRecognizers();
     segments = replySegments(widget.message, widget.emotes);
   }
@@ -80,13 +94,18 @@ class _CommentTextState extends State<CommentText> {
             alignment: PlaceholderAlignment.middle,
             child: Semantics(
               label: text,
-              child: SizedBox.square(
-                dimension: size,
-                child: Image.network(
-                  url,
-                  headers: biliImageHeaders,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              child: GestureDetector(
+                onTap: switch (widget.animatedEmotes[text]) {
+                  final gif? => () => unawaited(showImageViewer(context, [gif], 0)),
+                  null => null,
+                },
+                child: SizedBox.square(
+                  dimension: size,
+                  child: Image(
+                    image: StillImage(NetworkImage(url, headers: biliImageHeaders)),
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),
@@ -118,7 +137,7 @@ class _CommentTextState extends State<CommentText> {
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: CommentText.collapsedLines,
         )..layout(maxWidth: box.maxWidth);
-        final long = measure.didExceedMaxLines;
+        final long = widget.collapsible && measure.didExceedMaxLines;
         measure.dispose();
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -155,6 +174,8 @@ class ReplyComposer extends StatefulWidget {
     required this.face,
     required this.hint,
     required this.onSend,
+    required this.client,
+    this.canAttach,
     this.autofocus = false,
     this.reserved = 0,
     this.onCancel,
@@ -164,7 +185,11 @@ class ReplyComposer extends StatefulWidget {
   final String hint;
 
   /// 发成功返回 true，输入框才清空。
-  final Future<bool> Function(String text) onSend;
+  final Future<bool> Function(String text, List<UploadedPicture> pictures) onSend;
+  final BiliClient client;
+
+  /// 点「加图片」之前问一声，没登录时在这里提示并返回 false。
+  final bool Function()? canAttach;
   final bool autofocus;
 
   /// 正文以外还要占的字数（「回复 @名字 :」）。
@@ -177,26 +202,51 @@ class ReplyComposer extends StatefulWidget {
 
 class _ReplyComposerState extends State<ReplyComposer> {
   final controller = TextEditingController();
+  late final pictures = CommentPictures()..addListener(_refresh);
   bool sending = false;
 
+  void _refresh() => setState(() {});
+
   int get _left => BiliReplyApi.maxLength - widget.reserved - controller.text.trim().length;
-  bool get _ready => !sending && controller.text.trim().isNotEmpty && _left >= 0;
+  bool get _empty => controller.text.trim().isEmpty && pictures.items.isEmpty;
+  bool get _ready => !sending && !_empty && _left >= 0;
 
   @override
   void dispose() {
     controller.dispose();
+    pictures.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_ready) return;
     setState(() => sending = true);
-    final sent = await widget.onSend(controller.text.trim());
+    var sent = false;
+    try {
+      final uploaded = pictures.items.isEmpty ? const <UploadedPicture>[] : await pictures.upload(widget.client);
+      if (!mounted) return;
+      if (uploaded != null) sent = await widget.onSend(controller.text.trim(), uploaded);
+    } catch (error) {
+      if (mounted) showBiliActionError(context, widget.client, tr('上传图片'), error);
+    }
     if (!mounted) return;
-    setState(() {
-      sending = false;
-      if (sent) controller.clear();
-    });
+    setState(() => sending = false);
+    if (!sent) return;
+    controller.clear();
+    pictures.clear();
+  }
+
+  Future<void> _attach() async {
+    if (sending || !(widget.canAttach?.call() ?? true)) return;
+    final files = await pickPictures(many: true);
+    if (!mounted) return;
+    await pictures.add(
+      files,
+      vip: widget.client.session.account.vip,
+      say: (message) {
+        if (mounted) showVideoToast(context, message);
+      },
+    );
   }
 
   @override
@@ -222,6 +272,11 @@ class _ReplyComposerState extends State<ReplyComposer> {
                 decoration: InputDecoration(
                   hintText: widget.hint,
                   isDense: true,
+                  suffixIcon: IconButton(
+                    onPressed: sending ? null : () => unawaited(_attach()),
+                    icon: const Icon(Icons.image_outlined, size: 20),
+                    tooltip: tr('加图片'),
+                  ),
                   filled: true,
                   fillColor: colors.surfaceContainerHigh,
                   enabledBorder: OutlineInputBorder(
@@ -231,13 +286,26 @@ class _ReplyComposerState extends State<ReplyComposer> {
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(NekoRadius.control)),
                 ),
               ),
-              if (controller.text.isNotEmpty || widget.onCancel != null)
+              if (pictures.items.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: NekoSpace.sm),
+                  child: PickedPictureStrip(pictures: pictures, locked: sending),
+                ),
+              if (controller.text.isNotEmpty || pictures.items.isNotEmpty || widget.onCancel != null)
                 Padding(
                   padding: const EdgeInsets.only(top: NekoSpace.sm),
                   child: Row(
                     children: [
                       Expanded(
-                        child: _left > 100
+                        child: pictures.uploading > 0
+                            ? Text(
+                                tr('正在上传图片 {index}/{count}', {
+                                  'index': pictures.uploading,
+                                  'count': pictures.items.length,
+                                }),
+                                style: theme.textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant),
+                              )
+                            : _left > 100
                             ? const SizedBox.shrink()
                             : Text(
                                 _left >= 0
@@ -248,8 +316,11 @@ class _ReplyComposerState extends State<ReplyComposer> {
                                 ),
                               ),
                       ),
-                      if (widget.onCancel != null) ...[
-                        TextButton(onPressed: widget.onCancel, child: Text(tr('取消'))),
+                      if (pictures.uploading > 0 || widget.onCancel != null) ...[
+                        TextButton(
+                          onPressed: pictures.uploading > 0 ? pictures.cancel : (sending ? null : widget.onCancel),
+                          child: Text(tr('取消')),
+                        ),
                         const SizedBox(width: NekoSpace.sm),
                       ],
                       FilledButton(

@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.os.ConfigurationCompat
 import org.json.JSONObject
 import java.util.Locale
 
@@ -138,8 +139,8 @@ object NekoI18n {
     private fun effectiveTag(tag: String): String = resolve(tag, systemTags())
 
     private fun systemTags(): List<String> {
-        val locales = android.content.res.Resources.getSystem().configuration.locales
-        return (0 until locales.size()).map { locales[it].toLanguageTag() }
+        val locales = ConfigurationCompat.getLocales(android.content.res.Resources.getSystem().configuration)
+        return (0 until locales.size()).mapNotNull { locales[it]?.toLanguageTag() }
     }
 
     private fun applyInMemory(context: Context, tag: String) {
@@ -148,7 +149,7 @@ object NekoI18n {
     }
 
     private fun load(context: Context, tag: String): Map<String, Any> = runCatching {
-        val text = context.assets.open("i18n/$tag.json").bufferedReader().use { it.readText() }
+        val text = top.nekoh2o.player.hotfix.Hotfix.open(context.assets, "i18n/$tag.json").bufferedReader().use { it.readText() }
         val root = JSONObject(text)
         buildMap {
             val keys = root.keys()

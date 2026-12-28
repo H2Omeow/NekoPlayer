@@ -11,6 +11,7 @@ import 'library_store.dart';
 import 'plugins/plugin_loader.dart';
 import 'plugins/plugin_integrity.dart';
 import 'plugins/plugin_runtime.dart';
+import '../shared_assets.dart';
 export 'plugins/plugin_loader.dart' show parsePluginMeta;
 
 typedef PluginTextLoader = Future<String> Function(Uri uri);
@@ -53,7 +54,7 @@ class PluginSubscriptions extends ChangeNotifier {
        _bundled =
            bundled ??
            (() =>
-               rootBundle.loadString('assets/music_plugins/animemusic.json'));
+               rootBundle.loadString('$sharedAssets/music_plugins/animemusic.json'));
 
   final LibraryStore? store;
   final PluginScriptRuntime runtime;

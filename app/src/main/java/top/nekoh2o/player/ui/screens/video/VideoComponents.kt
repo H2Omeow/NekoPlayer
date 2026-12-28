@@ -184,7 +184,10 @@ fun VideoGridCard(
     Column(
         modifier
             .clip(RoundedCornerShape(NekoRadius.card))
-            .combinedClickable(onLongClickLabel = tr("更多"), onLongClick = { menu = true }, onClick = onClick)
+            .combinedClickable(
+                onLongClickLabel = tr("更多"), onLongClick = { menu = true },
+                onClick = { VideoPreviews.remember(item); onClick() }
+            )
             .padding(bottom = 2.dp)
     ) {
         VideoCardMenu(item, menu, { menu = false }, onOpenUp)
@@ -226,6 +229,24 @@ fun VideoGridCardSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
+/** [VideoListRow] 的占位，尺寸和它一样。 */
+@Composable
+fun VideoListRowSkeleton(modifier: Modifier = Modifier) {
+    val tone = MaterialTheme.colorScheme.surfaceContainerHigh
+    val bar = RoundedCornerShape(NekoRadius.cover)
+    Row(modifier.fillMaxWidth().padding(vertical = NekoSpace.sm)) {
+        Box(Modifier.width(142.dp).aspectRatio(16f / 9f).clip(bar).background(tone))
+        Spacer(Modifier.width(NekoSpace.md))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth().height(14.dp).clip(bar).background(tone))
+            Spacer(Modifier.height(NekoSpace.sm))
+            Box(Modifier.fillMaxWidth(0.7f).height(14.dp).clip(bar).background(tone))
+            Spacer(Modifier.height(NekoSpace.md))
+            Box(Modifier.fillMaxWidth(0.4f).height(11.dp).clip(bar).background(tone))
+        }
+    }
+}
+
 /** 列表行卡片，搜索结果/相关推荐用。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -245,7 +266,10 @@ fun VideoListRow(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NekoRadius.card))
-            .combinedClickable(onLongClickLabel = tr("更多"), onLongClick = { menu = true }, onClick = onClick)
+            .combinedClickable(
+                onLongClickLabel = tr("更多"), onLongClick = { menu = true },
+                onClick = { VideoPreviews.remember(item); onClick() }
+            )
             .padding(vertical = NekoSpace.sm)
     ) {
         Box(Modifier.width(142.dp)) {

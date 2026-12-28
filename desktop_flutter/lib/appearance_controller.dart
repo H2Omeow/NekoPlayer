@@ -8,21 +8,23 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:path/path.dart' as paths;
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'data/site_client.dart';
 import 'domain/online_music.dart';
 import 'festival/festival_clock.dart';
 import 'festival/new_year.dart';
 import 'performance_profile.dart';
+import 'spectrum/spectrum_settings.dart';
+import 'wallpaper/wallpaper_library.dart';
 
 enum PlayerBackground { solid, cover, wallpaper }
 
 enum FestivalTheme { auto, on, off }
 
 class AppearanceController extends ChangeNotifier {
-  AppearanceController({FestivalClock? festival}) : festival = festival ?? FestivalClock() {
+  AppearanceController({FestivalClock? festival, WallpaperLibrary Function(AppearanceController)? wallpapers})
+    : festival = festival ?? FestivalClock() {
+    this.wallpapers = wallpapers?.call(this) ?? WallpaperLibrary(enabled: () => wallpaperEnabled, onShow: displayWallpaper);
     this.festival.addListener(_festivalChanged);
   }
 
@@ -33,7 +35,16 @@ class AppearanceController extends ChangeNotifier {
   final FestivalClock festival;
   double scale = 1;
   bool wallpaperEnabled = false;
+
+  /// 现在显示的那张图；视频壁纸时是它静止的那一帧，[wallpaperVideo] 才是视频。
   String? wallpaper;
+  String? wallpaperVideo;
+
+  /// 壁纸库。换图、下载、横竖切换都在里面，换好了通知这里显示。
+  late final WallpaperLibrary wallpapers;
+
+  /// 播放页封面周围那圈频谱；设置单独存，改它不牵动整个界面。
+  final spectrum = SpectrumController();
   double mask = .8;
   double blur = 0;
   double controls = 1;
@@ -64,12 +75,9 @@ class AppearanceController extends ChangeNotifier {
   static const maxFontBytes = 64 * 1024 * 1024;
   int _fontGeneration = 0;
   bool readable = true;
-  bool busy = false;
   String? error;
   bool _disposed = false;
   bool _inFestival = false;
-  int _wallpaperGeneration = 0;
-  HttpClient? _wallpaperClient;
   Future<void> _writes = Future.value();
 
   bool get performanceUiEnabled => switch (performanceMode) {
@@ -211,7 +219,9 @@ class AppearanceController extends ChangeNotifier {
       readable = false;
       error = tr('外观设置读取失败，已保留原数据；本次修改不会覆盖它。');
     }
+    unawaited(spectrum.load());
     unawaited(festival.start());
+    if (!_disposed) unawaited(wallpapers.start(previous: wallpaper));
     device = await DevicePerformance.detect();
     if (fontPath != null) {
       try {
@@ -271,8 +281,6 @@ class AppearanceController extends ChangeNotifier {
     FestivalTheme? festivalMode,
     double? textScale,
     bool? showWallpaper,
-    String? wallpaperPath,
-    bool clearWallpaper = false,
     double? darkness,
     double? blurRadius,
     double? controlAlpha,
@@ -283,10 +291,6 @@ class AppearanceController extends ChangeNotifier {
     bool resetDownloads = false,
   }) {
     if (_disposed) return;
-    if (clearWallpaper || wallpaperPath != null || showWallpaper != null) {
-      _wallpaperGeneration++;
-      _wallpaperClient?.close(force: true);
-    }
     theme = themeMode ?? theme;
     festivalTheme = festivalMode ?? festivalTheme;
     playerBackground = playerMode ?? playerBackground;
@@ -306,10 +310,10 @@ class AppearanceController extends ChangeNotifier {
     if (controlAlpha != null && controlAlpha.isFinite) {
       controls = controlAlpha.clamp(.2, 1);
     }
-    wallpaper = clearWallpaper ? null : wallpaperPath ?? wallpaper;
-    wallpaperEnabled = clearWallpaper
-        ? false
-        : showWallpaper ?? wallpaperEnabled;
+    if (showWallpaper != null && showWallpaper != wallpaperEnabled) {
+      wallpaperEnabled = showWallpaper;
+      wallpapers.toggled(showWallpaper);
+    }
     downloadDirectory = resetDownloads ? null : downloads ?? downloadDirectory;
     _persist();
     if (!_disposed) notifyListeners();
@@ -375,136 +379,22 @@ class AppearanceController extends ChangeNotifier {
         });
   }
 
-  Future<void> localWallpaper(String path) async {
-    final file = File(path);
-    if (!await file.exists() || await file.length() > 16 * 1024 * 1024) {
-      throw       MusicSearchException(tr('壁纸文件不可读或超过 16MB。'));
-    }
-    update(wallpaperPath: path, showWallpaper: true);
-  }
-
-  Future<void> randomWallpaper({SiteClient? site}) async {
-    if (busy || _disposed) return;
-    final generation = ++_wallpaperGeneration;
-    busy = true;
-    error = null;
+  /// 壁纸库换好了图。[on] 有值时，壁纸背景跟着打开或关上。
+  void displayWallpaper(String? still, String? video, {bool? on}) {
+    final enabled = on ?? wallpaperEnabled;
+    if (_disposed || (wallpaper == still && wallpaperVideo == video && wallpaperEnabled == enabled)) return;
+    wallpaper = still;
+    wallpaperVideo = video;
+    wallpaperEnabled = enabled;
+    _persist();
     notifyListeners();
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
-    _wallpaperClient = client;
-    File? downloaded;
-    bool timedOut = false;
-    final deadline = Timer(const Duration(seconds: 30), () {
-      timedOut = true;
-      client.close(force: true);
-    });
-    try {
-      final images = await (site ?? SiteClient()).wallpapers().timeout(
-        const Duration(seconds: 30),
-      );
-      if (_disposed || generation != _wallpaperGeneration) return;
-      if (timedOut) throw TimeoutException('Wallpaper deadline exceeded');
-      if (images.isEmpty) throw       MusicSearchException(tr('本站暂时没有横屏壁纸。'));
-      final candidates = List.of(images)..shuffle(Random.secure());
-      List<int>? bytes;
-      MusicSearchException? rejected;
-      for (final uri in candidates.take(3)) {
-        try {
-          bytes = await _downloadWallpaper(client, uri);
-          break;
-        } on MusicSearchException catch (failure) {
-          rejected = failure;
-        }
-      }
-      if (bytes == null) throw rejected!;
-      if (_disposed || generation != _wallpaperGeneration) return;
-      if (timedOut) throw TimeoutException('Wallpaper deadline exceeded');
-      final cache = await getApplicationCacheDirectory();
-      final directory = Directory('${cache.path}/nekoplayer-wallpapers');
-      final type = await FileSystemEntity.type(
-        directory.path,
-        followLinks: false,
-      );
-      if (type != FileSystemEntityType.notFound &&
-          type != FileSystemEntityType.directory) {
-        throw       MusicSearchException(tr('壁纸缓存目录不可用，已保留原背景。'));
-      }
-      await directory.create(recursive: true);
-      final file = File(
-        '${directory.path}/wallpaper-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}.image',
-      );
-      downloaded = file;
-      await file.writeAsBytes(bytes, flush: true);
-      if (_disposed || generation != _wallpaperGeneration) return;
-      if (timedOut) throw TimeoutException('Wallpaper deadline exceeded');
-      update(wallpaperPath: file.path, showWallpaper: true);
-      await _cleanWallpapers(directory);
-    } catch (failure) {
-      if (!_disposed && generation == _wallpaperGeneration) {
-        error = failure is MusicSearchException
-            ? failure.message
-            : tr('壁纸加载失败，已保留原背景。');
-      }
-    } finally {
-      deadline.cancel();
-      client.close(force: true);
-      if (identical(_wallpaperClient, client)) _wallpaperClient = null;
-      if (downloaded != null && downloaded.path != wallpaper) {
-        try {
-          await downloaded.delete();
-        } on FileSystemException {
-          if (!_disposed) error ??= tr('未使用的壁纸缓存暂时无法清理。');
-        }
-      }
-      busy = false;
-      if (!_disposed) notifyListeners();
-    }
-  }
-
-  Future<List<int>> _downloadWallpaper(HttpClient client, Uri uri) async {
-    const limit = 16 * 1024 * 1024;
-    final request = await client.getUrl(uri);
-    request.followRedirects = false;
-    final response = await request.close().timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200 ||
-        response.contentLength > limit ||
-        !(response.headers.contentType?.mimeType.startsWith('image/') ??
-            false)) {
-      await response.drain<void>().catchError((_) {});
-      throw       MusicSearchException(tr('壁纸服务返回的内容无效。'));
-    }
-    final bytes = <int>[];
-    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
-      if (bytes.length + chunk.length > limit) {
-        throw       MusicSearchException(tr('壁纸超过 16MB，已停止加载。'));
-      }
-      bytes.addAll(chunk);
-    }
-    return bytes;
-  }
-
-  Future<void> _cleanWallpapers(Directory directory) async {
-    try {
-      var visited = 0;
-      await for (final entry in directory.list(followLinks: false)) {
-        if (++visited > 128 || _disposed) break;
-        final name = entry.uri.pathSegments.last;
-        if (entry is File &&
-            entry.path != wallpaper &&
-            RegExp(r'^wallpaper-\d+-\d+\.image$').hasMatch(name)) {
-          await entry.delete();
-        }
-      }
-    } on FileSystemException {
-      if (!_disposed) error ??= tr('旧壁纸缓存暂时无法清理，当前背景仍可使用。');
-    }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _wallpaperGeneration++;
-    _wallpaperClient?.close(force: true);
+    wallpapers.dispose();
+    spectrum.dispose();
     festival.dispose();
     super.dispose();
   }

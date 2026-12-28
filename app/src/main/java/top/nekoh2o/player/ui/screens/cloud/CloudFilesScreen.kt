@@ -1,11 +1,8 @@
 package top.nekoh2o.player.ui.screens.cloud
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,13 +73,21 @@ import top.nekoh2o.player.data.cloud.CloudOrder
 import top.nekoh2o.player.data.cloud.CloudShare
 import top.nekoh2o.player.data.cloud.CloudState
 import top.nekoh2o.player.data.cloud.CloudPricing
-import top.nekoh2o.player.data.cloud.CloudTransfer
+import top.nekoh2o.player.data.cloud.CloudThumbs
 import top.nekoh2o.player.data.cloud.CloudTransfers
+import top.nekoh2o.player.data.cloud.MyPublic
+import top.nekoh2o.player.data.cloud.NewCategory
+import top.nekoh2o.player.data.cloud.PublicBrowser
+import top.nekoh2o.player.data.cloud.PublicFile
+import top.nekoh2o.player.data.cloud.PublicTag
 import top.nekoh2o.player.data.cloud.SharedCloudFile
 import top.nekoh2o.player.data.cloud.TransferPhase
 import top.nekoh2o.player.data.cloud.cloudShareToken
 import top.nekoh2o.player.data.cloud.formatBytes
 import top.nekoh2o.player.data.net.CookieStore
+import top.nekoh2o.player.data.repo.DeviceFiles
+import top.nekoh2o.player.data.wallpaper.WallpaperLibrary
+import top.nekoh2o.player.ui.screens.wallpaper.SharedWallpaperDialog
 import top.nekoh2o.player.data.repo.PlainException
 import top.nekoh2o.player.data.repo.StorageAccess
 import top.nekoh2o.player.data.store.SettingsStore
@@ -95,11 +100,12 @@ import top.nekoh2o.player.ui.components.EmptyState
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.NekoTab
 import top.nekoh2o.player.ui.components.PageContentPadding
+import top.nekoh2o.player.ui.components.SectionHeader
 import top.nekoh2o.player.ui.components.readablePage
 import top.nekoh2o.player.ui.theme.NekoSpace
 
 internal enum class CloudTab(private val raw: String) {
-    FILES("文件"), TRANSFERS("传输"), SHARES("分享"), QUOTA("额度"), SPONSOR("赞赏");
+    PUBLIC("公开文件库"), FILES("文件"), TRANSFERS("传输"), SHARES("分享"), QUOTA("额度"), SPONSOR("赞赏");
 
     val label: String get() = tr(raw)
 }
@@ -121,6 +127,7 @@ internal fun CloudFrame(
     content: @Composable () -> Unit
 ) = Column(Modifier.readablePage()) {
     DetailTopBar(tr("云存储"), onBack, actions = {
+        if (!ready && tab == CloudTab.PUBLIC) IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, tr("刷新")) }
         if (ready) {
             Box {
                 IconButton(onClick = onNotices) { Icon(Icons.Outlined.Notifications, tr("消息")) }
@@ -134,7 +141,7 @@ internal fun CloudFrame(
             IconButton(onClick = onUpload) { Icon(Icons.Outlined.CloudUpload, tr("上传")) }
         }
     })
-    if (ready) PrimaryScrollableTabRow(tab.ordinal, containerColor = Color.Transparent, edgePadding = NekoSpace.sm, divider = {}) {
+    PrimaryScrollableTabRow(tab.ordinal, containerColor = Color.Transparent, edgePadding = NekoSpace.sm, divider = {}) {
         CloudTab.entries.forEach { item ->
             val label = if (item == CloudTab.TRANSFERS && running > 0) tr("传输 ({count})", "count" to running) else item.label
             NekoTab(label, tab == item) { onTab(item) }
@@ -154,11 +161,18 @@ private sealed class Ask {
     data class Rename(val file: CloudFile) : Ask()
     data class Delete(val files: List<CloudFile>) : Ask()
     data class Receive(val file: SharedCloudFile) : Ask()
+    data class Publish(val fileId: String, val name: String, val mine: MyPublic, val current: String = "", val note: NewCategory? = null) : Ask()
+    data class Unpublish(val publicId: String, val name: String) : Ask()
+    data class DownloadPublic(val file: PublicFile) : Ask()
+    data class SavePublic(val file: PublicFile) : Ask()
+    data class Report(val file: PublicFile) : Ask()
     data class Borrow(val state: CloudState) : Ask()
     data class UseCard(val kind: String) : Ask()
     data class Notices(val items: List<CloudNotice>) : Ask()
     data class Pay(val orderId: String, val amount: String) : Ask()
     data object OpenLink : Ask()
+    data object PickPublic : Ask()
+    data object Login : Ask()
     data object Invite : Ask()
     data object Skland : Ask()
 }
@@ -172,6 +186,11 @@ fun CloudFilesScreen(
     /** 一打开就停在「额度」。 */
     showQuota: Boolean = false,
     onQuotaShown: () -> Unit = {},
+    /** 一打开就停在「赞赏」。 */
+    showSponsor: Boolean = false,
+    onSponsorShown: () -> Unit = {},
+    /** 一打开就停在「公开文件库」。 */
+    showPublic: Boolean = false,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -179,7 +198,11 @@ fun CloudFilesScreen(
     val transfers = remember { CloudTransfers.get(context) }
     val tasks by transfers.tasks.collectAsState()
     val completed by transfers.completed.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(CloudTab.FILES) }
+    // 没登录也能看公开文件库；从分享链接进来的要先登录，直接给登录入口
+    var tab by rememberSaveable {
+        val files = !showPublic && (CookieStore.appTokenValue().isNotBlank() || sharedToken != null)
+        mutableStateOf(if (files) CloudTab.FILES else CloudTab.PUBLIC)
+    }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var needSkland by remember { mutableStateOf(false) }
@@ -193,6 +216,9 @@ fun CloudFilesScreen(
     var ask by remember { mutableStateOf<Ask?>(null) }
     var meme by remember { mutableStateOf<String?>(null) }
     var sendTo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val browser = remember { PublicBrowser(scope, CloudApi::publicFiles) }
+    var publicTags by remember { mutableStateOf<List<PublicTag>>(emptyList()) }
+    var myPublic by remember { mutableStateOf<MyPublic?>(null) }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -223,6 +249,8 @@ fun CloudFilesScreen(
         try {
             val result = CloudApi.files()
             files = result.files
+            // 以前传的没有缩略图，本机正好有原文件就补上
+            scope.launch { if (CloudThumbs.fill(context, result.files, transfers.tasks.value) > 0) runCatching { files = CloudApi.files().files } }
             state = result.state
             needSkland = false
             error = null
@@ -280,16 +308,44 @@ fun CloudFilesScreen(
         scope.launch { attempt { CloudApi.shared(token) }?.let { ask = Ask.Receive(it) } }
     }
 
+    fun loadPublic() {
+        browser.refresh()
+        // 标签没拿到只是不能筛选，不用打扰
+        scope.launch { runCatching { CloudApi.publicTags() }.onSuccess { publicTags = it } }
+    }
+
+    fun pickPublic() {
+        scope.launch {
+            // 刚打开时文件还没加载完，别说成没有文件
+            if (files.isEmpty()) reload(quiet = true)
+            ask = Ask.PickPublic
+        }
+    }
+
+    fun publish(fileId: String, name: String, current: String = "", note: NewCategory? = null) {
+        scope.launch {
+            val mine = attempt { CloudApi.myPublic() } ?: return@launch
+            myPublic = mine
+            ask = null
+            if (mine.banned) toast(bannedText(mine)) else ask = Ask.Publish(fileId, name, mine, current, note)
+        }
+    }
+
     // 没登录时请求只会拿到 401；先给登录入口，在浏览器里登录完回到这里再加载
     var signedIn by remember { mutableStateOf(CookieStore.appTokenValue().isNotBlank()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { signedIn = CookieStore.appTokenValue().isNotBlank() }
     LaunchedEffect(signedIn) { if (signedIn) reload() else loading = false }
     LaunchedEffect(completed) { if (completed > 0 && signedIn) reload(quiet = true) }
     val ready = signedIn && !needSkland && !loading && error == null
+    LaunchedEffect(tab == CloudTab.PUBLIC, signedIn) { if (tab == CloudTab.PUBLIC) loadPublic() }
     LaunchedEffect(tab, ready) {
         if (!ready) return@LaunchedEffect
         when (tab) {
-            CloudTab.SHARES -> shares = attempt { CloudApi.shares() } ?: shares ?: emptyList()
+            CloudTab.SHARES -> {
+                shares = attempt { CloudApi.shares() } ?: shares ?: emptyList()
+                // 服务器还没有公开文件库时，只显示分享链接
+                runCatching { CloudApi.myPublic() }.onSuccess { myPublic = it }
+            }
             CloudTab.QUOTA -> reload(quiet = true)
             CloudTab.SPONSOR -> loadSponsor()
             else -> Unit
@@ -299,6 +355,12 @@ fun CloudFilesScreen(
         if (showQuota) {
             tab = CloudTab.QUOTA
             onQuotaShown()
+        }
+    }
+    LaunchedEffect(showSponsor) {
+        if (showSponsor) {
+            tab = CloudTab.SPONSOR
+            onSponsorShown()
         }
     }
     LaunchedEffect(sharedToken, ready) {
@@ -345,14 +407,37 @@ fun CloudFilesScreen(
         },
         onOpenLink = { ask = Ask.OpenLink },
         onRefresh = {
-            scope.launch {
+            if (tab == CloudTab.PUBLIC) loadPublic()
+            else scope.launch {
                 reload()
-                if (tab == CloudTab.SHARES) attempt { CloudApi.shares() }?.let { shares = it }
+                if (tab == CloudTab.SHARES) {
+                    attempt { CloudApi.shares() }?.let { shares = it }
+                    runCatching { CloudApi.myPublic() }.onSuccess { myPublic = it }
+                }
             }
         },
         onUpload = { picker.launch(arrayOf("*/*")) }
     ) {
         when {
+            tab == CloudTab.PUBLIC -> {
+                val access = if (!signedIn) PublicAccess.SIGNED_OUT else if (needSkland) PublicAccess.NEED_SKLAND else PublicAccess.READY
+                val unlock = { ask = if (access == PublicAccess.NEED_SKLAND) Ask.Skland else Ask.Login }
+                fun member(next: Ask) {
+                    if (access == PublicAccess.READY) ask = next else unlock()
+                }
+                CloudPublicContent(
+                    browser, publicTags, access,
+                    PublicActions(
+                        download = { member(Ask.DownloadPublic(it)) },
+                        save = { member(Ask.SavePublic(it)) },
+                        report = { member(Ask.Report(it)) },
+                        unpublish = { ask = Ask.Unpublish(it.id, it.name) },
+                        publish = ::pickPublic,
+                        mine = { tab = CloudTab.SHARES },
+                        unlock = { if (access == PublicAccess.SIGNED_OUT && onLogin != null) onLogin() else unlock() }
+                    )
+                )
+            }
             !signedIn -> LoginGate(onLogin, Modifier.fillMaxSize())
             needSkland -> SklandGate(onBind = { ask = Ask.Skland }, modifier = Modifier.fillMaxSize())
             tab == CloudTab.TRANSFERS -> ScrollingTab {
@@ -360,7 +445,7 @@ fun CloudFilesScreen(
                     tasks,
                     TransferActions(
                         pause = transfers::pause, resume = transfers::resume, remove = transfers::remove,
-                        open = { if (!openFile(context, it)) toast(tr("打不开，文件可能被移动或删除了")) },
+                        open = { if (!DeviceFiles.open(context, it.uri, it.name)) toast(tr("打不开，文件可能被移动或删除了")) },
                         clearDone = transfers::clearDone, borrow = ::borrow, useCard = ::useCardForQuota
                     )
                 )
@@ -383,12 +468,22 @@ fun CloudFilesScreen(
                     delete = { ask = Ask.Delete(it) },
                     share = { ask = Ask.Share(it) },
                     rename = { ask = Ask.Rename(it) },
+                    publish = { publish(it.id, it.name) },
+                    unpublish = { ask = Ask.Unpublish(it.publicId, it.name) },
                     quota = { tab = CloudTab.QUOTA },
                     meme = { meme = it }
                 )
             )
             tab == CloudTab.SHARES -> shares?.let { rows ->
                 ScrollingTab {
+                    myPublic?.let { mine ->
+                        CloudMyPublicContent(
+                            mine, onPublish = ::pickPublic,
+                            onTag = { publish(it.fileId, it.file.name, it.file.tagId, it.newTag) },
+                            onUnpublish = { ask = Ask.Unpublish(it.id, it.name) }
+                        )
+                        SectionHeader(tr("分享链接"), Modifier.padding(top = NekoSpace.xl, bottom = NekoSpace.sm))
+                    }
                     CloudSharesContent(
                         rows,
                         onCopy = { copy(context, it.url); toast(tr("链接已复制")) },
@@ -458,8 +553,7 @@ fun CloudFilesScreen(
         }
         is Ask.Delete -> ConfirmDialog(
             tr("删除文件"),
-            if (now.files.size == 1) tr("确定删除「{name}」？删除后无法恢复，它的分享链接也会失效。", "name" to now.files[0].name)
-            else tr("确定删除选中的 {count} 个文件？删除后无法恢复，它们的分享链接也会失效。", "count" to now.files.size),
+            deleteText(now.files),
             tr("删除"), dismiss, danger = true
         ) {
             ask = null
@@ -468,17 +562,94 @@ fun CloudFilesScreen(
                 reload(quiet = true)
             }
         }
-        is Ask.Receive -> ConfirmDialog(
-            tr("下载分享的文件"),
+        is Ask.Receive -> {
+            val start = {
+                ask = null
+                download {
+                    transfers.download(now.file.name, now.file.size, shareToken = now.file.token)
+                    tab = CloudTab.TRANSFERS
+                }
+            }
+            if (now.file.wallpaper != null) {
+                val library = remember { WallpaperLibrary.get(context) }
+                SharedWallpaperDialog(library, now.file, dismiss, onDownload = start) {
+                    ask = null
+                    scope.launch { attempt { library.save(now.file.token) }?.let { toast(tr("已存进我的壁纸库")) } }
+                }
+            } else ConfirmDialog(
+                tr("下载分享的文件"),
+                tr("{name}\n{size}，会用你自己的下载额度。", "name" to now.file.name, "size" to formatBytes(now.file.size)),
+                tr("下载"), dismiss, onConfirm = start
+            )
+        }
+        is Ask.Publish -> PublishDialog(now.name, now.mine, now.current, dismiss, now.note) { tag ->
+            ask = null
+            scope.launch {
+                // 新分类要等审核时多说一句
+                val waiting = attempt { listOfNotNull(CloudApi.publish(now.fileId, tag)) } ?: return@launch
+                val done = if (now.current.isEmpty()) tr("已公开，大家都能看到了") else tr("已保存")
+                toast((listOf(done) + waiting.map(::newCategoryText)).joinToString("\n"))
+                if (tab == CloudTab.PUBLIC) browser.refresh()
+                if (tab == CloudTab.SHARES) attempt { CloudApi.myPublic() }?.let { myPublic = it }
+                reload(quiet = true)
+            }
+        }
+        is Ask.Unpublish -> ConfirmDialog(
+            tr("取消公开"),
+            tr("「{name}」会从公开文件库里移除，别人转存的也会一起消失。文件还在你的云存储里。", "name" to now.name),
+            tr("取消公开"), dismiss, danger = true
+        ) {
+            ask = null
+            scope.launch {
+                attempt { CloudApi.unpublish(now.publicId) } ?: return@launch
+                toast(tr("已取消公开"))
+                browser.change(now.publicId) { null }
+                myPublic = myPublic?.let { mine -> mine.copy(items = mine.items.filter { it.file.id != now.publicId }) }
+                reload(quiet = true)
+            }
+        }
+        is Ask.DownloadPublic -> ConfirmDialog(
+            tr("下载文件"),
             tr("{name}\n{size}，会用你自己的下载额度。", "name" to now.file.name, "size" to formatBytes(now.file.size)),
             tr("下载"), dismiss
         ) {
             ask = null
             download {
-                transfers.download(now.file.name, now.file.size, shareToken = now.file.token)
-                tab = CloudTab.TRANSFERS
+                transfers.download(now.file.name, now.file.size, publicId = now.file.id)
+                toast(tr("已加入下载，在「传输」里看进度"))
             }
         }
+        is Ask.SavePublic -> ConfirmDialog(
+            tr("转存到我的云存储"),
+            tr("{name}\n和原文件是同一份，不占你的空间。对方取消公开或删除后，你转存的也会一起消失，到时会有消息告诉你。想一直留着就下载下来。", "name" to now.file.name),
+            tr("转存"), dismiss
+        ) {
+            ask = null
+            scope.launch {
+                attempt { CloudApi.savePublic(now.file.id) } ?: return@launch
+                toast(tr("已转存，在「文件」里能看到"))
+                browser.change(now.file.id) { it.copy(saved = true) }
+                reload(quiet = true)
+            }
+        }
+        is Ask.Report -> ReportDialog(now.file, dismiss) { reason, note ->
+            ask = null
+            scope.launch { if (attempt { CloudApi.reportPublic(now.file.id, reason, note) } != null) toast(tr("已举报，谢谢，我们会尽快处理")) }
+        }
+        Ask.PickPublic -> PickPublicDialog(
+            files, dismiss,
+            onUpload = { ask = null; picker.launch(arrayOf("*/*")) }, onPick = { publish(it.id, it.name) }
+        )
+        Ask.Login -> NekoAlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(tr("要先登录")) },
+            text = { Text(if (onLogin == null) tr("请先在「我的」页登录 NekoPlayer 账号。") else tr("登录后可以下载、转存，也能公开自己的文件。")) },
+            confirmButton = {
+                if (onLogin == null) TextButton(onClick = dismiss) { Text(tr("知道了")) }
+                else TextButton(onClick = { ask = null; onLogin() }) { Text(tr("登录")) }
+            },
+            dismissButton = if (onLogin == null) null else ({ TextButton(onClick = dismiss) { Text(tr("取消")) } })
+        )
         is Ask.Borrow -> CloudBorrowDialog(now.state, onDismiss = dismiss) { count ->
             ask = null
             changeQuota { CloudApi.borrow(count) }
@@ -548,6 +719,14 @@ fun CloudFilesScreen(
         if (gift.isNotEmpty()) reload(quiet = true)
     }
     meme?.let { kind -> MemeSheet(kind, gift) { meme = null } }
+}
+
+internal fun deleteText(files: List<CloudFile>): String {
+    val one = files.singleOrNull()
+    if (one != null && one.savedFrom.isNotEmpty()) return tr("确定删除「{name}」？只删你转存的这一份，原文件不受影响。", "name" to one.name)
+    val text = if (one != null) tr("确定删除「{name}」？删除后无法恢复，它的分享链接也会失效。", "name" to one.name)
+    else tr("确定删除选中的 {count} 个文件？删除后无法恢复，它们的分享链接也会失效。", "count" to files.size)
+    return if (files.any { it.publicId.isNotEmpty() }) text + "\n" + tr("公开着的文件，别人转存的也会一起消失。") else text
 }
 
 @Composable
@@ -655,18 +834,3 @@ private fun copy(context: Context, text: String) =
 private fun clipboardText(context: Context): String = runCatching {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
 }.getOrNull().orEmpty()
-
-private fun openFile(context: Context, task: CloudTransfer): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(Uri.parse(task.uri), CloudTransfers.mimeOf(task.name))
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    return try {
-        context.startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: RuntimeException) {
-        // 旧系统的 file:// 地址不能交给别的应用；文件被删时也会走到这里
-        false
-    }
-}

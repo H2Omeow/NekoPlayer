@@ -5,17 +5,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import top.nekoh2o.player.data.attempt
+import top.nekoh2o.player.data.net.withModernRoots
 import top.nekoh2o.player.i18n.NekoI18n.tr
 import java.util.concurrent.TimeUnit
 
@@ -43,7 +50,8 @@ class BiliClient(
 
     // ==================== 搜索 ====================
 
-    suspend fun search(keyword: String, page: Int = 1, order: String = "totalrank"): BiliSearchPage {
+    /** [duration] 是时长分档：0 不限，1 到 4 依次是 10 分钟以下、10–30、30–60、60 以上。 */
+    suspend fun search(keyword: String, page: Int = 1, order: String = "totalrank", duration: Int = 0): BiliSearchPage {
         val params = linkedMapOf(
             "search_type" to "video",
             "keyword" to keyword,
@@ -51,10 +59,9 @@ class BiliClient(
             "page_size" to "20",
             "order" to order
         )
-        val text = getJson("https://api.bilibili.com/x/web-interface/wbi/search/type?${signed(params)}")
-        val resp = json.decodeFromString<BiliResp<BiliSearchData>>(text)
-        if (resp.code != 0) throw BiliHttpException(resp.code, resp.message)
-        val data = resp.data ?: BiliSearchData()
+        if (duration > 0) params["duration"] = duration.toString()
+        val found = data("https://api.bilibili.com/x/web-interface/wbi/search/type?${signed(params)}") as? JsonObject
+        val data = found?.let { json.decodeFromJsonElement<BiliSearchData>(it) } ?: BiliSearchData()
         val items = data.result.map { it.toItem() }
         return BiliSearchPage(items = items, page = data.page, hasMore = data.page < data.numPages)
     }
@@ -265,10 +272,10 @@ class BiliClient(
                 if (cookies.isNotEmpty()) BiliSession.mergeCookies(cookies)
                 val nav = runCatching { nav() }.getOrNull()
                 val account = nav?.let {
-                    BiliAccount(mid = it.mid, name = it.uname, face = normalizeUrl(it.face), isLogin = true)
+                    BiliAccount(mid = it.mid, name = it.uname, face = normalizeUrl(it.face), isLogin = true, vip = it.vipStatus == 1)
                 } ?: BiliAccount(isLogin = true)
                 if (account.name.isNotEmpty()) {
-                    BiliSession.updateProfile(account.mid, account.name, account.face)
+                    BiliSession.updateProfile(account.mid, account.name, account.face, account.vip)
                 }
                 QrState.Success(account)
             }
@@ -285,7 +292,7 @@ class BiliClient(
         val data = resp.data ?: return null
         rememberKeys(data)
         if (data.isLogin) {
-            BiliSession.updateProfile(data.mid, data.uname, normalizeUrl(data.face))
+            BiliSession.updateProfile(data.mid, data.uname, normalizeUrl(data.face), data.vipStatus == 1)
         } else if (resp.code == -101 && BiliSession.isLogin()) {
             // 服务端明确说未登录：本机保存的 Cookie 已失效。继续显示「已登录」只会让
             // 点赞、投币、发弹幕全部以「请先登录」失败，所以这里如实退出。
@@ -295,31 +302,6 @@ class BiliClient(
     }
 
     // ==================== 互动 ====================
-
-    suspend fun postDanmaku(
-        cid: Long,
-        aid: Long,
-        content: String,
-        progressMs: Long,
-        mode: Int = 1,
-        fontSize: Int = 25,
-        color: Int = 0xFFFFFF
-    ): Boolean {
-        val csrf = requireCsrf()
-        val body = FormBody.Builder()
-            .add("type", "1")
-            .add("oid", cid.toString())
-            .add("msg", content)
-            .add("aid", aid.toString())
-            .add("progress", progressMs.toString())
-            .add("mode", mode.toString())
-            .add("fontsize", fontSize.toString())
-            .add("color", color.toString())
-            .add("csrf", csrf)
-            .build()
-        checkWriteResult(postForm("https://api.bilibili.com/x/v2/dm/post", body))
-        return true
-    }
 
     /** 当前账号是否已点赞/投币/收藏该视频；未登录时返回全空状态。 */
     suspend fun relation(aid: Long): VideoRelation {
@@ -444,6 +426,30 @@ class BiliClient(
         return postForm(url, body).also { checkWriteResult(it) }
     }
 
+    /** 和 [submit] 一样，正文是 JSON。csrf 地址里也要带一份。 */
+    internal suspend fun submitJson(url: String, body: JsonObject): String {
+        val csrf = requireCsrf()
+        val text = JsonObject(body + ("csrf" to JsonPrimitive(csrf))).toString()
+        return postForm("$url?csrf=$csrf", text.toRequestBody("application/json".toMediaType())).also { checkWriteResult(it) }
+    }
+
+    /** 直播间的长连接；连上之后不受普通请求的时限管。 */
+    internal fun openSocket(url: String, listener: WebSocketListener): WebSocket {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Origin", "https://live.bilibili.com").build()
+        return client.newWebSocket(request, listener)
+    }
+
+    /** 表单以外的写接口（传图片）。协程取消时请求也断开。 */
+    internal suspend fun submitBody(url: String, body: BodyWithToken): String {
+        val request = writeRequest(url).post(body(requireCsrf())).build()
+        val text = client.newCall(request).await().use { response ->
+            if (!response.isSuccessful) throw BiliHttpException(response.code, "HTTP ${response.code}")
+            withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
+        }
+        checkWriteResult(text)
+        return text
+    }
+
     /** 写接口必带的 csrf（bili_jct）。只导入了 SESSDATA 的登录态能看不能互动，要单独说清楚。 */
     private fun requireCsrf(): String {
         val csrf = BiliSession.csrf()
@@ -552,7 +558,8 @@ class BiliClient(
         }
     }
 
-    private suspend fun postForm(url: String, body: FormBody): String = withContext(Dispatchers.IO) {
+    /** 写操作的请求头：登录信息加设备标识。 */
+    private suspend fun writeRequest(url: String): Request.Builder {
         ensureDeviceCookie()
         val builder = requestBuilder(url)
         val login = BiliSession.cookieHeader()
@@ -560,7 +567,11 @@ class BiliClient(
         if (device.isNotEmpty() && BiliSession.cookieValue("buvid3").isEmpty()) {
             builder.header("Cookie", if (login.isEmpty()) device else "$login; $device")
         }
-        val request = builder.post(body).build()
+        return builder
+    }
+
+    private suspend fun postForm(url: String, body: RequestBody): String = withContext(Dispatchers.IO) {
+        val request = writeRequest(url).post(body).build()
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw BiliHttpException(response.code, "HTTP ${response.code}")
@@ -590,7 +601,7 @@ class BiliClient(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder().withModernRoots()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)

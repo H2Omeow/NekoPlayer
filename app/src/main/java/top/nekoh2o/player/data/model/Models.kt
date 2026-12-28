@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import top.nekoh2o.player.data.festival.FestivalZone
+import top.nekoh2o.player.data.local.LocalMedia
 
 // ==================== 播放器内部统一歌曲结构（对应 web {id,nm,ar,pc}）====================
 @Serializable
@@ -14,7 +15,8 @@ data class Song(
     val nm: String,
     val ar: String,
     val pc: String? = null,
-    val source: String = "netease",  // netease | kugou | animemusic-*
+    val source: String = "netease",  // netease | kugou | animemusic-* | local
+    /** 本地文件的标识也放在这里。 */
     val hash: String = "",
     val albumId: String = "",
     val albumAudioId: Long = 0,
@@ -24,7 +26,11 @@ data class Song(
     val pluginMetadata: String = "",
     /** 桌面端写入的字段，本端不解释，仅在云同步中原样回传，避免上传时丢失。 */
     val pluginSource: JsonElement? = null,
-    val pluginData: JsonElement? = null
+    val pluginData: JsonElement? = null,
+    /** 从哪里取播放地址：cit 是 Cit 音源，空的是官方。认歌时不看它，歌还是同一首。 */
+    val via: String? = null,
+    /** 本地文件的内容信息；在线歌曲是 null。 */
+    val local: LocalMedia? = null
 )
 
 // 自定义歌单（对应 web customPlaylists）
@@ -112,7 +118,10 @@ data class LyricResp(
     val code: Int = 0,
     val lrc: LyricBlock? = null,
     val tlyric: LyricBlock? = null,
-    val yrc: LyricBlock? = null
+    val yrc: LyricBlock? = null,
+    /** 平台标明是纯音乐，两个接口用的名字不一样。 */
+    val nolyric: Boolean = false,
+    val pureMusic: Boolean = false
 )
 @Serializable
 data class LyricBlock(val lyric: String = "")
@@ -260,20 +269,6 @@ data class SectionsPatchResp(
     val meta: SyncMeta? = null
 )
 
-// ==================== 壁纸 /local/wallpaper/list ====================
-@Serializable
-data class WallpaperResp(
-    val code: Int = 0,
-    val data: List<WallpaperItem> = emptyList()
-)
-@Serializable
-data class WallpaperItem(
-    val name: String = "",
-    val url: String = "",
-    val width: Int = 0,
-    val height: Int = 0
-)
-
 // ==================== 分类搜索 ====================
 // 搜索类型，对应网易云 /search?type= 参数
 enum class SearchType(val code: Int, val label: String) {
@@ -339,13 +334,6 @@ data class AlbumInfo(
     val picUrl: String? = null
 )
 
-// ==================== 已缓存歌曲信息（缓存管理用）====================
-data class CachedItem(
-    val key: String,
-    val song: Song? = null,
-    val sizeBytes: Long = 0L
-)
-
 // ==================== 音质选项枚举 ====================
 enum class QualityLevel(val value: String, val label: String, val minVipType: Int, val description: String) {
     STANDARD("standard", "标准", 0, "标准音质"),
@@ -398,6 +386,9 @@ data class AppSettings(
     val floatingLyricDoubleRow: Boolean = false,
     // 悬浮窗歌词：显示翻译行（若歌词含翻译）
     val floatingLyricShowTranslation: Boolean = true,
+    val floatingLyricStyle: LyricStyle = LyricStyle(),
+    // 播放页封面周围的频谱
+    val spectrum: SpectrumSettings = SpectrumSettings(),
     // 下载目录：SAF tree URI 字符串（空串 = 默认 Music/NekoPlayer/）
     val downloadDirUri: String = "",
     // 音质选项：standard/higher/exhigh/lossless/hires/jyeffect/sky/dolby/jymaster
@@ -412,7 +403,7 @@ data class AppSettings(
     val customFontPath: String = "",
     // 自定义字体的原始文件名（用于设置页显示）
     val customFontName: String = "",
-    // 社区后台消息推送（前台服务 + SSE，默认开启）
+    // 软件在后台时提醒新私信，默认开启
     val socialPushEnabled: Boolean = true,
     // 界面语言：system / zh-CN / zh-TW / en / ja
     val language: String = "system",

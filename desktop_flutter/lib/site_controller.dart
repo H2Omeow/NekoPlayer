@@ -1,3 +1,4 @@
+import './i18n/app_language.dart';
 import './i18n/tr.dart';
 import 'dart:async';
 import 'dart:io';
@@ -112,6 +113,7 @@ class SiteController extends ChangeNotifier {
         Uri.https('account.nekoh2o.top', registerCode == null ? '/login' : '/register', {
           'redirect': redirect.toString(),
           'code': ?registerCode,
+          'lang': AppLanguage.currentTag,
         }),
       )) {
         throw       MusicSearchException(tr('无法打开浏览器，请使用令牌导入。'));

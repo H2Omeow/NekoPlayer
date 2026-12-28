@@ -11,7 +11,7 @@ LIBRARY.neko_plugin_create.restype = ctypes.c_void_p
 LIBRARY.neko_plugin_eval.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
 LIBRARY.neko_plugin_eval.restype = ctypes.c_char_p
 LIBRARY.neko_plugin_close.argtypes = [ctypes.c_void_p]
-BUNDLE = Path(__file__).resolve().parents[1] / 'desktop_flutter/assets/music_plugins/runtime.js'
+BUNDLE = Path(__file__).resolve().parents[1] / 'shared_assets/assets/music_plugins/runtime.js'
 
 
 class RuntimeTest(unittest.TestCase):

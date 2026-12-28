@@ -16,6 +16,7 @@ import '../domain/social.dart';
 import '../domain/social_listening.dart';
 import '../player_controller.dart';
 import '../playlist_publisher.dart';
+import '../social_community.dart';
 
 /// 社区请求失败时给用户看的原因。
 String socialFailure(Object error) =>
@@ -34,6 +35,7 @@ class SocialController extends ChangeNotifier {
     PublishedStore? published,
     this.onSnack,
     this.onNotify,
+    this.onOpenComments,
   }) : repository = SocialRepository(client: client, accounts: accounts),
        _accounts = accounts,
        _player = player {
@@ -50,7 +52,13 @@ class SocialController extends ChangeNotifier {
   final SocialRepository repository;
   final void Function(String message)? onSnack;
   final void Function(String title, String body, String uri)? onNotify;
+
+  /// 打开一首歌的评论，由外壳负责。
+  final void Function(OnlineSong song)? onOpenComments;
   late final SocialEvents _events;
+
+  /// 点赞、回复、发动态、通知、发现和举报。
+  late final community = SocialCommunity(this);
 
   /// 自己公开的歌单。
   late final PlaylistPublisher playlists;
@@ -63,6 +71,11 @@ class SocialController extends ChangeNotifier {
   List<SocialFeedItem> feed = const [];
   bool loadingFeed = false;
   String? feedError;
+
+  /// 往下还有没有更早的。
+  bool feedMore = false;
+  bool loadingMoreFeed = false;
+  String? feedMoreError;
 
   /// 关注的人里正在听歌的。
   List<SocialListening> listening = const [];
@@ -95,6 +108,9 @@ class SocialController extends ChangeNotifier {
 
   /// 实时推送连着没有。
   bool get live => _events.connected;
+
+  /// 社区入口上的数字：没读的私信和没看的通知。
+  int get badge => unread + community.unread;
 
   /// 登录着的人，没登录是空。
   String get userId => _started ? _userId : '';
@@ -134,10 +150,12 @@ class SocialController extends ChangeNotifier {
       if (live && ++ticks % 6 != 0) return;
       unawaited(refreshConversations());
       unawaited(_loadNewMessages());
+      unawaited(community.refreshUnread());
     });
     _events.start(() => _accounts.siteToken);
     unawaited(playlists.start(userId).catchError((Object _) {}));
     unawaited(_loadFrames());
+    community.start();
     _player.addListener(_tickListening);
     _player.engine.status.addListener(_tickListening);
     _listeningTimer = Timer.periodic(
@@ -145,7 +163,7 @@ class SocialController extends ChangeNotifier {
       (_) => _tickListening(),
     );
     _tickListening();
-    _notify();
+    changed();
   }
 
   void stop() {
@@ -169,6 +187,9 @@ class SocialController extends ChangeNotifier {
     unread = 0;
     feed = const [];
     feedError = null;
+    feedMore = false;
+    loadingMoreFeed = false;
+    feedMoreError = null;
     listening = const [];
     searchResults = const [];
     searching = false;
@@ -185,7 +206,8 @@ class SocialController extends ChangeNotifier {
     online = <String>{};
     _follows.clear();
     _unsent.clear();
-    _notify();
+    community.reset();
+    changed();
   }
 
   /// 告诉社区正在听什么；什么时候该说由 [SocialListeningReporter] 决定。
@@ -248,7 +270,7 @@ class SocialController extends ChangeNotifier {
 
   /// 做一次请求，失败时返回 null 并把原因交给 [onError]。
   /// 等的时候退出了登录或换了人，结果和原因都不要了。
-  Future<T?> _ask<T>(Future<T> Function() work, {void Function(String reason)? onError}) async {
+  Future<T?> ask<T>(Future<T> Function() work, {void Function(String reason)? onError}) async {
     final generation = _generation;
     try {
       final result = await work();
@@ -260,8 +282,8 @@ class SocialController extends ChangeNotifier {
   }
 
   /// 用户点出来的操作：成了返回真，没成就告诉用户为什么。
-  Future<bool> _act(Future<void> Function() work) async =>
-      await _ask(() async {
+  Future<bool> act(Future<void> Function() work) async =>
+      await ask(() async {
         await work();
         return true;
       }, onError: onSnack) ??
@@ -276,11 +298,11 @@ class SocialController extends ChangeNotifier {
   Future<void> refreshConversations() async {
     if (!_started) return;
     final request = ++_listRequest;
-    final result = await _ask(
+    final result = await ask(
       repository.conversations,
       onError: (reason) {
         conversationsError = reason;
-        _notify();
+        changed();
       },
     );
     // 等的时候推送来了新消息：那边更新，这份旧的不要了
@@ -288,13 +310,13 @@ class SocialController extends ChangeNotifier {
     conversationsLoaded = true;
     conversationsError = null;
     _setConversations(result);
-    _notify();
-    final present = await _ask(
+    changed();
+    final present = await ask(
       () => repository.presence(result.map((item) => item.peerId).toList()),
     );
     if (present == null) return;
     online = present;
-    _notify();
+    changed();
   }
 
   /// 聊天正摆在用户眼前，这时收到的消息才算看过了。
@@ -316,9 +338,9 @@ class SocialController extends ChangeNotifier {
     chatError = null;
     loadingMessages = true;
     _readSeq = 0;
-    _notify();
+    changed();
     String? failure;
-    final opened = await _ask(() async {
+    final opened = await ask(() async {
       final target = known ?? await repository.openConversation(peerId);
       return (target, await repository.messages(target.id));
     }, onError: (reason) => failure = reason);
@@ -331,12 +353,12 @@ class SocialController extends ChangeNotifier {
       } else if (failure != null) {
         onSnack?.call(failure!);
       }
-      _notify();
+      changed();
       return;
     }
     active = opened.$1;
     _mergeMessages(opened.$2);
-    _notify();
+    changed();
     await _markRead();
   }
 
@@ -346,7 +368,7 @@ class SocialController extends ChangeNotifier {
     messages = const [];
     chatError = null;
     loadingMessages = false;
-    _notify();
+    changed();
   }
 
   /// 补上打开的聊天里还没有的消息。[all] 为真时重新取最近一页，用来填断线期间的空缺。
@@ -354,12 +376,12 @@ class SocialController extends ChangeNotifier {
     final current = active;
     if (current == null || loadingMessages) return;
     final after = all || messages.isEmpty ? 0 : messages.last.seq;
-    final rows = await _ask(() => repository.messages(current.id, afterSeq: after));
+    final rows = await ask(() => repository.messages(current.id, afterSeq: after));
     if (rows == null || active?.id != current.id) return;
     if (rows.isNotEmpty || chatError != null) {
       chatError = null;
       _mergeMessages(rows);
-      _notify();
+      changed();
     }
     await _markRead();
   }
@@ -378,7 +400,7 @@ class SocialController extends ChangeNotifier {
     final seq = messages.last.seq;
     if (seq <= _readSeq) return;
     _readSeq = seq;
-    final remaining = await _ask(
+    final remaining = await ask(
       () => repository.markRead(current.id, seq),
       onError: (_) {
         if (_readSeq == seq) _readSeq = 0;
@@ -388,15 +410,47 @@ class SocialController extends ChangeNotifier {
     _setConversations([
       for (final item in conversations) item.id == current.id ? item.withUnread(remaining) : item,
     ]);
-    _notify();
+    changed();
   }
 
-  Future<bool> sendText(String text) async {
+  /// [replyTo] 是引用的那条消息。
+  Future<bool> sendText(String text, {String replyTo = ''}) async {
     final body = text.trim();
     if (body.isEmpty) return false;
     return _send(
-      body,
-      (to, clientId) => repository.sendMessage(to: to, kind: 'text', text: body, clientId: clientId),
+      '$replyTo\n$body',
+      (to, clientId) =>
+          repository.sendMessage(to: to, kind: 'text', text: body, replyTo: replyTo, clientId: clientId),
+    );
+  }
+
+  /// 发传好的图片，[text] 是附言。
+  Future<bool> sendImages(List<String> images, {String text = '', String replyTo = ''}) {
+    final body = text.trim();
+    return _send(
+      'images\n$images\n$replyTo\n$body',
+      (to, clientId) => repository.sendMessage(
+        to: to,
+        kind: 'images',
+        text: body,
+        images: images,
+        replyTo: replyTo,
+        clientId: clientId,
+      ),
+    );
+  }
+
+  Future<bool> sendPlaylist(LocalPlaylist playlist, {String replyTo = ''}) {
+    final content = playlists.contentOf(playlist);
+    return _send(
+      'playlist\n${jsonEncode(content)}\n$replyTo',
+      (to, clientId) => repository.sendMessage(
+        to: to,
+        kind: 'playlist',
+        playlist: content,
+        replyTo: replyTo,
+        clientId: clientId,
+      ),
     );
   }
 
@@ -421,8 +475,8 @@ class SocialController extends ChangeNotifier {
     final current = active;
     if (current == null) return false;
     final key = '${current.peerId}\n$content';
-    final clientId = _unsent.remove(key) ?? _clientId();
-    final done = await _act(() async {
+    final clientId = _unsent.remove(key) ?? newClientId();
+    final done = await act(() async {
       final sent = await send(current.peerId, clientId);
       // 发送途中可能已经换到别的聊天
       if (active?.id == current.id) _mergeMessages([sent]);
@@ -431,19 +485,26 @@ class SocialController extends ChangeNotifier {
       _unsent[key] = clientId;
       return false;
     }
-    _notify();
+    changed();
     unawaited(refreshConversations());
     return true;
   }
 
   Future<void> deleteMessage(SocialMessage message) async {
     if (!message.owned) return;
-    if (await _act(() => repository.deleteMessage(message.id))) _withdraw(message.id);
+    if (await act(() => repository.deleteMessage(message.id))) _withdraw(message.id);
   }
 
   void _withdraw(String id) {
-    messages = [for (final item in messages) item.id == id ? item.withdrawn : item];
-    _notify();
+    messages = [
+      for (final item in messages)
+        item.id == id
+            ? item.withdrawn
+            : item.quote?.id == id
+            ? item.withQuoteDeleted
+            : item,
+    ];
+    changed();
     unawaited(refreshConversations());
   }
 
@@ -451,15 +512,50 @@ class SocialController extends ChangeNotifier {
     if (loadingFeed) return;
     loadingFeed = true;
     feedError = null;
-    _notify();
+    changed();
     // 正在听是锦上添花，取不到不影响动态
-    final friends = _ask(repository.friendsListening);
-    final result = await _ask(repository.feed, onError: (reason) => feedError = reason);
+    final friends = ask(repository.friendsListening);
+    final result = await ask(repository.feed, onError: (reason) => feedError = reason);
     listening = await friends ?? listening;
-    if (result != null) feed = result;
+    if (result != null) {
+      feed = result;
+      feedMore = result.isNotEmpty;
+      feedMoreError = null;
+      community.learn(result);
+    }
     loadingFeed = false;
     if (feedError != null && feed.isNotEmpty) onSnack?.call(feedError!);
-    _notify();
+    changed();
+  }
+
+  /// 接着往前读一页动态。
+  Future<void> loadMoreFeed() async {
+    if (loadingFeed || loadingMoreFeed || !feedMore || feed.isEmpty) return;
+    final last = feed.last;
+    loadingMoreFeed = true;
+    feedMoreError = null;
+    changed();
+    final rows = await ask(
+      () => repository.feed(before: last.createdAt),
+      onError: (reason) => feedMoreError = reason,
+    );
+    loadingMoreFeed = false;
+    // 等的时候刷新过，这一页接不上了
+    if (rows != null && identical(feed.lastOrNull, last)) {
+      final known = {for (final item in feed) item.id};
+      final older = rows.where((item) => known.add(item.id)).toList();
+      // 旧服务器不认识 before，每次都给最新的一页，没有新东西就是到底了
+      feedMore = older.isNotEmpty;
+      feed = [...feed, ...older];
+      community.learn(older);
+    }
+    changed();
+  }
+
+  /// 刚发出去的动态，直接放到最上面。
+  void addToFeed(SocialFeedItem item) {
+    feed = [item, ...feed.where((other) => other.id != item.id)];
+    changed();
   }
 
   /// 一起听：放对方正在听的歌，从对方现在的进度开始。
@@ -491,7 +587,7 @@ class SocialController extends ChangeNotifier {
 
   /// 从自己的公开歌单页取消公开。
   Future<bool> unpublish(SocialPlaylist playlist) async {
-    final done = await _act(() => playlists.unpublish(playlist.localId));
+    final done = await act(() => playlists.unpublish(playlist.localId));
     if (done) onSnack?.call(tr('已取消公开'));
     return done;
   }
@@ -502,20 +598,29 @@ class SocialController extends ChangeNotifier {
     searchResults = const [];
     searching = clean.length >= 2;
     searchNote = searching ? null : tr('至少输入 2 个字符。');
-    _notify();
+    changed();
     if (!searching) return;
     String? failure;
-    final result = await _ask(() => repository.search(clean), onError: (reason) => failure = reason);
+    final result = await ask(() => repository.search(clean), onError: (reason) => failure = reason);
     if (_disposed || request != _searchRequest) return;
     searching = false;
     searchResults = result ?? const [];
     searchNote = failure ?? (searchResults.isEmpty ? tr('没有找到用户') : null);
-    _learn(searchResults);
-    _notify();
+    learnFollows(searchResults);
+    changed();
+  }
+
+  /// 搜索框清空了，回到发现页。
+  void clearSearch() {
+    _searchRequest += 1;
+    searchResults = const [];
+    searching = false;
+    searchNote = null;
+    changed();
   }
 
   /// 刚从服务器拿到的关注关系最准，各处都照它显示。
-  void _learn(Iterable<SocialProfile> people) {
+  void learnFollows(Iterable<SocialProfile> people) {
     for (final person in people) {
       _follows[person.id] = person.isFollowing;
     }
@@ -525,7 +630,10 @@ class SocialController extends ChangeNotifier {
 
   Future<SocialProfile> loadProfile(String id) async {
     final result = await repository.profile(id);
-    _learn([result]);
+    learnFollows([result]);
+    community
+      ..learn(result.posts)
+      ..learn(result.activities);
     return result;
   }
 
@@ -536,37 +644,37 @@ class SocialController extends ChangeNotifier {
     int offset = 0,
   }) async {
     final result = await repository.people(id, followers: followers, offset: offset);
-    _learn(result.users);
+    learnFollows(result.users);
     return result;
   }
 
   Future<void> toggleFollow(SocialProfile target) async {
-    final done = await _act(() async {
+    final done = await act(() async {
       _follows[target.id] = await repository.follow(target.id, !isFollowing(target));
     });
     if (!done) return;
     onSnack?.call(isFollowing(target) ? tr('已关注') : tr('已取消关注'));
-    _notify();
+    changed();
   }
 
   Future<void> toggleBlock(SocialProfile target) async {
     final blocked = !target.blockedByMe;
-    if (!await _act(() => repository.block(target.id, blocked))) return;
+    if (!await act(() => repository.block(target.id, blocked))) return;
     // 拉黑会同时解除双方的关注
     _follows[target.id] = false;
     onSnack?.call(blocked ? tr('已拉黑') : tr('已取消拉黑'));
-    _notify();
+    changed();
   }
 
   /// 启动时问一次：节日里登录过就会送头像框。
   Future<void> _loadFrames() async {
     final result = await _askPreferences();
-    if (result != null) _notify();
+    if (result != null) changed();
   }
 
   Future<SocialPreferences?> _askPreferences({void Function(String reason)? onError}) async {
     String? fresh;
-    final result = await _ask(
+    final result = await ask(
       () => repository.preferences(onFrame: (frame) => fresh = frame),
       onError: onError,
     );
@@ -585,31 +693,31 @@ class SocialController extends ChangeNotifier {
   Future<void> wearFrame(String name) async {
     if (savingFrame || name == frame) return;
     savingFrame = true;
-    _notify();
-    final done = await _act(() async => _keepFrames(await repository.savePreference('frame', name)));
+    changed();
+    final done = await act(() async => _keepFrames(await repository.savePreference('frame', name)));
     savingFrame = false;
     if (done) onSnack?.call(name.isEmpty ? tr('头像框已摘下') : tr('头像框已戴上'));
-    _notify();
+    changed();
   }
 
   Future<void> loadPreferences() async {
     preferencesError = null;
     final result = await _askPreferences(onError: (reason) => preferencesError = reason);
     if (result != null) preferences = result;
-    _notify();
+    changed();
   }
 
-  /// 改一项隐私设置：[key] 是 `dmPolicy` 或 [socialScopes] 里的一类。
-  Future<void> setPreference(String key, String value) async {
+  /// 改一项隐私设置：[key] 是 `dmPolicy`、`discoverable` 或 [socialScopes] 里的一类。
+  Future<void> setPreference(String key, Object value) async {
     if (savingPreferences) return;
     savingPreferences = true;
-    _notify();
-    final done = await _act(() async {
+    changed();
+    final done = await act(() async {
       preferences = await repository.savePreference(key, value);
     });
     savingPreferences = false;
     if (done) onSnack?.call(tr('隐私设置已保存'));
-    _notify();
+    changed();
   }
 
   /// 生成分享链接，不成功就抛出原因（分享窗口自己显示）。
@@ -628,7 +736,7 @@ class SocialController extends ChangeNotifier {
     progress: options.progress ? progress : null,
   );
 
-  Future<void> openShareToken(String token) => _act(() async {
+  Future<void> openShareToken(String token) => act(() async {
     final result = await repository.share(token);
     if (result.revoked) throw MusicSearchException(tr('分享已失效。'));
     final track = result.track;
@@ -636,16 +744,20 @@ class SocialController extends ChangeNotifier {
     await playTrack(track, progress: result.progress);
   });
 
-  String _clientId() =>
-      '${DateTime.now().microsecondsSinceEpoch}-${_player.hashCode}-$_generation';
+  /// 有的系统时钟走得粗，同一刻发的两条靠它区分。
+  int _serial = 0;
+
+  String newClientId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${_player.hashCode}-$_generation-${_serial++}';
 
   void _onConnection(bool connected) {
     if (_disposed || !_started) return;
-    _notify();
+    changed();
     if (!connected) return;
     // 断线期间错过的都补上
     unawaited(refreshConversations());
     unawaited(_loadNewMessages(all: true));
+    unawaited(community.refreshUnread());
     if (playlists.published == null) unawaited(playlists.reload().catchError((Object _) {}));
   }
 
@@ -660,7 +772,9 @@ class SocialController extends ChangeNotifier {
     if (body is! Map<String, dynamic>) return;
     switch (event) {
       case 'follow':
-        onSnack?.call(tr('有新粉丝关注了你'));
+        if (!community.supported) onSnack?.call(tr('有新粉丝关注了你'));
+      case 'notice':
+        community.onNotice(body);
       case 'message':
         _onMessage(body);
       case 'messageDeleted':
@@ -680,16 +794,14 @@ class SocialController extends ChangeNotifier {
     }
     final open = active?.id == message.conversationId;
     if (open) _mergeMessages([message]);
-    _notify();
+    changed();
     if (message.owned) return;
     if (open && _watching) {
       unawaited(_markRead());
       return;
     }
     final sender = message.sender?.displayName ?? tr('新消息');
-    final text = message.kind == 'song'
-        ? tr('[歌曲] {title}', {'title': message.song['nm'] ?? tr('分享')})
-        : message.text;
+    final text = message.preview;
     onSnack?.call('$sender：$text');
     onNotify?.call(
       sender,
@@ -698,7 +810,8 @@ class SocialController extends ChangeNotifier {
     );
   }
 
-  void _notify() {
+  /// 告诉界面有变化。
+  void changed() {
     if (!_disposed) notifyListeners();
   }
 

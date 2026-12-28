@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../data/portable.dart';
+
 /// Windows 图形渲染器。
 ///
 /// 软件默认用 Skia：Flutter 在 Windows 上用了多年的渲染器，不做多重采样，静态内容会被
@@ -21,9 +23,8 @@ DesktopRenderer runningRenderer = DesktopRenderer.skia;
 
 File? _preferenceFile() {
   if (!Platform.isWindows) return null;
-  final root = Platform.environment['LOCALAPPDATA'];
-  if (root == null || root.isEmpty) return null;
-  return File('$root\\NekoPlayer\\renderer');
+  final folder = windowsLocalFolder();
+  return folder == null ? null : File('$folder\\renderer');
 }
 
 Future<void> loadDesktopRenderer() async {

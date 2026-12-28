@@ -32,6 +32,9 @@ jobs:
       - name: Verify i18n catalog, generated tables and tr() coverage
         run: python3 -m unittest discover -s tools/i18n -p 'test_*.py' -v
 
+      - name: Verify the patch tools for hot updates
+        run: python3 -m unittest discover -s tools/hotfix -p 'test_*.py'
+
       - name: Verify release tooling and version consistency
         run: python3 -m unittest discover -s desktop_flutter/tool -p 'test_*.py'
 

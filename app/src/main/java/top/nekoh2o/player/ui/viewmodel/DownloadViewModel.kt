@@ -3,24 +3,23 @@ package top.nekoh2o.player.ui.viewmodel
 import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.app.Application
-import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import kotlinx.coroutines.flow.StateFlow
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.model.DownloadTask
 import top.nekoh2o.player.data.model.DownloadedSong
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.repo.DeviceFiles
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.Downloader
 import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.PlainException
 import top.nekoh2o.player.data.repo.StorageAccess
+import top.nekoh2o.player.data.storage.StorageCenter
+import top.nekoh2o.player.data.storage.StorageKind
 import top.nekoh2o.player.diagnostics.AppLog
 import top.nekoh2o.player.ui.components.songKey
 import top.nekoh2o.player.ui.manager.LyricManager
-import java.io.File
-import java.io.FileNotFoundException
 
 /**
  * 下载管理 ViewModel
@@ -104,31 +103,17 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         DownloadIndex.add(result)
+        StorageCenter.added(StorageKind.DOWNLOAD)
         onSuccess()
     }
 
     /** 删除已下载的歌：文件、歌词和记录。返回文件是不是真的没了。 */
     fun removeDownloaded(song: Song): Boolean {
         val downloaded = DownloadIndex.get(song) ?: return true
-        val deleted = deleteFile(downloaded.audioUri)
-        downloaded.lrcPath?.let(::deleteFile)
+        val app = getApplication<Application>()
+        val deleted = DeviceFiles.delete(app, downloaded.audioUri)
+        downloaded.lrcPath?.let { DeviceFiles.delete(app, it) }
         DownloadIndex.remove(song)
         return deleted
-    }
-
-    private fun deleteFile(path: String): Boolean = try {
-        val app = getApplication<Application>()
-        val uri = Uri.parse(path)
-        when {
-            uri.scheme != "content" -> File(path).run { delete() || !exists() }
-            // 用户自己选的下载文件夹：那边不支持普通的 delete
-            DocumentsContract.isDocumentUri(app, uri) -> DocumentsContract.deleteDocument(app.contentResolver, uri)
-            else -> { app.contentResolver.delete(uri, null, null); true }
-        }
-    } catch (_: FileNotFoundException) {
-        true
-    } catch (error: Exception) {
-        AppLog.warn("download", "删除下载的文件失败", error)
-        false
     }
 }

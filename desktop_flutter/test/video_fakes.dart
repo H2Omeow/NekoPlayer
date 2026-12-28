@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -35,6 +37,7 @@ class FakeVideoPlayer extends PlatformPlayer {
     bool? completed,
     String? error,
   }) {
+    state = state.copyWith(position: position, duration: duration, buffer: buffer, playing: playing);
     if (error != null) errorController.add(error);
     if (buffering != null) bufferingController.add(buffering);
     if (duration != null) durationController.add(duration);
@@ -67,6 +70,14 @@ class FakeVideoPlayer extends PlatformPlayer {
   @override
   Future<void> pause() async {
     paused++;
+    emit(playing: false);
+  }
+
+  int stopped = 0;
+
+  @override
+  Future<void> stop() async {
+    stopped++;
     emit(playing: false);
   }
 
@@ -197,6 +208,7 @@ class FakeBiliClient extends BiliClient {
   @override
   Future<BiliDetail> detail(String bvid) async {
     detailCalls.add(bvid);
+    await detailGate?.future;
     if (detailFailure case final failure?) throw failure;
     return details[bvid] ?? sampleDetail;
   }
@@ -236,10 +248,15 @@ class FakeBiliClient extends BiliClient {
       page > listPages ? const [] : sampleVideos(24 * page).skip(24 * (page - 1)).toList();
 
   @override
-  Future<List<BiliVideo>> popular({int page = 1}) async => _listPage(page);
+  Future<List<BiliVideo>> popular({int page = 1}) async {
+    popularCalls.add(page);
+    return _listPage(page);
+  }
+
+  final popularCalls = <int>[];
 
   @override
-  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank'}) async => _listPage(page);
+  Future<List<BiliVideo>> search(String keyword, {int page = 1, String order = 'totalrank', int duration = 0}) async => _listPage(page);
 
   @override
   Future<List<String>> hotSearchWords() async => const [];
@@ -264,6 +281,8 @@ class FakeBiliClient extends BiliClient {
   @override
   Future<List<BiliDanmaku>> allDanmaku(int cid, int aid, int durationSec) async => danmakuItems;
 
+  /// 设了就要等它完成，视频信息才到。
+  Completer<void>? detailGate;
   Object? detailFailure;
   Object? playFailure;
   int playQuality = 80;
@@ -306,6 +325,21 @@ class FakeBiliClient extends BiliClient {
         'money': 128.5,
         'level_info': {'current_level': 5},
       },
+    },
+    '/session_svr/v1/session_svr/get_sessions': (_) => sessionsJson(),
+    '/session_svr/v1/session_svr/session_detail': (_) => {'code': 1000004, 'message': '会话不存在'},
+    '/session_svr/v1/session_svr/single_unread': (_) => {
+      'code': 0,
+      'data': {'unfollow_unread': 1, 'follow_unread': 2},
+    },
+    '/account/v1/user/cards': (_) => peopleJson,
+    '/svr_sync/v1/svr_sync/fetch_session_msgs': (uri) => chatJson(
+      before: int.parse(uri.queryParameters['end_seqno'] ?? '0'),
+      after: int.parse(uri.queryParameters['begin_seqno'] ?? '0'),
+    ),
+    '/x/dm/adv/state': (_) => {
+      'code': 0,
+      'data': {'coins': 2, 'accept': true, 'hasBuy': false},
     },
     '/x/relation/stat': (_) => {
       'code': 0,
@@ -373,6 +407,133 @@ class FakeBiliClient extends BiliClient {
     if (failure != null) throw failure;
     return postResult?.call(path, data) ?? const {};
   }
+
+  @override
+  Future<String> signUrl(String url) async => '$url${url.contains('?') ? '&' : '?'}w_rid=test';
+
+  /// 传到图床的文件，同样只记下来。
+  final uploads = <BiliFile>[];
+
+  @override
+  Future<Map<String, dynamic>> postFile(
+    String url,
+    Map<String, String> data, {
+    required BiliFile file,
+    BiliCancel? cancel,
+  }) async {
+    uploads.add(file);
+    final result = await postAction(url, data);
+    if (cancel?.cancelled ?? false) throw const BiliException('已取消');
+    return result.isEmpty
+        ? {
+            'image_url': 'http://example.test/up/${uploads.length}.${file.name.split('.').last}',
+            'image_width': 800,
+            'image_height': 600,
+            'img_size': 12.5,
+          }
+        : result;
+  }
+}
+
+/// 两帧的 1×1 GIF；[frames] 为 1 时是静止的。
+Uint8List gifBytes({int frames = 2}) => Uint8List.fromList([
+  ...'GIF89a'.codeUnits, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, //
+  for (var i = 0; i < frames; i++) ...[
+    0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, //
+  ],
+  0x3B,
+]);
+
+Map<String, dynamic> chatMessageJson(int seq, int sender, int type, Object content, {int? time, int status = 0}) => {
+  'sender_uid': sender,
+  'msg_type': type,
+  'content': content is String ? content : jsonEncode(content),
+  'msg_seqno': seq,
+  'timestamp': time ?? 1730000000 + seq * 40,
+  'msg_key': 7245963000000000000 + seq,
+  'msg_status': status,
+};
+
+/// 会话列表：置顶带未读的、免打扰的、系统通知、粉丝团。
+Map<String, dynamic> sessionsJson() => {
+  'code': 0,
+  'data': {
+    'has_more': 0,
+    'session_list': [
+      {
+        'talker_id': 42,
+        'session_type': 1,
+        'unread_count': 3,
+        'top_ts': 1,
+        'session_ts': 1730000900000000,
+        'last_msg': chatMessageJson(9, 42, 1, {'content': '那台主机我今天又测了一遍功耗，数据等下发你'}),
+      },
+      {
+        'talker_id': 301,
+        'session_type': 1,
+        'unread_count': 120,
+        'is_dnd': 1,
+        'session_ts': 1730000800000000,
+        'last_msg': chatMessageJson(8, 301, 2, {'url': 'https://example.test/picture/1', 'width': 800, 'height': 600}),
+      },
+      {
+        'talker_id': 302,
+        'session_type': 1,
+        'account_info': {'name': 'UP主小助手', 'pic_url': 'https://example.test/face/2'},
+        'session_ts': 1730000700000000,
+        'last_msg': chatMessageJson(7, 302, 10, {'title': '你的稿件审核通过了', 'text': '', 'jump_uri': ''}),
+      },
+      {
+        'talker_id': 303,
+        'session_type': 2,
+        'group_name': '猫耳机研究所粉丝团',
+        'session_ts': 1730000600000000,
+        'last_msg': chatMessageJson(6, 9, 1, {'content': '今晚更新吗'}),
+      },
+    ],
+  },
+};
+
+const peopleJson = <String, dynamic>{
+  'code': 0,
+  'data': [
+    {'mid': 42, 'name': '猫耳机研究所', 'face': 'https://example.test/face/0'},
+    {'mid': 301, 'name': '一个名字特别特别长的用户用来看看会不会溢出', 'face': 'https://example.test/face/1'},
+  ],
+};
+
+/// 和 42 的聊天，各种消息都有；[after] 之后没有新的。
+Map<String, dynamic> chatJson({int before = 0, int after = 0}) {
+  final older = before > 0;
+  return {
+    'code': 0,
+    'data': {
+      'has_more': older || after > 0 ? 0 : 1,
+      'min_seqno': older ? 1 : 10,
+      'e_infos': [
+        {'text': '[doge]', 'url': 'https://example.test/emote/3'},
+      ],
+      'messages': after > 0
+          ? <dynamic>[]
+          : older
+          ? [chatMessageJson(1, 42, 1, {'content': '更早的一条'})]
+          : [
+              chatMessageJson(18, 42, 99, {}),
+              chatMessageJson(17, 42, 1, {'content': '好的，等你消息[doge]'}),
+              chatMessageJson(16, 7, 1, {'content': '收到，晚上我照着配一遍。'}),
+              chatMessageJson(15, 42, 2, {'url': 'https://example.test/picture/2', 'width': 1600, 'height': 900}),
+              chatMessageJson(14, 42, 7, {
+                'title': '把旧电脑改成家里的音乐服务器，一年电费不到一百块',
+                'author': '猫耳机研究所',
+                'thumb': 'https://example.test/cover/0',
+                'bvid': 'BV1xx411c7mD',
+              }),
+              chatMessageJson(12, 7, 1, {'content': '写错了'}, status: 1),
+              chatMessageJson(11, 7, 1, {'content': '你好，想问下你那台主机的功耗是怎么测的？'}),
+              chatMessageJson(10, 42, 18, {'content': '[{"text":"对方关注了你"}]'}),
+            ],
+    },
+  };
 }
 
 const guest = BiliAccount.guest;
@@ -719,15 +880,21 @@ Future<VideoHub> fakeHub({
   PlayerController? music,
   VideoSettingsStore? store,
   math.Random? random,
-}) async => VideoHub(
-  client: client ?? FakeBiliClient(),
-  store: store ?? await VideoSettingsStore.open(),
-  createSurface: ({required onOutputError}) =>
-      fakeSurface(nextPlayer?.call() ?? player)(onOutputError: onOutputError),
-  probe: (_) async => true,
-  music: music,
-  random: random,
-);
+}) async {
+  // 页面第一次打开时会读本机存的登录信息，先读好，免得把测试设的账号换回游客
+  final account = BiliSession.instance.account;
+  await BiliSession.instance.ensureLoaded();
+  useAccount(account);
+  return VideoHub(
+    client: client ?? FakeBiliClient(),
+    store: store ?? await VideoSettingsStore.open(),
+    createSurface: ({required onOutputError}) =>
+        fakeSurface(nextPlayer?.call() ?? player)(onOutputError: onOutputError),
+    probe: (_) async => true,
+    music: music,
+    random: random,
+  );
+}
 
 /// 把中枢和页面一起放进界面树，页面撤掉时跟着释放（否则定时器会留到测试结束）。
 class HubHost extends StatefulWidget {

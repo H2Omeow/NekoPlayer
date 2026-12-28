@@ -4,12 +4,10 @@ import top.nekoh2o.player.i18n.NekoI18n.tr
 
 import android.app.Application
 import android.content.ComponentName
-import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -18,6 +16,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,12 +25,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import top.nekoh2o.player.PlayerApp
+import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliMusic
-import top.nekoh2o.player.data.cache.MusicCache
+import top.nekoh2o.player.data.bilibili.BiliSession
 import top.nekoh2o.player.data.festival.FestivalClock
 import top.nekoh2o.player.data.festival.FestivalStore
 import top.nekoh2o.player.data.festival.FestivalTime
@@ -39,25 +41,35 @@ import top.nekoh2o.player.data.festival.MidnightPlan
 import top.nekoh2o.player.data.festival.MidnightTiming
 import top.nekoh2o.player.data.festival.MidnightVideo
 import top.nekoh2o.player.data.model.AlbumItem
+import top.nekoh2o.player.data.cloud.CloudTransfers
+import top.nekoh2o.player.data.local.DeviceMedia
+import top.nekoh2o.player.data.local.isLocal
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.ArtistItem
 import top.nekoh2o.player.data.model.AudioEffectEngine
 import top.nekoh2o.player.data.model.AudioEffectSettings
 import top.nekoh2o.player.data.model.BgSource
-import top.nekoh2o.player.data.model.CachedItem
+import top.nekoh2o.player.data.wallpaper.WallpaperLibrary
 import top.nekoh2o.player.data.model.DownloadTask
 import top.nekoh2o.player.data.model.DownloadedSong
 import top.nekoh2o.player.data.model.EQPresets
 import top.nekoh2o.player.data.model.FestivalTheme
+import top.nekoh2o.player.asr.GeneratedLyrics
+import top.nekoh2o.player.asr.LyricGenerator
 import top.nekoh2o.player.data.model.LyricLine
+import top.nekoh2o.player.data.model.LyricStyle
 import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.Playlist
 import top.nekoh2o.player.data.model.SearchType
 import top.nekoh2o.player.data.model.Song
+import top.nekoh2o.player.data.model.SpectrumSettings
+import top.nekoh2o.player.data.stats.StatItem
+import top.nekoh2o.player.data.stats.StatKind
 import top.nekoh2o.player.playback.TransferMeter
 import top.nekoh2o.player.ui.components.songKey
 import top.nekoh2o.player.ui.festival.MidnightSongPlayer
 import top.nekoh2o.player.ui.festival.MidnightVideoPlayer
+import top.nekoh2o.player.ui.local.LocalMediaModel
 import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.ui.screens.video.VideoRequest
 import top.nekoh2o.player.ui.screens.video.VideoSession
@@ -68,8 +80,8 @@ import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
 import android.content.Context
 import android.content.Intent
-import android.os.PowerManager
 import android.provider.Settings
+import top.nekoh2o.player.data.repo.CitSource
 import top.nekoh2o.player.data.repo.DownloadIndex
 import top.nekoh2o.player.data.repo.Downloader
 import top.nekoh2o.player.data.repo.LyricOrigin
@@ -79,9 +91,12 @@ import top.nekoh2o.player.data.repo.MusicRepository
 import top.nekoh2o.player.data.repo.SongLyric
 import top.nekoh2o.player.data.repo.SongLyricLoader
 import top.nekoh2o.player.data.repo.delayedBy
+import top.nekoh2o.player.data.storage.StorageAccounts
+import top.nekoh2o.player.data.storage.StorageCenter
 import top.nekoh2o.player.data.plugins.PluginStore
 import top.nekoh2o.player.data.repo.LoginCheck
 import top.nekoh2o.player.data.repo.SavedLogin
+import top.nekoh2o.player.data.repo.StorageAccess
 import top.nekoh2o.player.data.repo.UserRepository
 import top.nekoh2o.player.data.repo.checkLoginPatiently
 import top.nekoh2o.player.data.sync.LocalSyncData
@@ -95,12 +110,23 @@ import top.nekoh2o.player.playback.FloatingLyricState
 import top.nekoh2o.player.playback.MidnightPlayer
 import top.nekoh2o.player.playback.MidnightShow
 import top.nekoh2o.player.playback.PlayQueue
+import top.nekoh2o.player.playback.setMode
+import top.nekoh2o.player.playback.toMediaItem
 import top.nekoh2o.player.playback.PlaybackService
 import top.nekoh2o.player.playback.SleepTimer
 import top.nekoh2o.player.playback.lyricIndexAt
+import top.nekoh2o.player.recognize.RecognizedSong
+import top.nekoh2o.player.recognize.closestSong
 import java.io.File
 
-enum class PlayMode { LOOP, SINGLE, RANDOM }
+enum class PlayMode {
+    LOOP, SINGLE, RANDOM;
+
+    companion object {
+        /** 存着的名字对不上时按列表循环。 */
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: LOOP
+    }
+}
 
 /** 高频播放进度独立出 UiState，避免每 100ms 触发全应用 UI 树重组。 */
 data class PlaybackProgress(
@@ -157,13 +183,13 @@ data class UiState(
     val loggedIn: Boolean = false,
     // 个性化
     val settings: AppSettings = AppSettings(),
+    /** 壁纸静止时的图，本机文件的路径；null 是纯色。 */
     val wallpaperUrl: String? = null,
+    /** 要放的视频壁纸，没有或关掉了是 null。 */
+    val wallpaperVideo: String? = null,
     val quality: String = "exhigh",
     val sleepMinutes: Int = 0,
     val toast: String? = null,
-    // 缓存管理
-    val cachedItems: List<CachedItem> = emptyList(),
-    val selectedCacheKeys: Set<String> = emptySet(),
     // 下载管理
     val downloadTasks: List<DownloadTask> = emptyList(),
     val downloadedSongs: List<DownloadedSong> = emptyList(),
@@ -204,6 +230,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = MusicRepository()
     private val userRepo = UserRepository()
+    val wallpapers = WallpaperLibrary.get(app)
     private val ncRepo = top.nekoh2o.player.data.repo.NeteaseRepository()
     private val kgRepo = top.nekoh2o.player.data.repo.KugouRepository()
     private val local = (app as PlayerApp).localStore
@@ -222,7 +249,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     // Delegated ViewModels
-    val cacheVm = top.nekoh2o.player.ui.viewmodel.CacheViewModel(app)
     val downloadVm = top.nekoh2o.player.ui.viewmodel.DownloadViewModel(app)
     val settingsVm = top.nekoh2o.player.ui.viewmodel.SettingsViewModel(app)
     val searchVm = top.nekoh2o.player.ui.viewmodel.SearchViewModel(app)
@@ -248,11 +274,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 每次回到前台变一下。手机睡着时等待的计时是停着的，醒来要重新算还有多久到零点。 */
     private val returns = MutableStateFlow(0)
 
+    private val accounts = Accounts()
+
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
 
     private val _progress = MutableStateFlow(PlaybackProgress())
     val playbackProgress: StateFlow<PlaybackProgress> = _progress
+
+    /** 本机的音乐和视频。 */
+    val localMedia = LocalMediaModel(
+        library = (app as PlayerApp).localLibrary,
+        store = local,
+        scope = viewModelScope,
+        host = object : LocalMediaModel.Host {
+            override val loggedIn get() = _ui.value.loggedIn
+            override fun toast(message: String) = this@PlayerViewModel.toast(message)
+            override fun songsChanged() = pushMineToState()
+            override val busy get() = Immersive.active || Immersive.pip
+            override fun original(uri: String) = DeviceMedia.original(appContext, uri).toString()
+            override suspend fun beforeDownload() = StorageAccess.ensure(appContext, _ui.value.settings.downloadDirUri)
+        },
+        transfers = { CloudTransfers.get(app) }
+    )
 
     private var controller: MediaController? = null
     private val queue get() = PlayQueue.songs
@@ -262,6 +306,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var progressJob: Job? = null
     private var suggestJob: Job? = null
     private var sourceSearchJob: Job? = null
+    private val lyricFeed = { _ui.value.lyrics }
     private var recommendationJob: Job? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controllerRetryJob: Job? = null
@@ -277,7 +322,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         connectController()
-        FloatingLyricState.feeder = this
+        FloatingLyricState.feeder = lyricFeed
+        viewModelScope.launch {
+            FloatingLyricState.switched.collect { on -> _ui.update { it.copy(settings = it.settings.copy(floatingLyricEnabled = on)) } }
+        }
+        viewModelScope.launch { LyricGenerator.results.collect { if (it.success) onLyricGenerated(it.song) } }
+        // 在小组件上点了收藏
+        viewModelScope.launch {
+            local.changes.collect { if (it == SyncSection.FAVORITES && _ui.value.favorites != local.favorites) pushMineToState() }
+        }
         viewModelScope.launch { PlaybackService.skipped.collect(::toast) }
         viewModelScope.launch { SleepTimer.minutes.collect { _ui.value = _ui.value.copy(sleepMinutes = it) } }
         viewModelScope.launch { SleepTimer.fired.collect { toast(tr("定时关闭已触发")) } }
@@ -311,7 +364,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 FestivalTime(network, useNetwork, zone).takeIf { theme != FestivalTheme.OFF }
             }.collectLatest { time -> if (time != null) midnight.follow(time, festivalClock.video) }
         }
-        refreshWallpaper(_ui.value.settings.landscapeMode)
+        wallpapers.onTurn = { if (it != _ui.value.settings.globalBgEnabled) setGlobalBgEnabled(it) }
+        viewModelScope.launch {
+            combine(wallpapers.shown, wallpapers.state.map { it.playVideo }) { shown, play -> shown to play }.distinctUntilChanged()
+                .collect { (shown, play) -> _ui.update { it.copy(wallpaperUrl = shown?.still, wallpaperVideo = shown?.video?.takeIf { play }) } }
+        }
+        viewModelScope.launch {
+            // 主界面和全屏播放器都不用壁纸时，就不下载
+            _ui.map { it.settings.globalBgEnabled || it.settings.fpBgSource == BgSource.WALLPAPER }.distinctUntilChanged()
+                .collect(wallpapers::setEnabled)
+        }
+        viewModelScope.launch { _ui.map { it.loggedIn }.distinctUntilChanged().collect(wallpapers::accountChanged) }
         // 一直在放时定期告诉社区，停下一会儿后说停了
         viewModelScope.launch {
             while (true) {
@@ -326,7 +389,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.value = _ui.value.copy(downloadTasks = tasks)
             }
         }
-        _ui.value = _ui.value.copy(downloadedSongs = DownloadIndex.all())
+        viewModelScope.launch { DownloadIndex.changes.collect { refreshDownloaded() } }
+        StorageCenter.accounts = accounts
         viewModelScope.launch {
             try {
                 PluginStore.awaitReady()
@@ -394,7 +458,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         return
                     }
                     // 启动时恢复上次的歌、还没点播放，这时失败不打扰
-                    if (connected.playWhenReady) toast(tr("音频无法播放，请检查网络、文件与播放设备。"))
+                    if (connected.playWhenReady) {
+                        val song = queue.getOrNull(connected.currentMediaItemIndex)
+                        val busy = if (song != null && CitSource.handles(song)) CitSource.shared.busyText() else null
+                        toast(
+                            busy ?: _ui.value.current?.let(localMedia::whyNotPlayable)
+                                ?: tr("音频无法播放，请检查网络、文件与播放设备。")
+                        )
+                    }
                 }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     onSongChanged()
@@ -464,7 +535,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val c = controller ?: return
-        val song = queue.getOrNull(c.currentMediaItemIndex)
+        // 本地文件的名字不告诉别人
+        val song = queue.getOrNull(c.currentMediaItemIndex)?.takeUnless { it.isLocal }
         val position = c.currentPosition
         val duration = c.duration.takeIf { it > 0 } ?: 0L
         when (val action = listeningReporter.update(System.currentTimeMillis(), song, c.isPlayingNow)) {
@@ -520,19 +592,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun currentLyricIndex(posMs: Long): Int = lyricIndexAt(_ui.value.lyrics, posMs)
 
-    private fun Song.toMediaItem(): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(id.toString())
-            .setUri(top.nekoh2o.player.playback.SongPlaybackUri.encode(this))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(nm)
-                    .setArtist(ar)
-                    .apply { pc?.let { setArtworkUri(Uri.parse("$it?param=500y500")) } }
-                    .build()
-            )
-            .build()
-
     // ==================== 音乐源切换 ====================
 
     /**
@@ -567,6 +626,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         toast(tr("已切换到{source}", "source" to when {
             source == "netease" -> tr("网易云音乐")
             source == "kugou" -> tr("酷狗音乐")
+            source in CitSource.sources -> top.nekoh2o.player.ui.screens.citName(source)
             else -> PluginStore.sourceName(source)
         }))
         loadRecommend()
@@ -781,6 +841,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 收起搜索结果，回到推荐。 */
+    fun showRecommendations() {
+        sourceSearchJob?.cancel()
+        searchKeyword = ""
+        onQueryChange("")
+        _ui.value = _ui.value.copy(
+            results = emptyList(), artistResults = emptyList(), albumResults = emptyList(), searching = false, searchNotice = null, hasMore = false
+        )
+        if (_ui.value.recSongs.isEmpty()) loadRecommend()
+    }
+
     fun openPlaylist(id: Long) {
         sourceSearchJob?.cancel()
         val source = _ui.value.musicSource
@@ -791,7 +862,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             _ui.value = _ui.value.copy(searching = false)
             found.onSuccess { songs ->
                 if (songs.isEmpty()) return@launch toast(tr("歌单是空的"))
-                _ui.value = _ui.value.copy(results = songs.distinctBy(::songKey), hasMore = false)
+                _ui.value = _ui.value.copy(results = CitSource.tag(source, songs).distinctBy(::songKey), hasMore = false)
                 searchKeyword = ""
             }.onFailure { toast(it.message?.ifBlank { null } ?: tr("歌单没有取到，请稍后再试")) }
         }
@@ -837,11 +908,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun uncover() {
         closePlayer.tryEmit(Unit)
         socialVm.closePanels()
+        localMedia.closeVideo()
     }
 
     /** 给踩点跨年找歌用，不动音乐页的搜索结果。 */
     suspend fun findSongs(keyword: String) =
         SearchViewModel(appContext).search(keyword, SearchType.SONG, _ui.value.musicSource)
+
+    /** 把听歌识曲认出来的找来放，两家都没有像的返回 false。 */
+    internal suspend fun playRecognized(song: RecognizedSong): Boolean {
+        for (source in listOf("netease", "kugou")) {
+            val songs = SearchViewModel(appContext).search(song.query, SearchType.SONG, source).songs
+            playNow(closestSong(songs, song) ?: continue)
+            return true
+        }
+        return false
+    }
+
+    /** 到音乐页搜认出来的歌。 */
+    internal fun searchRecognized(song: RecognizedSong) {
+        _ui.value = _ui.value.copy(searchType = SearchType.SONG)
+        doSearch(song.query)
+    }
 
     /** 一首歌的歌词，和播放时看到的一样：用户挪过的也算上。 */
     suspend fun lyricOf(song: Song): List<LyricLine> {
@@ -930,8 +1018,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun applyPlayMode(c: MediaController, mode: PlayMode) {
-        c.repeatMode = if (mode == PlayMode.SINGLE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
-        c.shuffleModeEnabled = mode == PlayMode.RANDOM
+        c.setMode(mode)
         _ui.value = _ui.value.copy(playMode = mode)
     }
 
@@ -962,8 +1049,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         lyricJob = viewModelScope.launch {
             try {
                 val found = withTimeout(30_000) { biliLyrics.choose(song, source) }
-                if (found != null) showLyric(song, found) else toast(
+                if (found != null) showLyric(song, found)
+                else if (source == LyricSource.GENERATED) LyricGenerator.request(getApplication(), song)
+                else toast(
                     when (source) {
+                        LyricSource.GENERATED -> ""
                         LyricSource.SUBTITLE -> tr("这个视频没有 B 站字幕")
                         LyricSource.MATCHED -> tr("没有在网易云找到这首歌的歌词")
                         LyricSource.CORRECTED -> tr("还没有人修正过这个视频的歌词")
@@ -978,6 +1068,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
             _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(loading = false))
         }
+    }
+
+    /** 歌词生成好了：正在放这首就换上。 */
+    private fun onLyricGenerated(song: Song) {
+        // 选过来源，或者有别的歌词还要生成的，就是想用生成的这份
+        val wanted = lyricFixes.source(song) != null || isCurrent(song) && _ui.value.lyrics.isNotEmpty()
+        if (BiliMusic.isBili(song) && wanted) lyricFixes.setSource(song, LyricSource.GENERATED)
+        if (isCurrent(song)) loadLyric(song)
+    }
+
+    fun deleteGeneratedLyric() {
+        val song = _ui.value.current ?: return
+        GeneratedLyrics.delete(getApplication(), song)
+        _ui.value = _ui.value.copy(lyrics = emptyList())
+        loadLyric(song)
     }
 
     private fun isCurrent(song: Song): Boolean = _ui.value.current?.let { sameSong(it, song) } == true
@@ -1060,7 +1165,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.lyricInfo.saving) return
         _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = true))
         viewModelScope.launch {
-            val result = runCatching { biliLyrics.withdraw(song, lyricBase.origin) }
+            val result = runCatching {
+                if (BiliMusic.isBili(song)) biliLyrics.withdraw(song, lyricBase.origin) else {
+                    lyricFixes.setCorrection(song, null)
+                    var found = SongLyric()
+                    lyricLoader.load(song) { found = it }
+                    found
+                }
+            }
             _ui.value = _ui.value.copy(lyricInfo = _ui.value.lyricInfo.copy(saving = false))
             result.onSuccess { showLyric(song, it) }
                 .onFailure { toast(tr("没能撤回：{reason}", "reason" to (it.message ?: tr("网络异常")))) }
@@ -1073,7 +1185,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         pushMineToState()
         toast(if (nowFav) tr("已收藏") else tr("已取消收藏"))
         // 关注你的人能在动态里看到（按你的公开设置）
-        if (_ui.value.loggedIn) viewModelScope.launch {
+        if (_ui.value.loggedIn && !song.isLocal) viewModelScope.launch {
             runCatching { socialRepo.recordActivity("favorite", song, removed = !nowFav) }
                 .onFailure { Log.w(TAG, "记录收藏动态失败", it) }
         }
@@ -1190,6 +1302,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         updateProgressLoop()
     }
 
+    /** 点统计里的歌或视频；歌从这一首起按排行往下放。 */
+    fun openStat(items: List<StatItem>, index: Int) {
+        val item = items[index]
+        val song = item.song
+        when {
+            item.kind == StatKind.MUSIC -> song?.let { items.mapNotNull(StatItem::song).let { songs -> playAll(songs, songs.indexOf(it)) } }
+            song != null -> watchLocal(song)
+            else -> VideoNow.openRequest = VideoRequest(item.key.removePrefix(StatKind.VIDEO.prefix))
+        }
+    }
+
     /** 播放器里的「看视频」：回到这首歌对应的视频，从听到的位置接着看。 */
     fun watchCurrentVideo() {
         incoming?.let {
@@ -1206,7 +1329,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         VideoNow.openRequest = VideoRequest(bvid, VideoStart(position, page = page))
     }
 
+    /** 看本地视频，音乐和在线视频先停下。 */
+    fun watchLocal(song: Song, startMs: Long = 0) {
+        if (!localMedia.watch(song, startMs)) return
+        controller?.pause()
+        VideoNow.core?.pause()
+    }
+
+    /** 播放器里的「看视频」：从听到的位置接着看。 */
+    fun watchCurrentLocal() {
+        val song = _ui.value.current ?: return
+        watchLocal(song, controller?.currentPosition?.coerceAtLeast(0) ?: 0)
+    }
+
+    /** 本地视频只听声音：插到播放列表里，从看到的位置接着放。 */
+    fun listenToLocal(song: Song, positionMs: Long) {
+        val c = controller
+        if (c == null) { toast(tr("播放器尚未就绪，请稍后再试")); return }
+        localMedia.closeVideo()
+        incoming?.finishNow()
+        switchTo(c, song, positionMs)
+        c.play()
+    }
+
     private fun pushMineToState() {
+        localMedia.onSongsChanged()
         _ui.value = _ui.value.copy(
             history = local.history.toList(),
             favorites = local.favorites.toList(),
@@ -1277,7 +1424,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun setLandscapeMode(v: Boolean) {
         val updated = settingsVm.setLandscapeMode(v, _ui.value.settings)
         _ui.value = _ui.value.copy(settings = updated)
-        refreshWallpaper(v)  // 切换横竖屏时立即刷新壁纸以匹配新模式
     }
     fun setUiScale(scale: Float) {
         val updated = settingsVm.setUiScale(scale, _ui.value.settings)
@@ -1314,59 +1460,35 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshWallpaper(isLandscape: Boolean = false) {
-        viewModelScope.launch {
-            val url = userRepo.randomWallpaper(isLandscape)
-            _ui.value = _ui.value.copy(wallpaperUrl = url)
-        }
+    /** 在存储管理里挑一张存过的当背景。 */
+    fun useWallpaper(id: String) {
+        val wallpaper = wallpapers.cache[id]?.wallpaper ?: return
+        viewModelScope.launch { wallpapers.use(wallpaper) }
     }
 
-    // ==================== 缓存管理 ====================
-    fun refreshCacheList() {
-        viewModelScope.launch {
-            val keys = cacheVm.getCachedKeys()
-            // 汇总所有已知歌曲来源，构建 id → Song 查表，修复缓存全显示"未知歌曲"
-            val lookup = HashMap<String, Song>()
-            val sources = listOf(
-                queue, local.history, local.favorites,
-                _ui.value.results, _ui.value.recSongs
-            )
-            sources.forEach { list -> list.forEach { lookup.putIfAbsent(MusicCache.cacheKeyForSong(it), it) } }
-            local.playlists.forEach { pl -> pl.songs.forEach { lookup.putIfAbsent(MusicCache.cacheKeyForSong(it), it) } }
-            // 已下载索引兜底
-            DownloadIndex.all().forEach { lookup.putIfAbsent(MusicCache.cacheKeyForSong(it.song), it.song) }
+    /** 存储管理里显示的账号名字，和退出时要做的事。 */
+    private inner class Accounts : StorageAccounts {
+        override fun name(id: String): String = when (id) {
+            "site" -> SavedLogin.decode(CookieStore.appUserValue())?.run { nickname ?: username }.orEmpty()
+            "netease" -> _ui.value.ncAccount.nickname
+            "kugou0", "kugou1" -> _ui.value.kgAccount.run { if ("kugou$platform" == id) nickname else "" }
+            "bili" -> BiliSession.account.value.name
+            else -> ""
+        }
 
-            val size = MusicCache.cacheSpace() / keys.size.coerceAtLeast(1)
-            val items = keys.map { key ->
-                val song = lookup[key.substringBefore(":quality:")]
-                top.nekoh2o.player.data.model.CachedItem(key, song, size)
+        override suspend fun signOut(id: String) = withContext(Dispatchers.Main.immediate) {
+            when (id) {
+                "site" -> endLogin()
+                "netease" -> {
+                    CookieStore.setUserCookie("")
+                    _ui.value = _ui.value.copy(ncCookie = "", ncAccount = NcAccountState())
+                    markCredentialsChanged()
+                }
+                "kugou0" -> { logoutKgCookie(0) }
+                "kugou1" -> { logoutKgCookie(1) }
+                "bili" -> BiliSession.logout()
             }
-            _ui.value = _ui.value.copy(cachedItems = items, selectedCacheKeys = emptySet())
         }
-    }
-
-    fun toggleCacheSelect(key: String) {
-        val sel = _ui.value.selectedCacheKeys.toMutableSet()
-        if (sel.contains(key)) sel.remove(key) else sel.add(key)
-        _ui.value = _ui.value.copy(selectedCacheKeys = sel)
-    }
-
-    fun selectAllCache() {
-        val all = _ui.value.cachedItems.map { it.key }.toSet()
-        _ui.value = _ui.value.copy(selectedCacheKeys = all)
-    }
-
-    fun clearSelectedCache() {
-        val sel = _ui.value.selectedCacheKeys
-        val count = cacheVm.removeCache(sel)
-        toast(tr("已删除 {count} 项缓存", "count" to count))
-        refreshCacheList()
-    }
-
-    fun clearAllCache() {
-        cacheVm.clearAllCache()
-        toast(tr("已清空所有缓存"))
-        refreshCacheList()
     }
 
     // ==================== 网易云 Cookie 管理 ====================
@@ -1465,6 +1587,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _ui.value = _ui.value.copy(settings = updated)
     }
 
+    fun setFloatingLyricStyle(style: LyricStyle) {
+        _ui.value = _ui.value.copy(settings = settingsVm.setFloatingLyricStyle(style, _ui.value.settings))
+    }
+    fun setSpectrum(spectrum: SpectrumSettings) {
+        _ui.value = _ui.value.copy(settings = settingsVm.setSpectrum(spectrum, _ui.value.settings))
+    }
+    fun resetFloatingLyricPosition() = settingsVm.resetFloatingLyricPosition()
+
     // ==================== 悬浮窗歌词 ====================
     /**
      * 切换悬浮窗歌词开关。
@@ -1472,7 +1602,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun toggleFloatingLyric(context: Context) {
         val wantEnable = !_ui.value.settings.floatingLyricEnabled
-        if (wantEnable && !Settings.canDrawOverlays(context)) {
+        if (wantEnable && !SystemPermissions.canDrawOverlays(context)) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 android.net.Uri.parse("package:${context.packageName}")
@@ -1480,9 +1610,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             context.startActivity(intent)
             return
         }
-        setFloatingLyricEnabled(wantEnable)
-        val serviceIntent = Intent(context, FloatingLyricService::class.java)
-        if (wantEnable) context.startService(serviceIntent) else context.stopService(serviceIntent)
+        FloatingLyricService.switch(context, wantEnable)
     }
 
     private fun setFloatingLyricEnabled(enabled: Boolean) {
@@ -1492,7 +1620,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 开着悬浮歌词，但窗口已经随进程或长时间暂停没了：重新打开；权限被收回了就把开关关上。 */
     private fun resumeFloatingLyric() {
         if (!_ui.value.settings.floatingLyricEnabled || FloatingLyricState.enabled.value) return
-        if (!Settings.canDrawOverlays(appContext)) return setFloatingLyricEnabled(false)
+        if (!SystemPermissions.canDrawOverlays(appContext)) return setFloatingLyricEnabled(false)
         runCatching { appContext.startService(Intent(appContext, FloatingLyricService::class.java)) }
             .onFailure { Log.w(TAG, "悬浮歌词没有打开", it) }
     }
@@ -1503,8 +1631,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * 调用方在此之前应已向用户说明为何需要该权限。
      */
     fun requestIgnoreBatteryOptimizations(context: Context) {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
+        if (!SystemPermissions.ignoresBatteryOptimizations(context)) {
             val intent = Intent(
                 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 android.net.Uri.parse("package:${context.packageName}")
@@ -1594,6 +1721,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun onCloudApplied(sections: Set<SyncSection>) {
         if (SyncSection.FAVORITES in sections || SyncSection.HISTORY in sections || SyncSection.PLAYLISTS in sections) {
             pushMineToState()
+            localMedia.onSongsChanged(fromCloud = true)
         }
         if (SyncSection.CREDENTIALS in sections) {
             viewModelScope.launch {
@@ -1628,15 +1756,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         viewModelScope.launch {
-            runCatching { socialRepo.stopListening() }
-            listeningReporter.reset()
-            userRepo.logout()
-            ApiFactory.cookieJar.clear()
-            CookieStore.clearAppToken()
-            _ui.value = _ui.value.copy(user = null, loggedIn = false)
-            cloudSync.onLoggedOut()
+            endLogin()
             toast(tr("已退出登录"))
         }
+    }
+
+    private suspend fun endLogin() {
+        runCatching { socialRepo.stopListening() }
+        listeningReporter.reset()
+        userRepo.logout()
+        ApiFactory.cookieJar.clear()
+        CookieStore.clearAppToken()
+        _ui.value = _ui.value.copy(user = null, loggedIn = false)
+        cloudSync.onLoggedOut()
     }
 
     // ==================== 网易云相关 ====================
@@ -1766,7 +1898,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 界面关掉过而音乐还在的，接着显示正在放的；否则把上次的播放列表放回去，停在上次的位置等用户点播放。 */
     private fun restorePlayback(c: MediaController) {
-        applyPlayMode(c, PlayMode.entries.firstOrNull { it.name == settingsStore.playMode } ?: PlayMode.LOOP)
+        applyPlayMode(c, PlayMode.of(settingsStore.playMode))
         if (c.mediaItemCount > 0 && c.mediaItemCount == queue.size) {
             onSongChanged()
             syncFromController()
@@ -1897,11 +2029,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        if (FloatingLyricState.feeder === this) FloatingLyricState.feeder = null
+        if (FloatingLyricState.feeder === lyricFeed) FloatingLyricState.feeder = null
         stopProgressLoop()
         controllerRetryJob?.cancel()
         VideoNow.onVideoPlaying = {}
         socialVm.stop()
+        if (StorageCenter.accounts === accounts) StorageCenter.accounts = null
         controller?.release()
         super.onCleared()
     }

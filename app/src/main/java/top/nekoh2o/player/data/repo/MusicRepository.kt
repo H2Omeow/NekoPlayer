@@ -11,6 +11,7 @@ import top.nekoh2o.player.data.net.ApiFactory
 import top.nekoh2o.player.data.net.CookieStore
 import top.nekoh2o.player.data.net.MusicApi
 import top.nekoh2o.player.data.plugins.reachableSong
+import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.lyric.LyricParser
 
 class MusicRepository(private val api: MusicApi = ApiFactory.music) {
@@ -111,12 +112,18 @@ class MusicRepository(private val api: MusicApi = ApiFactory.music) {
         val song = reachableSong(original)
         return when (song.source) {
             "kugou" -> lyricKugou(song)
-            "netease" -> lyric(song.id)
-            else -> top.nekoh2o.player.data.plugins.PluginMusicRepository().lyric(song)
+            "netease" -> lyric(song.id, tr("纯音乐，请欣赏"))
+            // 汽水、咪咕没有能用的歌词接口
+            else -> if (CitSource.ownSong(song)) lyricByName(song) else top.nekoh2o.player.data.plugins.PluginMusicRepository().lyric(song)
         }
     }
 
-    suspend fun lyric(id: Long): List<LyricLine> {
+    /** 到网易云找歌名、歌手、版本都一样的那首，用它的歌词；没有就不给，免得放错。 */
+    private suspend fun lyricByName(song: Song): List<LyricLine> =
+        search("${song.nm} ${song.ar}", 0, 10).firstOrNull { SameSong.matches(song.nm, song.ar, it.nm, it.ar) }?.let { lyric(it.id) }.orEmpty()
+
+    /** [instrumental] 是平台标明没有人唱时要显示的话，不给就当没有歌词。 */
+    suspend fun lyric(id: Long, instrumental: String? = null): List<LyricLine> {
         val neu = runCatching { api.lyricNew(id) }.getOrNull()
         val main = neu?.yrc?.lyric?.takeIf { it.isNotBlank() } ?: neu?.lrc?.lyric
         val trans = neu?.tlyric?.lyric
@@ -126,6 +133,7 @@ class MusicRepository(private val api: MusicApi = ApiFactory.music) {
         val oldMain = old?.lrc?.lyric
         val oldTrans = old?.tlyric?.lyric
         if (!oldMain.isNullOrBlank()) return LyricParser.parse(oldMain, oldTrans)
+        if (instrumental != null && listOf(neu, old).any { it?.nolyric == true || it?.pureMusic == true }) return listOf(LyricLine(0.0, instrumental))
         return emptyList()
     }
 

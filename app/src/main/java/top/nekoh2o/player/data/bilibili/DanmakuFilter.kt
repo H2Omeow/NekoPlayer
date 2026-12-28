@@ -17,8 +17,9 @@ object DanmakuFilter {
         if (isScroll && !settings.showScroll) return false
         if (isTop && !settings.showTop) return false
         if (isBottom && !settings.showBottom) return false
-        // 高级弹幕本期不支持，直接丢弃（避免渲染成错位的文字块）
-        if (item.mode in 7..9) return false
+        if (item.mode == AdvancedDanmaku.MODE && !settings.showAdvanced) return false
+        // 代码弹幕要跑别人写的脚本，不支持
+        if (item.mode in 8..9) return false
         if (!settings.keepColor && item.color != 0xFFFFFF) return false
         if (settings.blockWords.any { it.isNotEmpty() && item.content.contains(it, ignoreCase = true) }) return false
         return item.content.isNotBlank()
@@ -30,6 +31,8 @@ object DanmakuFilter {
         // 只合并挨得很近的刷屏；几分钟后又出现的同一句是别人的新反应，不该消失
         val lastShown = HashMap<String, Long>(filtered.size)
         return filtered.filter { item ->
+            // 高级弹幕常靠一条接一条拼出动画，不能合并
+            if (item.mode == AdvancedDanmaku.MODE) return@filter true
             val time = item.progressMs.toLong()
             val last = lastShown[item.content]
             (last == null || time - last > MERGE_WINDOW_MS).also { if (it) lastShown[item.content] = time }

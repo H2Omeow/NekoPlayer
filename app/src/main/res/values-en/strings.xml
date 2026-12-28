@@ -1,4 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NekoPlayer</string>
+    <string name="widget_player">Player</string>
+    <string name="widget_player_description">The current song, with pause, skip, and favorite. Make it taller to add lyrics and progress.</string>
+    <string name="widget_lyrics">Lyrics</string>
+    <string name="widget_lyrics_description">The lyrics being sung. Make it bigger to see more lines.</string>
+    <string name="widget_shortcuts">Shortcuts</string>
+    <string name="widget_shortcuts_description">Daily picks, favorites, search, and song identification</string>
+    <string name="widget_stats">Today</string>
+    <string name="widget_stats_description">How long you listened today, and the last 7 days</string>
+    <string name="widget_favorite">Favorite</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_daily">Daily picks</string>
+    <string name="widget_favorites">Favorites</string>
+    <string name="widget_search">Search</string>
+    <string name="widget_recognize">Identify a song</string>
+    <string name="widget_today">Listened today</string>
+    <string name="widget_sample_title">Song title</string>
+    <string name="widget_sample_artist">Artist</string>
+    <string name="widget_sample_before">The line before</string>
+    <string name="widget_sample_line">The line being sung</string>
+    <string name="widget_sample_after">The next line</string>
+    <string name="widget_sample_time">1 h 26 min</string>
+    <string name="widget_sample_top">Most played: Song title</string>
+    <string name="tile_play">Play / pause</string>
+    <string name="tile_lyrics">Floating lyrics</string>
+    <string name="tile_sleep">Sleep timer</string>
 </resources>

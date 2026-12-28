@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.Coil
@@ -58,8 +61,35 @@ import coil.compose.AsyncImage
 import coil.decode.DataSource
 import coil.request.ImageResult
 import coil.request.SuccessResult
+import androidx.compose.ui.graphics.nativeCanvas
+import top.nekoh2o.player.audio.SPECTRUM_BANDS
+import top.nekoh2o.player.audio.SpectrumAnalyzer
+import top.nekoh2o.player.audio.SpectrumMotion
+import top.nekoh2o.player.data.model.SpectrumSettings
+import top.nekoh2o.player.data.model.SpectrumStyle
+import top.nekoh2o.player.data.model.SpectrumTheme
+import top.nekoh2o.player.data.model.spectrumColors
+import top.nekoh2o.player.ui.components.SpectrumPainter
+import top.nekoh2o.player.ui.screens.SpectrumScreen
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import top.nekoh2o.player.data.stats.SampleStats
+import top.nekoh2o.player.data.stats.StatDates
+import top.nekoh2o.player.data.stats.StatItem
+import top.nekoh2o.player.data.stats.StatKind
+import top.nekoh2o.player.data.stats.StatRange
+import top.nekoh2o.player.data.stats.StatSpan
+import top.nekoh2o.player.data.stats.StatsData
+import top.nekoh2o.player.data.stats.statsReport
+import top.nekoh2o.player.ui.screens.stats.StatsContent
+import top.nekoh2o.player.ui.screens.stats.StatsImage
+import top.nekoh2o.player.ui.screens.stats.StatsOrigin
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -100,9 +130,18 @@ import top.nekoh2o.player.data.festival.MidnightVideo
 import top.nekoh2o.player.data.festival.NetworkTime
 import top.nekoh2o.player.data.festival.NewYearGifts
 import top.nekoh2o.player.data.festival.NewYearLot
+import top.nekoh2o.player.data.local.FakeFinder
+import top.nekoh2o.player.data.local.LocalFolder
+import top.nekoh2o.player.data.local.LocalLibrary
+import top.nekoh2o.player.data.local.LocalLibraryState
+import top.nekoh2o.player.data.local.MediaAccess
+import top.nekoh2o.player.data.local.ScanProgress
+import top.nekoh2o.player.data.local.sampleFile
 import top.nekoh2o.player.data.model.AppSettings
 import top.nekoh2o.player.data.model.FestivalTheme
 import top.nekoh2o.player.data.model.LyricLine
+import top.nekoh2o.player.data.model.LyricPreset
+import top.nekoh2o.player.data.model.LyricStyle
 import top.nekoh2o.player.data.model.LyricWord
 import top.nekoh2o.player.data.model.PersonalizedItem
 import top.nekoh2o.player.data.model.Playlist
@@ -116,15 +155,39 @@ import top.nekoh2o.player.data.repo.VideoDownloadPhase
 import top.nekoh2o.player.data.repo.VideoDownloadRequest
 import top.nekoh2o.player.data.repo.VideoDownloadTask
 import top.nekoh2o.player.i18n.NekoI18n
+import top.nekoh2o.player.i18n.NekoI18n.tr
 import top.nekoh2o.player.lyric.LyricDraft
 import top.nekoh2o.player.ui.PlayerViewModel
+import top.nekoh2o.player.ui.local.DeniedDialog
+import top.nekoh2o.player.ui.local.InfoDialog
+import top.nekoh2o.player.ui.local.LocalMediaContent
+import top.nekoh2o.player.ui.local.LocalMediaModel
+import top.nekoh2o.player.ui.local.LocalMediaState
+import top.nekoh2o.player.ui.local.LocalSongMenu
+import top.nekoh2o.player.ui.local.MissingDialog
+import top.nekoh2o.player.ui.local.PermissionDialog
+import top.nekoh2o.player.ui.local.SourcesDialog
 import top.nekoh2o.player.ui.screens.LyricSaveDialog
 import top.nekoh2o.player.ui.screens.LyricControls
 import top.nekoh2o.player.ui.screens.ProgressBar
+import top.nekoh2o.player.recognize.ListenStage
+import top.nekoh2o.player.recognize.ListenState
+import top.nekoh2o.player.recognize.RecognizedSong
+import top.nekoh2o.player.R
+import top.nekoh2o.player.recognize.SoundSource
+import top.nekoh2o.player.playback.NowPlaying
+import top.nekoh2o.player.widget.WidgetCover
+import top.nekoh2o.player.widget.WidgetLyric
+import top.nekoh2o.player.widget.WidgetSize
+import top.nekoh2o.player.widget.WidgetViews
+import top.nekoh2o.player.widget.Widgets
+import top.nekoh2o.player.ui.screens.RecognizeContent
+import top.nekoh2o.player.ui.screens.video.bleed
 import top.nekoh2o.player.ui.screens.video.BufferingHint
 import top.nekoh2o.player.data.bilibili.PlaySource
 import top.nekoh2o.player.ui.screens.LyricEditorContent
 import top.nekoh2o.player.ui.screens.LyricFooter
+import top.nekoh2o.player.ui.screens.LyricLookScreen
 import top.nekoh2o.player.ui.screens.LyricTuningPanel
 import top.nekoh2o.player.ui.screens.VideoTaskRow
 import top.nekoh2o.player.ui.screens.video.VideoDownloadDialog
@@ -140,10 +203,44 @@ import top.nekoh2o.player.data.social.SocialPlay
 import top.nekoh2o.player.data.social.SocialPlaylist
 import top.nekoh2o.player.data.social.SocialPreferences
 import top.nekoh2o.player.data.social.SocialShare
+import top.nekoh2o.player.data.social.SocialAttachment
+import top.nekoh2o.player.data.social.SocialDiscoverResp
+import top.nekoh2o.player.data.social.SocialHotSong
+import top.nekoh2o.player.data.social.SocialImage
+import top.nekoh2o.player.data.social.SocialNotice
+import top.nekoh2o.player.data.social.SocialNoticeAbout
+import top.nekoh2o.player.data.social.SocialQuote
+import top.nekoh2o.player.data.social.SocialReply
+import top.nekoh2o.player.data.social.SocialReplyParent
+import top.nekoh2o.player.data.storage.MemoryShelf
+import top.nekoh2o.player.data.storage.STORAGE_MEGABYTE
+import top.nekoh2o.player.data.storage.StorageBook
+import top.nekoh2o.player.data.storage.StorageItem
+import top.nekoh2o.player.data.storage.StorageKeeper
+import top.nekoh2o.player.data.storage.StorageKind
+import top.nekoh2o.player.data.storage.StorageOrder
+import top.nekoh2o.player.data.storage.StorageRule
+import top.nekoh2o.player.data.storage.StorageShelf
 import top.nekoh2o.player.data.store.VideoHistoryStore
 import top.nekoh2o.player.data.store.VideoSettings
 import top.nekoh2o.player.data.store.WatchEntry
+import top.nekoh2o.player.data.cloud.CloudApi
+import top.nekoh2o.player.data.cloud.CloudWallpaper
+import top.nekoh2o.player.data.cloud.NewCategoryQuota
+import top.nekoh2o.player.data.cloud.SharedCloudFile
+import top.nekoh2o.player.data.wallpaper.WallpaperCatalog
+import top.nekoh2o.player.data.wallpaper.WallpaperCategory
+import top.nekoh2o.player.data.wallpaper.WallpaperRig
+import top.nekoh2o.player.data.wallpaper.site
+import top.nekoh2o.player.ui.screens.wallpaper.AddWallpaperDialog
+import top.nekoh2o.player.ui.screens.wallpaper.ShareWallpaperDialog
+import top.nekoh2o.player.ui.screens.wallpaper.SharedWallpaperDialog
+import top.nekoh2o.player.ui.screens.wallpaper.WallpaperDialog
+import top.nekoh2o.player.ui.screens.wallpaper.WallpaperScreen
+import androidx.compose.foundation.layout.requiredHeight
+import top.nekoh2o.player.ui.components.ColorPickerDialog
 import top.nekoh2o.player.ui.components.DetailPage
+import top.nekoh2o.player.ui.components.LocalSongExtras
 import top.nekoh2o.player.ui.components.LocalSongShareHandler
 import top.nekoh2o.player.ui.components.ScreenHeader
 import top.nekoh2o.player.ui.components.SongActions
@@ -169,11 +266,27 @@ import top.nekoh2o.player.ui.screens.MineContent
 import top.nekoh2o.player.ui.screens.MusicCallbacks
 import top.nekoh2o.player.ui.screens.MusicContent
 import top.nekoh2o.player.ui.screens.SubscriptionCard
+import top.nekoh2o.player.ui.screens.SourcePanel
+import top.nekoh2o.player.data.repo.CitAccess
+import top.nekoh2o.player.data.repo.CitSource
+import top.nekoh2o.player.data.repo.CitState
 import top.nekoh2o.player.ui.screens.musicSources
 import top.nekoh2o.player.ui.screens.PlayerControls
 import top.nekoh2o.player.ui.components.NekoTab
+import top.nekoh2o.player.asr.AsrModel
+import top.nekoh2o.player.asr.GenerateJob
+import top.nekoh2o.player.extension.ExtensionState
 import top.nekoh2o.player.ui.screens.AboutSettings
+import top.nekoh2o.player.ui.screens.AsrModelRow
+import top.nekoh2o.player.ui.screens.AsrModelsContent
+import top.nekoh2o.player.ui.screens.GenerateProgress
+import top.nekoh2o.player.ui.screens.NeedExtensionDialog
 import top.nekoh2o.player.ui.screens.SettingsHome
+import top.nekoh2o.player.ui.screens.TileList
+import top.nekoh2o.player.ui.screens.WidgetList
+import top.nekoh2o.player.ui.screens.storage.StorageActions
+import top.nekoh2o.player.ui.screens.storage.StorageScreen
+import top.nekoh2o.player.ui.screens.storage.kindLabel
 import top.nekoh2o.player.ui.screens.video.CollapsingPlayerLayout
 import top.nekoh2o.player.ui.screens.video.ContinueBar
 import top.nekoh2o.player.ui.screens.video.ContinueBarHeight
@@ -193,6 +306,14 @@ import top.nekoh2o.player.ui.screens.video.VideoLibraryScreen
 import top.nekoh2o.player.ui.screens.video.VideoMusicActions
 import top.nekoh2o.player.ui.screens.video.VideoProfileScreen
 import top.nekoh2o.player.ui.screens.video.VideoSearchScreen
+import top.nekoh2o.player.data.bilibili.LiveEvent
+import top.nekoh2o.player.data.bilibili.LiveSamples
+import top.nekoh2o.player.data.bilibili.SearchKind
+import top.nekoh2o.player.ui.screens.video.ArticlePageState
+import top.nekoh2o.player.ui.screens.video.ArticleScreen
+import top.nekoh2o.player.ui.screens.video.live.LiveHome
+import top.nekoh2o.player.ui.screens.video.live.LiveHomeState
+import top.nekoh2o.player.ui.screens.video.live.LiveRoomContent
 import top.nekoh2o.player.ui.screens.video.VideoUpScreen
 import top.nekoh2o.player.ui.screens.video.commentItems
 import top.nekoh2o.player.ui.nav.VideoMiniPlayer
@@ -207,11 +328,18 @@ import top.nekoh2o.player.ui.screens.video.VideoDetailScreen
 import top.nekoh2o.player.ui.screens.video.VideoHomeContent
 import top.nekoh2o.player.ui.screens.video.VideoNow
 import top.nekoh2o.player.ui.screens.video.VideoStart
-import top.nekoh2o.player.ui.screens.cloud.CloudFilesScreen
 import top.nekoh2o.player.ui.screens.cloud.CloudSample
 import top.nekoh2o.player.ui.screens.cloud.CloudTab
+import top.nekoh2o.player.ui.screens.cloud.PublicDialogSample
 import top.nekoh2o.player.ui.screens.greeting
+import top.nekoh2o.player.ui.social.ChatScreen
+import top.nekoh2o.player.ui.social.DiscoverTab
+import top.nekoh2o.player.ui.social.FeedTab
 import top.nekoh2o.player.ui.social.FrameDialog
+import top.nekoh2o.player.ui.social.NoticeBell
+import top.nekoh2o.player.ui.social.PickedImage
+import top.nekoh2o.player.ui.social.PostContent
+import top.nekoh2o.player.ui.social.PostDraft
 import top.nekoh2o.player.ui.social.PanelContent
 import top.nekoh2o.player.ui.social.PublishState
 import top.nekoh2o.player.ui.social.SocialHost
@@ -306,6 +434,34 @@ class UiPreviewTest {
 
     // ==================== 页面清单 ====================
 
+    /** 分享用的长图。 */
+    @Test
+    @Config(qualifiers = "zh-rCN-w411dp-h891dp-port-xhdpi")
+    fun statsShare() {
+        if (ONLY.isNotEmpty() && ONLY.none { it in "stats-share" }) return
+        val data = SampleStats.data(Fake.uiState().run { favorites + history })
+        val report = statsReport(data, StatKind.MUSIC, StatRange.of(StatSpan.MONTH, 0, 20261218), 20261218)
+        File(outDir, "stats-share.png").outputStream().use { StatsImage.draw(report, 20261218).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** 听起来像一首歌的声音走了半秒多以后的样子。 */
+    private fun sampleMotion() = SpectrumMotion().also { motion ->
+        val analyzer = SpectrumAnalyzer(44100)
+        val bands = DoubleArray(SPECTRUM_BANDS)
+        val tones = doubleArrayOf(220.0, 277.0, 330.0, 554.0, 880.0, 1320.0, 2210.0, 3100.0, 4700.0, 7300.0)
+        repeat(40) { frame ->
+            val last = ((3.1 - (39 - frame) / 60.0) * 44100).toInt()
+            val samples = ShortArray(analyzer.size) {
+                val t = (last - analyzer.size + it) / 44100.0
+                var value = 0.45 * kotlin.math.sin(2 * Math.PI * 58 * t) * kotlin.math.exp(-(t % 0.5) * 9) + 0.22 * kotlin.math.sin(2 * Math.PI * 110 * t)
+                tones.forEachIndexed { index, hertz -> value += 0.11 / (1 + index * 0.35) * kotlin.math.sin(2 * Math.PI * hertz * t) }
+                (value * 24000).toInt().toShort()
+            }
+            analyzer.analyze(samples, bands)
+            motion.step(bands, 1 / 60.0, 0.5)
+        }
+    }
+
     private fun renderAll(size: String, variants: List<Variant>) {
         prepareSingletons()
         val state = Fake.uiState()
@@ -325,6 +481,29 @@ class UiPreviewTest {
             shoot("$size-music-$v") {
                 AppFrame(variant, NavTab.MUSIC, s) {
                     MusicContent(s, musicSources(PluginStore.state.value), Fake.actions, Fake.musicCallbacks)
+                }
+            }
+            val sources = musicSources(PluginStore.state.value)
+            for ((name, access) in listOf("ok" to CitAccess.OK, "busy" to CitAccess.OK, "login" to CitAccess.LOGIN, "sponsor" to CitAccess.SPONSOR)) {
+                shoot("$size-cit-$name-$v") {
+                    AppFrame(variant, NavTab.MUSIC, s) {
+                        MusicContent(
+                            s.copy(musicSource = "cit:kg", recPlaylists = emptyList(), recSongs = CitSource.tag("cit:kg", s.recSongs)),
+                            sources, Fake.actions, Fake.musicCallbacks,
+                            CitState(
+                                access, if (name == "busy") 50 else 18, 50,
+                                if (name == "busy") System.currentTimeMillis() + 23_000 else 0,
+                                "Cit 没有找到这首歌，换个来源试试".takeIf { name == "ok" }
+                            )
+                        )
+                    }
+                }
+            }
+            for (access in listOf(CitAccess.OK, CitAccess.CLOSED)) shoot("$size-cit-sources-${access.name.lowercase()}-$v") {
+                NekoTheme {
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = NekoSolid.sheet) {
+                        SourcePanel(sources, "cit:wy", CitState(access, 18, 50), {}, {})
+                    }
                 }
             }
             shoot("$size-video-$v", rounds = 40) {
@@ -376,6 +555,39 @@ class UiPreviewTest {
                     }
                 }
             }
+            shoot("$size-live-home-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    LiveHome(remember { LiveHomeState(video, scope) }, true, {}, {}, {}, Modifier.bleed(NekoSpace.lg)) {}
+                }
+            }
+            for ((name, status) in listOf("room" to 1, "room-offline" to 0)) shoot("$size-live-$name-$v", rounds = 40) {
+                FakeBili.liveStatus = status
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val room = remember { VideoNow.openLive(context, 5000L + status, video) }
+                androidx.compose.runtime.LaunchedEffect(room.room) {
+                    if (room.room != null && status == 1) room.receive(listOf(
+                        LiveEvent.Danmaku(0, "夜***", "前方高能"), LiveEvent.Danmaku(0, "橘***", "第一次来，请问这个播放器在哪里能下载到呀，想装在旧手机上试试看", guardLevel = 3),
+                        LiveEvent.Gift("阿黄", "小花花", 5), LiveEvent.Danmaku(0, "纸***", "这歌好听"),
+                        LiveEvent.SuperChat(8, 0, "夜猫子", "", 50, "祝直播间越办越好", 4_000_000_000L), LiveEvent.Enter("新来的朋友")
+                    ))
+                }
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    LiveRoomContent(room, VideoSettings(), true, {}, {}, {}, {}, {}, {})
+                }
+            }
+            for (kind in SearchKind.entries.drop(1).take(4)) shoot("$size-live-search-${kind.name.lowercase()}-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    VideoSearchScreen(remember { SearchPageState("猫", video, scope).apply { show(kind) } }, {}, {}, {})
+                }
+            }
+            shoot("$size-live-article-$v", rounds = 40) {
+                AppFrame(variant, NavTab.VIDEO, s) {
+                    val scope = rememberCoroutineScope()
+                    ArticleScreen(remember { ArticlePageState(100, video, scope) }, {}, {}, {}, {}, {})
+                }
+            }
             shoot("$size-video-profile-$v", rounds = 40) {
                 AppFrame(variant, NavTab.VIDEO, s) {
                     VideoProfileScreen(account, video, history, 0, {}, {}, {}, {}, {}, {}, {}, {}, {})
@@ -404,6 +616,21 @@ class UiPreviewTest {
             shoot("$size-social-feed-$v") {
                 AppFrame(variant, NavTab.SOCIAL, s) { SocialFeed(Fake.socialFeed()) }
             }
+            shoot("$size-social-discover-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) { DiscoverTab(social(), Fake.socialFeed()) }
+            }
+            shoot("$size-social-chat-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) {
+                    val state = Fake.chat()
+                    ChatScreen(social(), state, state.active!!, s.current, s.playlists)
+                }
+            }
+            shoot("$size-social-post-$v") {
+                AppFrame(variant, NavTab.SOCIAL, s) {
+                    val state = Fake.socialFeed()
+                    PostContent(social(), state.postPictures, state.post!!, s.current)
+                }
+            }
             shoot("$size-social-profile-$v") {
                 AppFrame(variant, NavTab.SOCIAL, s) {
                     PanelContent(social(), Fake.socialFeed())
@@ -429,6 +656,54 @@ class UiPreviewTest {
                     MineContent(s, "1 项需要处理", LibraryTab.HISTORY, {}, Fake.actions, Fake.mineCallbacks)
                 }
             }
+            for (kind in StatKind.entries) for (span in listOf(StatSpan.WEEK, StatSpan.MONTH, StatSpan.YEAR)) {
+                if (kind == StatKind.VIDEO && span != StatSpan.MONTH) continue
+                shoot("$size-stats-${kind.name.lowercase()}-${span.name.lowercase()}-$v") {
+                    val today = 20261218
+                    val report = remember { statsReport(SampleStats.data(s.favorites + s.history), kind, StatRange.of(span, 0, today), today) }
+                    AppFrame(variant, NavTab.MINE, s) {
+                        StatsContent(
+                            report, today, kind, span, true, StatsOrigin(1_766_800_000_000, 187, 23), {}, {}, {}, { _, _ -> }, {}, {}, {}, {}
+                        )
+                    }
+                }
+            }
+            shoot("$size-stats-empty-$v") {
+                val report = remember { statsReport(StatsData(), StatKind.MUSIC, StatRange.of(StatSpan.WEEK, 0, 20261218), 20261218) }
+                AppFrame(variant, NavTab.MINE, s) {
+                    StatsContent(report, 20261218, StatKind.MUSIC, StatSpan.WEEK, false, StatsOrigin(1_766_800_000_000), {}, {}, {}, { _, _ -> }, {}, {}, {}, {})
+                }
+            }
+            shoot("$size-spectrum-page-$v") {
+                AppFrame(variant, NavTab.MINE, s) { SpectrumScreen(SpectrumSettings(rotate = false), s.current?.pc, false, {}, {}) }
+            }
+            shoot("$size-spectrum-styles-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    Column {
+                        SpectrumStyle.entries.forEach { style ->
+                            Row {
+                                listOf(SpectrumTheme.ROSE to false, SpectrumTheme.AURORA to true).forEach { (theme, peaks) ->
+                                    val look = SpectrumSettings(style = style, theme = theme, peaks = peaks, rotate = false)
+                                    androidx.compose.foundation.Canvas(Modifier.padding(4.dp).size(190.dp)) {
+                                        val colors = spectrumColors(look, null)
+                                        SpectrumPainter(sampleMotion()).draw(drawContext.canvas.nativeCanvas, this.size.width, this.size.height, look, colors.first, colors.second)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for ((name, look) in listOf("default" to LyricPreset.ALL[0], "neon" to LyricPreset.ALL[3])) {
+                shoot("$size-lyric-look-$name-$v") {
+                    AppFrame(variant, NavTab.MINE, s) {
+                        LyricLookScreen(s.settings.copy(floatingLyricDoubleRow = true, floatingLyricStyle = LyricStyle().withPreset(look)), {}, {}, {})
+                    }
+                }
+            }
+            shoot("$size-lyric-look-color-$v") {
+                AppFrame(variant, NavTab.MINE, s) { ColorPickerDialog(tr("唱到的字"), 0xFFB388FF.toInt(), {}, {}) }
+            }
             shoot("$size-settings-$v") {
                 AppFrame(variant, NavTab.MINE, s) {
                     SettingsHome(
@@ -438,6 +713,11 @@ class UiPreviewTest {
                     )
                 }
             }
+            shoot("$size-settings-search-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    SettingsHome(conflicts = 0, onOpen = {}, onBack = {}, query = "歌词")
+                }
+            }
             // 这一页比一屏长，分三次画，每次往下翻一段
             for ((i, up) in listOf(0, 560, 1120).withIndex()) shoot("$size-appearance-${i + 1}-$v") {
                 AppFrame(variant, NavTab.MINE, s) {
@@ -445,7 +725,7 @@ class UiPreviewTest {
                         Column(Modifier.offset(y = -up.dp), verticalArrangement = Arrangement.spacedBy(NekoSpace.xl)) {
                             CallPrivate(
                                 "top.nekoh2o.player.ui.screens.SettingsScreenKt", "PersonalizationSettings",
-                                idlePlayer, s.settings.copy(globalBgEnabled = variant.wallpaper)
+                                idlePlayer, s.settings.copy(globalBgEnabled = variant.wallpaper), false, null, {}, {}
                             )
                         }
                     }
@@ -466,13 +746,28 @@ class UiPreviewTest {
                     }
                 }
             }
-            shoot("$size-cloud-files-$v") {
-                AppFrame(variant, NavTab.MINE, s) { CloudFilesScreen(onLogin = {}, onBack = {}) }
+            shoot("$size-hotfix-ask-$v") {
+                AppFrame(variant, NavTab.MUSIC, s) { top.nekoh2o.player.ui.screens.HotfixAsk {} }
+            }
+            shoot("$size-cloud-login-$v") {
+                AppFrame(variant, NavTab.MINE, s) { CloudSample(CloudTab.FILES, signedIn = false) }
+            }
+            shoot("$size-cloud-public-guest-$v") {
+                AppFrame(variant, NavTab.MINE, s) { CloudSample(CloudTab.PUBLIC, signedIn = false) }
+            }
+            for (kind in listOf("publish", "newtag", "report", "pick")) shoot("$size-cloud-public-$kind-$v") {
+                AppFrame(variant, NavTab.MINE, s) { CloudSample(CloudTab.PUBLIC); PublicDialogSample(kind) }
             }
             for (tab in CloudTab.entries) shoot("$size-cloud-${tab.name.lowercase()}-$v") {
                 AppFrame(variant, NavTab.MINE, s) { CloudSample(tab) }
             }
+            interactScenes(size, variant, s, video)
+            recognizeScenes(size, variant, s)
+            widgetScenes(size, variant, s)
+            wallpaperScenes(size, variant, s)
+            storageScenes(size, variant, s)
             festivalScenes(size, variant, s)
+            localScenes(size, variant, s)
         }
         shoot("$size-festival-player") {
             NekoTheme(controlAlpha = AppSettings().controlAlpha, festive = true) { Player(state, showLyrics = false) }
@@ -576,6 +871,45 @@ class UiPreviewTest {
                 }
             }
         }
+        val generating = GenerateJob(bili, 0.35f)
+        val ready = ExtensionState.Ready
+        for ((name, states) in listOf(
+            "missing" to listOf(ExtensionState.Missing, ExtensionState.Missing, ExtensionState.Missing),
+            "busy" to listOf(
+                ExtensionState.Downloading(96_000_000, 251_000_000), ExtensionState.Paused(424_000_000, 1_010_000_000),
+                ExtensionState.Paused(90_000_000, 990_000_000, "没有下载成功，请检查网络后再试")
+            ),
+            "ready" to listOf(ready, ready, ExtensionState.Missing),
+            "unsupported" to listOf(ExtensionState.Unsupported("这种处理器（32 位 x86）要安卓 7.0 以上才能用"))
+        )) for (variant in variants) shoot("$size-extension-$name-${variant.name.lowercase()}") {
+            AppFrame(variant, NavTab.MINE, state) {
+                DetailPage(title = "扩展功能", onBack = {}) {
+                    AsrModelsContent(
+                        states.mapIndexed { index, each -> AsrModelRow(AsrModel.entries[index], listOf(251_000_000L, 1_010_000_000, 990_000_000)[index], each) },
+                        AsrModel.SENSE, AsrModel.NANO, {}, {}, {}, {}
+                    )
+                }
+            }
+        }
+        shoot("$size-extension-ask") { NekoTheme(controlAlpha = AppSettings().controlAlpha) { NeedExtensionDialog(true, true, 251_000_000) {} } }
+        shoot("$size-generate-empty") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Player(state.copy(queue = listOf(bili), currentIndex = 0, lyrics = emptyList()), showLyrics = true)
+            }
+        }
+        shoot("$size-generate-lyric") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF2A2433)), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        GenerateProgress(generating, {})
+                        GenerateProgress(generating.copy(progress = null, waitingExtension = true), {})
+                        LyricFooter(LyricInfo(LyricOrigin.GENERATED), {})
+                        LyricTuningPanel(LyricInfo(LyricOrigin.GENERATED), false, LyricControls(), {})
+                        LyricTuningPanel(LyricInfo(LyricOrigin.GENERATED), true, LyricControls(), {})
+                    }
+                }
+            }
+        }
         shoot("$size-lyric-save") {
             NekoTheme(controlAlpha = AppSettings().controlAlpha) { LyricSaveDialog({}) {} }
         }
@@ -607,6 +941,204 @@ class UiPreviewTest {
             log.toString() + "\n网络拦截（应为空）：\n" + NetworkGuard.blocked.joinToString("\n") + "\n"
         )
         assertTrue("渲染失败的页面: $failures（详见 _log-$size.txt）", failures.isEmpty())
+    }
+
+    /** 听歌识曲：没开始、在听、认出来了、没给权限。 */
+    private fun recognizeScenes(size: String, variant: Variant, s: UiState) {
+        val now = System.currentTimeMillis()
+        val heard = listOf(
+            RecognizedSong("海边的夏天", "椰子汽水乐队", Fake.img("cover-1"), now - 60_000),
+            RecognizedSong("A Very Long Song Title That Does Not Fit On One Line (Live at the Harbour)", "The Longest Band Name", "", now - 7_200_000),
+            RecognizedSong("Lemon", "米津玄師", Fake.img("cover-3"), now - 3 * 86_400_000L)
+        )
+        for ((name, state) in listOf(
+            "idle" to ListenState(history = heard),
+            "listening" to ListenState(SoundSource.PHONE, ListenStage.LISTENING),
+            "waiting" to ListenState(SoundSource.PHONE, ListenStage.WAITING, history = heard),
+            "found" to ListenState(stage = ListenStage.FOUND, song = heard[0], history = heard),
+            "refused" to ListenState(stage = ListenStage.FAILED, message = tr("要允许使用麦克风，才能听歌识曲"))
+        )) shoot("$size-recognize-$name-${variant.name.lowercase()}") {
+            AppFrame(variant, NavTab.MUSIC, s) {
+                RecognizeContent(state, { 0.6f }, { 0.4f }, null, true, name == "refused", {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+    }
+
+    /** 桌面小组件真正的样子，和放它们的设置页。 */
+    private fun widgetScenes(size: String, variant: Variant, s: UiState) {
+        val v = variant.name.lowercase()
+        shoot("$size-settings-widgets-$v") {
+            AppFrame(variant, NavTab.MINE, s) {
+                DetailPage(title = tr("小组件和快捷开关"), onBack = {}) {
+                    WidgetList(onPin = if (variant == Variant.DARK) { {} } else null)
+                    TileList(onAdd = if (variant == Variant.DARK) { { _, _, _ -> } } else null)
+                }
+            }
+        }
+        if (variant != Variant.DARK) return
+        val words = NekoI18n.wrap(app)
+        val song = Song(1, words.getString(R.string.widget_sample_title), words.getString(R.string.widget_sample_artist), "x")
+        val lyric = WidgetLyric(
+            listOf("", words.getString(R.string.widget_sample_before), words.getString(R.string.widget_sample_line), words.getString(R.string.widget_sample_after), ""), 420
+        )
+        val picture = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888).also {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 240f, 240f, 0xFF3E8FD0.toInt(), 0xFFE0A860.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            Canvas(it).drawRoundRect(0f, 0f, 240f, 240f, 31f, 31f, paint)
+        }
+        val cover = WidgetCover("x", picture, Widgets.cardColor(picture))
+        val today = StatDates.of(System.currentTimeMillis())
+        val heard = StatsData().apply {
+            items["m:1"] = StatItem("m:1", song.nm, song.ar)
+            listOf(1800, 4200, 600, 3300, 0, 5400, 5160).forEachIndexed { day, seconds -> day(StatDates.plus(today, day - 6)).add("m:1", 20, seconds, 3, 2) }
+        }
+        val week = statsReport(heard, StatKind.MUSIC, StatRange(StatSpan.WEEK, StatDates.plus(today, -6), today), today)
+        // 安卓 11 及以前，桌面的小组件列表里要用图片：res/drawable-*-nodpi/widget_*_preview.png 就是这几张
+        if (size == "phone") for ((name, area, draw) in listOf<Triple<String, WidgetSize, (WidgetSize) -> android.widget.RemoteViews>>(
+            Triple("player", WidgetSize(320, 72)) { WidgetViews.player(app, it, NowPlaying(song, true, 0), true, cover, lyric) },
+            Triple("lyrics", WidgetSize(320, 150)) { WidgetViews.lyrics(app, it, song, cover, lyric) },
+            Triple("shortcuts", WidgetSize(160, 160)) { WidgetViews.shortcuts(app) },
+            Triple("stats", WidgetSize(160, 160)) { WidgetViews.stats(app, it, week, today) }
+        )) if (ONLY.isEmpty() || ONLY.any { it in "$size-widget-preview-$name" }) {
+            val density = app.resources.displayMetrics.density
+            val width = (area.width * density).toInt()
+            val height = (area.height * density).toInt()
+            val view = draw(area).apply(app, android.widget.FrameLayout(app))
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+            val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            writePng(image, File(outDir, "$size-widget-preview-$name.png"))
+        }
+        shoot("$size-widgets") {
+            val context = LocalContext.current
+            @Composable
+            fun one(width: Int, height: Int, draw: (WidgetSize) -> android.widget.RemoteViews) = androidx.compose.ui.viewinterop.AndroidView(
+                factory = { draw(WidgetSize(width, height)).apply(context, android.widget.FrameLayout(context)) }, modifier = Modifier.requiredSize(width.dp, height.dp)
+            )
+            Column(
+                Modifier.fillMaxSize().background(Color(0xFF6E8CA8)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+            ) {
+                one(340, 72) { WidgetViews.player(context, it, NowPlaying(song, true, 0), true, cover, lyric) }
+                one(260, 64) { WidgetViews.player(context, it, null, false, null, WidgetLyric()) }
+                one(340, 130) { WidgetViews.player(context, it, NowPlaying(song, false, 0), false, cover, lyric) }
+                one(340, 150) { WidgetViews.lyrics(context, it, song, cover, lyric) }
+                one(340, 60) { WidgetViews.lyrics(context, it, song, null, lyric) }
+                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    one(164, 164) { WidgetViews.shortcuts(context) }
+                    one(164, 164) { WidgetViews.stats(context, it, week, today) }
+                }
+            }
+        }
+    }
+
+    /** B 站互动：私信、发评论、发弹幕、举报。 */
+    private fun interactScenes(size: String, variant: Variant, s: UiState, video: VideoRepository) {
+        val v = variant.name.lowercase()
+        fun scene(name: String, vararg steps: Pair<String, Int>, content: @Composable () -> Unit) =
+            shoot("$size-bili-$name-$v", rounds = 40, steps = steps.toList()) { AppFrame(variant, NavTab.VIDEO, s, content = content) }
+        scene("messages") {
+            val scope = rememberCoroutineScope()
+            top.nekoh2o.player.ui.screens.video.VideoMessagesScreen(
+                remember { top.nekoh2o.player.ui.screens.video.MessageListState(video, scope) }, true, {}, {}, {}
+            )
+        }
+        scene("chat") {
+            val scope = rememberCoroutineScope()
+            top.nekoh2o.player.ui.screens.video.VideoChatScreen(
+                remember {
+                    top.nekoh2o.player.ui.screens.video.ChatState(
+                        top.nekoh2o.player.data.bilibili.MessageSession(12, name = "夜航船", face = Fake.img("face-12")), video, scope, { ByteArray(0) }
+                    )
+                }, {}, {}, {}
+            )
+        }
+        scene("thread") {
+            val scope = rememberCoroutineScope()
+            val comments = remember { CommentsState(video, scope).apply { open(1) } }
+            LaunchedEffect(comments.main.items) {
+                val root = comments.main.items.firstOrNull { it.rpid == 2L } ?: return@LaunchedEffect
+                if (comments.thread == null) comments.openThread(root, root.replies[1])
+            }
+            LazyColumn(Modifier.fillMaxSize()) { commentItems(comments, CommentActions({}, { _, _ -> }, {}, {}, { _, _ -> })) }
+        }
+        scene("report") {
+            top.nekoh2o.player.ui.screens.video.ReportCommentDialog(
+                top.nekoh2o.player.data.bilibili.CommentItem(1, "吹海风的猫", "", ""), false, { _, _ -> }, {}
+            )
+        }
+        scene("compose") {
+            val scope = rememberCoroutineScope()
+            val draft = remember {
+                top.nekoh2o.player.ui.screens.video.CommentDraft(
+                    scope, { byteArrayOf(0x47, 0x49, 0x46, 0x38) }, { throw IllegalStateException() }, { _, _, _, _ -> null }, {}, { "" }
+                ).apply {
+                    start(null, null)
+                    text = "这张是我在阳台拍的，风噪确实小了很多"
+                    add((0..4).map { android.net.Uri.parse(Fake.img("cover-$it")) }, true)
+                }
+            }
+            top.nekoh2o.player.ui.screens.video.CommentComposer(draft, true)
+        }
+        scene("danmaku-style", tr("弹幕样式") to 0) {
+            top.nekoh2o.player.ui.screens.video.DanmakuSendPanel(
+                "前方高能", {}, top.nekoh2o.player.data.bilibili.DanmakuStyle(color = 0xFFAA02, mode = 5), {}, false, false, {}, {}, {}
+            )
+        }
+        for (raw in listOf(false, true)) scene(if (raw) "advanced-raw" else "advanced") {
+            val state = remember { top.nekoh2o.player.ui.screens.video.AdvancedEditorState("海边的夏天").apply { color = 0xFFD302; if (raw) openRaw() } }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val player = top.nekoh2o.player.ui.screens.video.expandedPlayerSize(maxWidth, maxHeight)
+                val beside = player.width < maxWidth
+                Box(Modifier.requiredSize(player.width, player.height).align(androidx.compose.ui.Alignment.TopStart)) {
+                    AsyncImage(Fake.img("cover-9"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    top.nekoh2o.player.ui.screens.video.AdvancedPreview(state, Modifier.fillMaxSize())
+                }
+                top.nekoh2o.player.ui.screens.video.AdvancedDanmakuEditor(
+                    state, top.nekoh2o.player.data.bilibili.AdvancedPermission(2, false, false, true), null, {}, {}, false, false, {}, {},
+                    if (beside) Modifier.align(androidx.compose.ui.Alignment.TopEnd).width(maxWidth - player.width).fillMaxHeight()
+                    else Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(maxHeight - player.height)
+                )
+            }
+        }
+        scene("feedback-settings") {
+            Column(Modifier.background(MaterialTheme.colorScheme.background)) { top.nekoh2o.player.ui.screens.video.HiddenVideosRow() }
+        }
+    }
+
+    /** 存储管理：总览、每一类和几个弹窗；[steps] 是依次点的按钮。 */
+    private fun storageScenes(size: String, variant: Variant, s: UiState) {
+        if (ONLY.isNotEmpty() && ONLY.none { it in "$size-storage" || "storage" in it }) return
+        val folder = File(app.cacheDir, "storage-preview").apply { mkdirs() }
+        repeat(6) { writePng(FakeImages.art("wallpaper-$it"), File(folder, "w$it.png")) }
+        fun scene(name: String, vararg steps: Pair<String, Int>, festive: Boolean = false) {
+            val book = StorageBook(app.getSharedPreferences("storage-preview", 0)).apply {
+                reset()
+                setRule(StorageKind.DOWNLOAD, StorageRule(5120 * STORAGE_MEGABYTE, StorageOrder.LARGEST, 90))
+                keep(StorageKind.MUSIC, "m2", true)
+                touch(StorageKind.MUSIC, "m1")
+                recordTidy(StorageKind.MUSIC, 3, 45 * STORAGE_MEGABYTE)
+            }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val keeper = StorageKeeper(book, Fake.shelves(folder), scope)
+            shoot("$size-storage-$name-${variant.name.lowercase()}", steps = steps.toList()) {
+                AppFrame(variant, NavTab.MINE, s, festive = festive) { StorageScreen(keeper, StorageActions(true, {}, {}, {})) {} }
+            }
+            scope.cancel()
+        }
+
+        val music = tr("音乐缓存") to 0
+        val limit = tr("最多占用") to 0
+        scene("home")
+        scene("home-festive", festive = true)
+        for (kind in StorageKind.entries) scene(kind.name.lowercase(), kindLabel(kind) to 0)
+        scene("limit", music, limit)
+        scene("custom", music, limit, tr("自定义") to 0)
+        scene("clear", music, tr("清空") to 0)
+        scene("select", music, tr("多选") to 0, tr("全选") to 0)
+        scene("delete", tr("下载的文件") to 0, tr("删除") to 0)
+        scene("picture", tr("壁纸缓存") to 0, "海边的列车 0" to 0)
     }
 
     /** 元旦版：倒计时的几个阶段、选时间、头像框，还有换了配色的各个页面。 */
@@ -707,6 +1239,72 @@ class UiPreviewTest {
         scene("frames", NavTab.SOCIAL) { FrameDialog(mine.copy(frame = Fake.FRAME), listOf(Fake.FRAME), true, {}, {}) }
         scene("quota", NavTab.MINE) { CloudSample(CloudTab.QUOTA, festive = true) }
         scene("sponsor", NavTab.MINE) { CloudSample(CloudTab.SPONSOR, festive = true) }
+    }
+
+    /** 本地媒体：列表、提醒、权限说明，以及放本地歌曲时的播放器。 */
+    private fun localScenes(size: String, variant: Variant, s: UiState) {
+        val v = variant.name.lowercase()
+        val disk = LocalFolder.DISK
+        val music = listOf("夜曲", "晴天（现场录音版，名字特别特别长的一首歌）", "十一月的萧邦", "雨下一整晚", "以父之名").mapIndexed { i, name ->
+            sampleFile(i, name, root = disk, cloudId = if (i == 2) "c" else "", artist = if (i == 3) "" else "周杰伦")
+        }
+        val videos = listOf("毕业旅行", "猫第一次看雪").mapIndexed { i, name -> sampleFile(20 + i, name, video = true, root = disk, artist = "") }
+        val lost = listOf(sampleFile(30, "旧手机里的歌").song, sampleFile(31, "只在电脑上", cloudId = "c31").song)
+        val folder = LocalFolder("content://tree/music", "Music", "x/primary:Music")
+        val library = LocalLibraryState(loaded = true, folders = listOf(folder), wholeDisk = true, music = music, videos = videos)
+        val state = LocalMediaState(library, missing = lost)
+        val songs = music.take(2).map { it.song } + lost + s.history.take(1) + videos.take(1).map { it.song }
+
+        // 菜单和「不在这台手机上」要问真的媒体库
+        val finder = FakeFinder().apply { folders[disk] = music + videos }
+        val index = File.createTempFile("local", ".json").apply { delete(); deleteOnExit() }
+        val real = LocalLibrary(finder, index, CoroutineScope(Dispatchers.IO))
+        runBlocking { real.addWholeDisk() }
+        val model = LocalMediaModel(real, LocalStore(app), CoroutineScope(Dispatchers.IO), object : LocalMediaModel.Host {
+            override val loggedIn = true
+            override val busy = false
+            override fun toast(message: String) = Unit
+            override fun songsChanged() = Unit
+            override fun original(uri: String) = uri
+            override suspend fun beforeDownload() = Unit
+        }) { error("预览里不传文件") }
+        val menu = LocalSongMenu(model, state) {}
+
+        fun scene(name: String, content: @Composable () -> Unit) = shoot("$size-local-$name-$v") {
+            AppFrame(variant, NavTab.MINE, s.copy(queue = songs, currentIndex = 0)) {
+                CompositionLocalProvider(LocalSongExtras provides menu, content = content)
+            }
+        }
+        fun page(name: String, state: LocalMediaState, access: MediaAccess = MediaAccess(audio = true, video = true)) =
+            scene(name) { LocalMediaContent(state, access, music[0].song, Fake.actions, {}, {}, {}, {}, {}) }
+        page("music", state)
+        page("empty", LocalMediaState(LocalLibraryState(loaded = true)))
+        page("scanning", LocalMediaState(library.copy(progress = ScanProgress(found = 1280, done = 356, total = 1280))))
+        page("finding", LocalMediaState(LocalLibraryState(loaded = true, wholeDisk = true, progress = ScanProgress(found = 350))))
+        page("partial", LocalMediaState(library), MediaAccess(audio = true, video = false, someVideos = true))
+        page("no-music", LocalMediaState(library.copy(music = emptyList())), MediaAccess(audio = false, video = true))
+        scene("playlist") {
+            CallPrivate(
+                "top.nekoh2o.player.ui.screens.MineScreenKt", "PlaylistDetail",
+                Playlist("p", "通勤路上", songs.toMutableList()), Fake.actions, false, state,
+                { _: List<Song> -> }, { _: List<Song> -> }, {}, { _: Int, _: Song -> }, {}
+            )
+        }
+        scene("favorites") {
+            MineContent(s.copy(favorites = songs), "已同步", LibraryTab.FAVORITES, {}, Fake.actions, Fake.mineCallbacks, local = state)
+        }
+        scene("ask-permission") { PermissionDialog({}, {}) }
+        scene("ask-permission-old") { PermissionDialog({}, {}, sdk = 28) }
+        scene("ask-denied") { DeniedDialog({}, {}, {}) }
+        scene("ask-missing") { MissingDialog(lost + songs, false, {}, {}, {}, {}, {}) }
+        scene("ask-info") { InfoDialog(music[1].song, music[1]) {} }
+        scene("ask-info-missing") { InfoDialog(lost[1], null) {} }
+        scene("ask-sources") { SourcesDialog(library, {}) {} }
+        for ((name, song) in listOf("song" to music[1].song, "video" to videos[0].song)) shoot("$size-local-player-$name-$v") {
+            NekoTheme(controlAlpha = AppSettings().controlAlpha) {
+                Player(s.copy(queue = listOf(song), currentIndex = 0, lyrics = emptyList()), showLyrics = false)
+            }
+        }
     }
 
     /** 各个单例只需本地初始化；重复调用是安全的。 */
@@ -824,6 +1422,75 @@ class UiPreviewTest {
         )
     }
 
+    /** 壁纸库：本站的、我的、空的、没网，和几个弹窗。 */
+    private fun wallpaperScenes(size: String, variant: Variant, s: UiState) {
+        if (ONLY.isNotEmpty() && ONLY.none { it in "$size-wallpaper" || "wallpaper-" in it }) return
+        val v = variant.name.lowercase()
+        val wide = size == "tablet-land"
+        // 竖着的平板一屏就放得下，再往上挪就什么都没了
+        val fits = size == "tablet-port"
+        val rig = WallpaperRig()
+        val empty = WallpaperRig()
+        try {
+            rig.remote.catalog = WallpaperCatalog(
+                listOf(WallpaperCategory(1, "甘城猫猫"), WallpaperCategory(2, "明日方舟"), WallpaperCategory(3, "风景")),
+                (1..14).map { site("p$it", wide = it % 2 == 0, category = it % 4) }
+            )
+            val library = rig.library
+            library.reshape(if (wide) 1280 else 411, if (wide) 800 else 891)
+            runBlocking {
+                library.start()
+                library.next()
+                val jpg = byteArrayOf(0xFF.toByte(), 0xD8.toByte())
+                val mp4 = byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray()
+                library.importFrom("窗边的猫.jpg") { (jpg + 1).inputStream() }
+                library.importFrom("雨天.mp4") { (mp4 + ByteArray(9)).inputStream() }
+                library.importFrom("海.jpg") { (jpg + 2).inputStream() }
+                library.upload(library.state.value.mine.first { it.name == "海" })
+                library.share(library.state.value.mine.first { it.name == "海" })
+                library.save("token")
+            }
+            val mine = library.state.value.mine
+            shoot("$size-wallpaper-site-$v") { AppFrame(variant, NavTab.MINE, s) { WallpaperScreen(library, {}, {}) } }
+            shoot("$size-wallpaper-mine-$v") {
+                // 整页比一屏长：给它两屏高，往上挪一屏
+                AppFrame(variant, NavTab.MINE, s) {
+                    BoxWithConstraints {
+                        val screen = maxHeight
+                        Box(if (fits) Modifier else Modifier.requiredHeight(screen * 2).offset(y = -screen * 0.5f)) { WallpaperScreen(library, {}, {}, startMine = true) }
+                    }
+                }
+            }
+            shoot("$size-wallpaper-empty-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    BoxWithConstraints {
+                        val screen = maxHeight
+                        Box(if (fits) Modifier else Modifier.requiredHeight(screen * 2).offset(y = -screen * 0.5f)) { WallpaperScreen(empty.library, {}, {}, onPublicLibrary = {}, startMine = true) }
+                    }
+                }
+            }
+            shoot("$size-wallpaper-details-$v") {
+                AppFrame(variant, NavTab.MINE, s) { WallpaperDialog(library, mine.first { it.name == "窗边的猫" }, { true }, {}, {}, {}) }
+            }
+            shoot("$size-wallpaper-sharing-$v") {
+                AppFrame(variant, NavTab.MINE, s) { WallpaperDialog(library, mine.first { it.name == "海" }, { true }, {}, {}, {}) }
+            }
+            shoot("$size-wallpaper-add-$v") { AppFrame(variant, NavTab.MINE, s) { AddWallpaperDialog(3, {}, {}) } }
+            shoot("$size-wallpaper-share-$v") { AppFrame(variant, NavTab.MINE, s) { ShareWallpaperDialog(true, 3_400_000, CloudApi.WallpaperLabels(listOf(1 to "甘城猫猫", 2 to "明日方舟"), NewCategoryQuota(4)), mine.first(), {}, creating = true) {} } }
+            shoot("$size-wallpaper-shared-$v") {
+                AppFrame(variant, NavTab.MINE, s) {
+                    SharedWallpaperDialog(
+                        library, SharedCloudFile("t", "朋友的猫.jpg", 3_400_000, CloudWallpaper(width = 1080, height = 1920, thumb = "/cloud/wallpapers/thumb/a.jpg")),
+                        {}, onDownload = {}
+                    ) {}
+                }
+            }
+        } finally {
+            rig.close()
+            empty.close()
+        }
+    }
+
     /** 设置页只在点击时用到它；没走构造函数的空壳就够，不会连播放服务，也不联网。 */
     private val idlePlayer: PlayerViewModel by lazy {
         val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)!!
@@ -846,10 +1513,10 @@ class UiPreviewTest {
     @Composable
     private fun SocialMessages(state: SocialUiState) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("社区")
+            ScreenHeader("社区") { NoticeBell(4) {} }
             PrimaryTabRow(selectedTabIndex = 0, containerColor = Color.Transparent) {
                 NekoTab("消息 ${state.unread}", true) {}
-                NekoTab("关注动态", false) {}
+                NekoTab("动态", false) {}
                 NekoTab("发现", false) {}
             }
             CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "MessagesTab", social(), state)
@@ -863,23 +1530,32 @@ class UiPreviewTest {
             ScreenHeader("社区")
             PrimaryTabRow(selectedTabIndex = 1, containerColor = Color.Transparent) {
                 NekoTab("消息", false) {}
-                NekoTab("关注动态", true) {}
+                NekoTab("动态", true) {}
                 NekoTab("发现", false) {}
             }
-            CallPrivate("top.nekoh2o.player.ui.social.SocialScreenKt", "FeedTab", social(), state)
+            FeedTab(social(), state)
         }
     }
 
     // ==================== 渲染与截图 ====================
 
-    private fun shoot(name: String, rounds: Int = 30, content: @Composable () -> Unit) {
+    /** [steps] 是画之前依次点的按钮：名字，和同名的里面第几个。 */
+    private fun shoot(name: String, rounds: Int = 30, steps: List<Pair<String, Int>> = emptyList(), content: @Composable () -> Unit) {
         if (ONLY.isNotEmpty() && ONLY.none { it in name }) return
         var controller: ActivityController<ComponentActivity>? = null
+        val screen = ScreenReader { settle(rounds) }
         try {
+            screen.start()
             controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
             val activity = controller.get()
             activity.setContent { content() }
             settle(rounds)
+            steps.forEach { (label, index) -> screen.click(label, index) }
+            if (steps.isNotEmpty()) {
+                // 点开以后才出现的图片，排好版才开始读
+                screen.layOut()
+                settle(rounds)
+            }
             val size = capture(activity, File(outDir, "$name.png"))
             note("OK   $name  $size")
         } catch (t: Throwable) {
@@ -888,6 +1564,7 @@ class UiPreviewTest {
             note("FAIL $name: $cause\n" + StringWriter().also { cause.printStackTrace(PrintWriter(it)) })
         } finally {
             runCatching { controller?.pause()?.stop()?.destroy() }
+            screen.stop()
             VideoNow.close()
             runCatching { settle(3) }
         }
@@ -1009,7 +1686,7 @@ class UiPreviewTest {
     private object FakeImages : coil.intercept.Interceptor {
         override suspend fun intercept(chain: coil.intercept.Interceptor.Chain): ImageResult {
             val request = chain.request
-            val key = request.data.toString().takeIf { request.data is String || request.data is android.net.Uri }
+            val key = request.data.toString().takeIf { request.data is String || request.data is android.net.Uri || request.data is File }
                 ?.substringBefore('?')?.takeIf { it.isNotBlank() }
                 ?: return chain.proceed(request)
             // 安装包里的图照常读；头像框的图还没放进来时画个圈代替，好看位置和大小
@@ -1022,7 +1699,7 @@ class UiPreviewTest {
             return SuccessResult(BitmapDrawable(request.context.resources, bitmap), request, DataSource.MEMORY_CACHE)
         }
 
-        private fun art(key: String): Bitmap {
+        fun art(key: String): Bitmap {
             val rnd = java.util.Random(key.hashCode().toLong())
             val size = 360
             val hue = rnd.nextFloat() * 360f
@@ -1089,10 +1766,15 @@ class UiPreviewTest {
 
     /** B 站接口的固定回包；拦截器从不调用 chain.proceed，所以不会建立任何连接。 */
     private object FakeBili {
+        var liveStatus = 1
+        private val live = LiveSamples({ liveStatus }, { Fake.img(it) })
+
         fun client(): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val path = request.url.encodedPath
+            val sample = live.answer(request.url)
             val (code, body) = when {
+                sample != null -> 200 to sample
                 path.endsWith("/x/web-interface/nav") -> 200 to nav()
                 path.endsWith("/x/web-interface/popular") -> 200 to ok { putJsonObject("data") { videos("list"); put("no_more", false) } }
                 path.endsWith("/x/web-interface/wbi/view") -> 200 to detail()
@@ -1119,6 +1801,20 @@ class UiPreviewTest {
                         ${reply(3, 13, "纸飞机", 2, "想问一下两支话筒是怎么摆的？我在阳台录的时候总是有风噪，换了防风罩还是不行，是不是位置太高了？\n另外混响用的是哪个插件，方便说一下吗，谢谢！", 0, pictures = 1)},
                         ${reply(4, 14, "今天也要早睡", 0, "第一！", 0)}
                     ]}}"""
+                path.endsWith("/x/v2/reply/reply") -> 200 to """{"code":0,"data":{"page":{"num":1,"size":20,"count":12},"upper":{"mid":300000},"replies":[
+                    ${reply(21, 300_000, Fake.videos[0].second, 6, "这是现场真收进来的，没有后期加", 0)},
+                    ${reply(22, 12, "夜航船", 3, "原来如此，难怪这么自然[doge]", 0)},
+                    ${reply(23, 14, "今天也要早睡", 0, "学到了，回头我也去试试", 0)}]}}"""
+                path.endsWith("/session_svr/get_sessions") -> 200 to """{"code":0,"data":{"has_more":0,"session_list":[
+                    ${session(12, "好呀，那下周见", 0, top = 1)},
+                    ${session(300000, "谢谢支持！器材清单我整理好以后发在动态里", 3)},
+                    ${session(13, "这个活动是什么时候截止来着？我看公告里没有写清楚", 120, dnd = 1)},
+                    ${session(14, "[doge]", 0)}]}}"""
+                path.endsWith("/session_svr/single_unread") -> 200 to """{"code":0,"data":{"follow_unread":2,"unfollow_unread":1}}"""
+                path.endsWith("/account/v1/user/cards") -> 200 to """{"code":0,"data":[
+                    {"mid":12,"name":"夜航船","face":"${Fake.img("face-12")}"},{"mid":300000,"name":"${Fake.videos[0].second}","face":"${Fake.img("up-0")}"},
+                    {"mid":13,"name":"纸飞机","face":"${Fake.img("face-13")}"},{"mid":14,"name":"今天也要早睡","face":"${Fake.img("face-14")}"}]}"""
+                path.endsWith("/svr_sync/fetch_session_msgs") -> 200 to chat()
                 path.endsWith("/main/suggest") -> 200 to """{"code":0,"result":{"tag":[${
                     listOf("周杰伦", "周杰伦 晴天 现场", "周深", "周深 大鱼", "周末 歌单", "周传雄 黄昏", "周笔畅").joinToString(",") {
                         """{"value":"$it","name":"<em class=\"suggest_high_light\">周</em>${it.drop(1)}"}"""
@@ -1150,6 +1846,26 @@ class UiPreviewTest {
                 .body(body.toResponseBody("application/json".toMediaType()))
                 .build()
         }.build()
+
+        private fun session(mid: Int, text: String, unread: Int, top: Int = 0, dnd: Int = 0) =
+            """{"talker_id":$mid,"session_type":1,"top_ts":$top,"is_dnd":$dnd,"unread_count":$unread,"session_ts":${(System.currentTimeMillis() - mid * 1000L) * 1000},
+                "last_msg":{"sender_uid":$mid,"msg_type":1,"msg_seqno":9,"msg_key":9,"timestamp":1,"content":"{\"content\":\"$text\"}"}}"""
+
+        private fun chat(): String {
+            val now = System.currentTimeMillis() / 1000
+            fun message(seq: Int, mine: Boolean, type: Int, content: String, extra: String = "") =
+                """{"msg_seqno":$seq,"msg_key":${1000 + seq},"sender_uid":${if (mine) Fake.BILI_MID else 12},"timestamp":${now - 700 + seq * 60},"msg_type":$type,"content":${kotlinx.serialization.json.JsonPrimitive(content)}$extra}"""
+            return """{"code":0,"data":{"has_more":0,"min_seqno":1,"max_seqno":9,"e_infos":[{"text":"[doge]","url":"${Fake.img("emote")}"}],"messages":[
+                ${message(9, true, 1, """{"content":"好呀，那下周见"}""")},
+                ${message(8, false, 99, "{}")},
+                ${message(7, false, 1, """{"content":"周末有空一起去录吗？我找到一个很安静的地方[doge]"}""")},
+                ${message(6, true, 1, """{"content":"发错了"}""", ""","msg_status":1""")},
+                ${message(5, false, 7, """{"title":"${Fake.videos[1].first}","author":"${Fake.videos[1].second}","thumb":"${Fake.img("cover-1")}","source":5,"bvid":"${Fake.bvid(1)}"}""")},
+                ${message(4, true, 2, """{"url":"${Fake.img("comment-pic")}","width":1200,"height":800}""")},
+                ${message(3, false, 18, """{"content":"[{\\"text\\":\\"对方还没有关注你，回复前只能发一条消息\\"}]"}""")},
+                ${message(2, false, 1, """{"content":"谢谢关注，合作请发邮件"}""", ""","msg_source":8""")},
+                ${message(1, true, 1, """{"content":"你好！想问一下阳台那期用的话筒"}""")}]}}"""
+        }
 
         private fun reply(
             id: Int, mid: Int, name: String, level: Int, text: String, liked: Int, extra: String = "", pictures: Int = 0
@@ -1252,6 +1968,50 @@ class UiPreviewTest {
     // ==================== 假数据 ====================
 
     private object Fake {
+        /** 存储管理里的样例：长短不一的名字、正在用的、没下完的都有。 */
+        fun shelves(folder: File): List<StorageShelf> {
+            val day = 24 * 3600_000L
+            fun ago(days: Int) = System.currentTimeMillis() - days * day
+            fun item(kind: StorageKind, id: String, title: String, megabytes: Double, days: Int, detail: String = "", inUse: Boolean = false, path: String? = null) =
+                StorageItem(kind, id, title, (megabytes * STORAGE_MEGABYTE).toLong(), detail, used = ago(days), inUse = inUse, path = path)
+            fun song(id: String, name: String, singer: String, megabytes: Double, days: Int, inUse: Boolean = false) =
+                item(StorageKind.MUSIC, id, name, megabytes, days, "$singer · 无损 SQ", inUse).copy(image = img(id), song = Song(id.drop(1).toLong(), name, singer))
+            return listOf(
+                MemoryShelf(StorageKind.MUSIC, listOf(
+                    song("m1", "稻香", "周杰伦", 34.2, 0, inUse = true), song("m2", "平凡之路", "朴树", 51.7, 3),
+                    song("m3", "一首名字特别特别长、长到一行放不下、只好用省略号收尾的歌（Live 版）", "好几位歌手 / 还有乐队 / 还有合唱团", 88.4, 45)
+                ) + (4..11).map { song("m$it", "起风了 $it", "买辣椒也用券", 60.0 - it * 4, it * 20) }),
+                MemoryShelf(StorageKind.WALLPAPER, List(6) {
+                    item(
+                        StorageKind.WALLPAPER, "w$it", if (it % 2 == 0) "海边的列车 $it" else "12 月 $it 日的壁纸", 9.5 - it, it * 9,
+                        inUse = it == 1, path = File(folder, "w$it.png").path
+                    )
+                }),
+                MemoryShelf(StorageKind.DOWNLOAD, listOf(
+                    item(StorageKind.DOWNLOAD, "file:1", "【4K】跨年晚会全程回放 [BV1xx411c7mD].mp4", 1890.0, 12, path = "content://1"),
+                    item(StorageKind.DOWNLOAD, "song:2", "晴天", 41.0, 30, "周杰伦 · 无损 SQ", path = "content://2").copy(image = img("d2"), song = Song(2, "晴天", "周杰伦")),
+                    item(StorageKind.DOWNLOAD, "video:3", "正在下的视频", 230.0, 0, inUse = true),
+                    item(StorageKind.DOWNLOAD, "file:4", "旅行照片.zip", 77.0, 80, path = "content://4")
+                )),
+                MemoryShelf(StorageKind.OTHER, listOf(
+                    item(StorageKind.OTHER, "covers", tr("封面和图片"), 128.0, 0, tr("再看到时会重新下载")),
+                    item(StorageKind.OTHER, "updates", tr("更新安装包"), 48.0, 12, tr("装好以后就没用了")),
+                    item(StorageKind.OTHER, "web", tr("网页缓存"), 21.0, 1, tr("删了会自动重新生成")),
+                    item(StorageKind.OTHER, "logs", tr("运行日志"), 1.2, 0, tr("反馈问题时用得到")),
+                    item(StorageKind.OTHER, "leftovers", tr("没存完的临时文件"), 6.0, 3)
+                )),
+                MemoryShelf(StorageKind.ACCOUNT, listOf(
+                    StorageItem(StorageKind.ACCOUNT, "site", tr("NekoPlayer 账号"), 812, "小猫"),
+                    StorageItem(StorageKind.ACCOUNT, "netease", tr("网易云音乐"), 1400, "听歌的猫"),
+                    StorageItem(StorageKind.ACCOUNT, "bili", tr("哔哩哔哩"), 960)
+                )),
+                MemoryShelf(StorageKind.APP, listOf(
+                    StorageItem(StorageKind.APP, "program", tr("软件本体"), 96 * STORAGE_MEGABYTE, tr("卸载软件才会删掉")),
+                    StorageItem(StorageKind.APP, "data", tr("收藏、歌单和设置"), 345_000, tr("都是你存的内容，这里不删"))
+                ))
+            )
+        }
+
         val videoMusic = object : VideoMusicActions {
             override fun listen(songs: List<Song>, index: Int, positionMs: Long) = Unit
             override fun openAsMusic(songs: List<Song>, index: Int, positionMs: Long) = Unit
@@ -1340,7 +2100,7 @@ class UiPreviewTest {
         }
 
         val musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
-        val mineCallbacks = MineCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val mineCallbacks = MineCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
 
         fun uiState(): UiState {
             val now = System.currentTimeMillis()
@@ -1406,8 +2166,17 @@ class UiPreviewTest {
                 SocialListening(fish, night, "网易云音乐", 80_000, 226_000, now - 600_000, now - 30_000),
                 SocialListening(orange, song(3, "后来", "刘若英"), "酷狗音乐", 12_000, 341_000, now - 60_000, now - 10_000)
             )
+            val pictures = (1..4).map { SocialImage("k$it", img("cover-$it"), 800, 600) }
             val feed = listOf(
-                SocialFeedItem("comment", "a1", orange, song = sunny, text = "高中每天放学都在听，现在听还是会想起那个夏天", createdAt = now - 20 * 60_000L),
+                SocialFeedItem(
+                    "post", "t1", fish, song = night, text = "昨晚下雨，在阳台上把这首循环了一晚上。\n有没有人也喜欢雨天听慢歌？",
+                    images = pictures, audience = "mutual", createdAt = now - 8 * 60_000L, likes = 12, replies = 2, liked = true, owned = true
+                ),
+                SocialFeedItem(
+                    "post", "t2", orange, text = "新买的耳机到了", images = pictures.take(1),
+                    createdAt = now - 15 * 60_000L, likes = 0, replies = 0
+                ),
+                SocialFeedItem("comment", "a1", orange, likes = 3, song = sunny, text = "高中每天放学都在听，现在听还是会想起那个夏天", createdAt = now - 20 * 60_000L),
                 SocialFeedItem("playlist", "p1", orange, playlist = playlist.copy(owner = orange), createdAt = now - 3_600_000L),
                 SocialFeedItem("favorite", "a2", fish, song = song(4, "稻香", "周杰伦"), createdAt = now - 2 * 3_600_000L),
                 SocialFeedItem(
@@ -1421,14 +2190,47 @@ class UiPreviewTest {
                 listening = listening[0],
                 recentSongs = listOf(SocialPlay(night, "网易云音乐", 3, now - 60_000), SocialPlay(song(4, "稻香", "周杰伦"), "网易云音乐", 1, now - 3_600_000)),
                 topSongs = listOf(SocialPlay(sunny, "网易云音乐", 27, now - 86_400_000), SocialPlay(night, "网易云音乐", 3, now - 60_000)),
-                activities = feed.take(2).map { it.copy(user = fish) },
+                posts = feed.take(1),
+                activities = feed.drop(2).take(2).map { it.copy(user = fish) },
                 playlists = listOf(playlist)
             )
             return SocialUiState(
-                started = true, feed = feed, listening = listening,
+                started = true, feed = feed, listening = listening, noticeUnread = 4,
+                discover = SocialDiscoverResp(
+                    songs = listOf(SocialHotSong(sunny, "网易云音乐", 12, 40), SocialHotSong(night, "酷狗音乐", 3, 5)),
+                    playlists = listOf(playlist.copy(likes = 8)),
+                    people = listOf(orange.copy(recent = sunny), peer("3", "夏天的风").copy(bio = "爱听老歌", isFollowing = true))
+                ),
+                post = PostDraft("今天的晚霞好看", audience = "followers"),
+                postPictures = listOf(
+                    PickedImage(1, android.net.Uri.parse(img("cover-1")), image = pictures[0]),
+                    PickedImage(2, android.net.Uri.parse(img("cover-2"))),
+                    PickedImage(3, android.net.Uri.parse(img("cover-3")), error = "网络连接失败")
+                ),
                 panels = listOf(SocialPanel.Profile(1, "1", profile)),
-                preferences = SocialPreferences(favorites = "none", comments = "followers", playlists = "everyone")
+                preferences = SocialPreferences(favorites = "none", comments = "followers", playlists = "everyone", discoverable = true)
             )
+        }
+
+        /** 一段有图片、歌单和引用的私信。 */
+        fun chat(): SocialUiState {
+            val base = social()
+            val conversation = base.conversations.first()
+            val now = System.currentTimeMillis()
+            fun message(seq: Long, owned: Boolean, text: String = "", attachment: SocialAttachment? = null, quote: SocialQuote? = null) = SocialMessage(
+                id = "m$seq", seq = seq, conversationId = "c1", sender = conversation.peer, senderId = if (owned) "me" else "1",
+                text = text, attachment = attachment, quote = quote, createdAt = now - (10 - seq) * 60_000L, owned = owned
+            )
+            val pictures = (1..3).map { SocialImage("k$it", img("cover-$it"), 800, 600) }
+            val list = SocialPlaylist(id = "x", name = "下雨天听的歌", cover = img("cover-2"), count = 26)
+            val messages = listOf(
+                message(1, false, "今晚一起听歌吗？"),
+                message(2, true, attachment = SocialAttachment("playlist", "这个歌单给你", playlist = list)),
+                message(3, false, attachment = SocialAttachment("images", "刚拍的", images = pictures)),
+                message(4, true, "真好看", quote = SocialQuote("m3", 3, "1", "小鱼干", "images", "刚拍的")),
+                message(5, false, "哈哈哈", quote = SocialQuote("m2", 2, "me", "我", "text", deleted = true))
+            )
+            return base.copy(active = conversation, messages = messages, quoting = messages[2])
         }
 
         /** 有几个人戴着头像框。 */
@@ -1454,7 +2256,26 @@ class UiPreviewTest {
             val songs = listOf("晴天" to "周杰伦", "后来" to "刘若英", "稻香" to "周杰伦", "夜曲" to "周杰伦", "七里香" to "周杰伦", "海阔天空" to "Beyond")
                 .mapIndexed { i, (name, artist) -> SocialSong(id = i + 1L, nm = name, ar = artist, pc = img("cover-$i")) }
             val list = fish.playlists.single().copy(songs = songs)
+            val post = socialFeed().feed.first()
+            val now = System.currentTimeMillis()
+            val replies = listOf(
+                SocialReply("r1", "t1", people[0], "我也喜欢！雨天最适合听这首", createdAt = now - 6 * 60_000L),
+                SocialReply("r2", "t1", fish, "握手", SocialReplyParent("r1", people[0], "我也喜欢！雨天最适合听这首"), now - 5 * 60_000L, owned = true),
+                SocialReply("r3", "t1", people[4], "晚安", SocialReplyParent("r0", people[1], ""), now - 2 * 60_000L)
+            )
+            val about = SocialNoticeAbout("post", "昨晚下雨，在阳台上把这首循环了一晚上。", image = img("cover-1"))
+            val notices = listOf(
+                SocialNotice(9, SocialNotice.REPLY, people[0], "t1", "r1", "我也喜欢！雨天最适合听这首", about, now - 6 * 60_000L),
+                SocialNotice(8, SocialNotice.LIKE, people[1], "t1", about = about, createdAt = now - 7 * 60_000L),
+                SocialNotice(7, SocialNotice.FOLLOW, people[4], createdAt = now - 3_600_000L, read = true),
+                SocialNotice(6, SocialNotice.COMMENT_LIKE, people[2], "c1", about = SocialNoticeAbout("comment", "想起那个夏天", songs[0]), createdAt = now - 7_200_000L, read = true),
+                SocialNotice(5, SocialNotice.MUTED, ref = (now + 86_400_000L).toString(), text = "刷屏", createdAt = now - 86_400_000L, read = true),
+                SocialNotice(4, SocialNotice.REMOVED, text = "加我看更多\n广告或刷屏", createdAt = now - 86_400_000L, read = true)
+            )
             return listOf(
+                "item" to listOf(SocialPanel.Item(8, post.id, post, replies, more = false, replyTo = replies[0])),
+                "notices" to listOf(SocialPanel.Notices(9, notices, more = false)),
+                "likers" to listOf(home, SocialPanel.Likers(10, post.id, people)),
                 "people" to listOf(home, SocialPanel.People(2, fish, true, people, 30, more = false)),
                 "playlist" to listOf(home, SocialPanel.Playlist(3, list.id, list)),
                 "myplaylist" to listOf(home, SocialPanel.Playlist(4, list.id, list.copy(owned = true, localId = "1"))),

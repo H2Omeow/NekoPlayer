@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../domain/library.dart';
 import '../../domain/lyric_draft.dart';
+import '../../domain/lyric_source.dart';
 import '../../i18n/tr.dart';
 import '../../player_controller.dart';
+import '../../video/bili_music.dart' show isBiliSong;
 import '../neko_theme.dart';
 import '../widgets/paced.dart';
 import 'lyric_tuning.dart';
@@ -72,7 +74,9 @@ class _LyricEditorDialogState extends State<LyricEditorDialog> {
   }
 
   Future<void> save() async {
-    final to = await pickLyricSaveTo(context);
+    // 本站只收 B 站视频的歌词，别的只能存本机
+    final song = widget.track.online;
+    final to = song != null && isBiliSong(song) ? await pickLyricSaveTo(context) : LyricSaveTo.device;
     if (to == null || !mounted) return;
     final navigator = Navigator.of(context);
     // 没共享成功时修正也已经存在本机，窗口可以关

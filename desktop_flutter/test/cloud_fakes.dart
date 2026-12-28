@@ -1,4 +1,5 @@
 import 'package:nekoplayer_desktop/cloud/cloud_files_client.dart';
+import 'package:nekoplayer_desktop/cloud/cloud_public.dart';
 import 'package:nekoplayer_desktop/cloud/cloud_transfers.dart';
 import 'package:nekoplayer_desktop/data/account_store.dart';
 import 'package:nekoplayer_desktop/data/library_store.dart';
@@ -9,6 +10,11 @@ const _gb = 1024 * _mb;
 class SignedInAccounts extends AccountStore {
   @override
   String get siteToken => 'token';
+}
+
+class SignedOutAccounts extends AccountStore {
+  @override
+  String get siteToken => '';
 }
 
 class MemoryTransferStore implements LibraryStore {
@@ -51,8 +57,154 @@ class FakeCloudClient extends CloudFilesClient {
         size: size,
         category: category,
         createdAt: _in(Duration(days: -index - 1)),
+        publicId: name.startsWith('歌单') ? 'p0' : '',
+        savedFrom: name.startsWith('专辑') ? 'public:p9' : '',
       ),
   ];
+
+  // ---------- 公开文件库 ----------
+
+  static const tags = [
+    PublicTag('game', '游戏', [
+      PublicTag('game-homebrew', '自制'),
+      PublicTag('game-galgame', 'galgame'),
+      PublicTag('game-patch', '汉化补丁'),
+      PublicTag('game-mod', '模组'),
+      PublicTag('game-pack', '整合包'),
+      PublicTag('game-save', '存档'),
+      PublicTag('game-other', '其他'),
+    ]),
+    PublicTag('tool', '工具', [
+      PublicTag('tool-system', '系统优化'),
+      PublicTag('tool-browser', '网页浏览'),
+      PublicTag('tool-player', '影音播放'),
+      PublicTag('tool-download', '下载传输'),
+      PublicTag('tool-image', '图像处理'),
+      PublicTag('tool-av', '音视频处理'),
+      PublicTag('tool-office', '办公学习'),
+      PublicTag('tool-android', '安卓应用'),
+      PublicTag('tool-other', '其他'),
+    ]),
+    PublicTag('look', '美化', [
+      PublicTag('look-theme', '主题'),
+      PublicTag('look-font', '字体'),
+      PublicTag('look-icon', '图标'),
+      PublicTag('look-cursor', '鼠标指针'),
+      PublicTag('look-pet', '桌宠'),
+      PublicTag('look-other', '其他'),
+    ]),
+    PublicTag('music', '音乐', [
+      PublicTag('music-original', '原创'),
+      PublicTag('music-cover', '翻唱'),
+      PublicTag('music-backing', '伴奏'),
+      PublicTag('music-sfx', '音效素材'),
+      PublicTag('music-lyrics', '歌词'),
+      PublicTag('music-other', '其他'),
+    ]),
+    PublicTag('image', '图片', [
+      PublicTag('image-art', '插画'),
+      PublicTag('image-wallpaper', '壁纸'),
+      PublicTag('image-avatar', '头像'),
+      PublicTag('image-sticker', '表情包'),
+      PublicTag('image-photo', '摄影'),
+      PublicTag('image-other', '其他'),
+    ]),
+    PublicTag('video', '视频', [
+      PublicTag('video-original', '原创'),
+      PublicTag('video-edit', '剪辑'),
+      PublicTag('video-record', '录屏'),
+      PublicTag('video-mmd', 'MMD'),
+      PublicTag('video-other', '其他'),
+    ]),
+    PublicTag('doc', '文档', [
+      PublicTag('doc-guide', '教程'),
+      PublicTag('doc-study', '学习资料'),
+      PublicTag('doc-novel', '原创小说'),
+      PublicTag('doc-template', '模板'),
+      PublicTag('doc-other', '其他'),
+    ]),
+    PublicTag('dev', '开发', [
+      PublicTag('dev-source', '源码'),
+      PublicTag('dev-plugin', '插件'),
+      PublicTag('dev-script', '脚本'),
+      PublicTag('dev-model', 'AI 模型'),
+      PublicTag('dev-other', '其他'),
+    ]),
+    PublicTag('other', '其他'),
+  ];
+
+  late List<PublicFile> library = [
+    for (final (id, name, size, category, owner, tag, tagName, group, downloads, mine) in const [
+      ('p1', '雪夜列车 汉化版 v1.2.zip', 860 * _mb, 'custom', '白露', 'game-galgame', 'galgame', '游戏', 128, false),
+      ('p2', '桌面整理小工具.exe', 6 * _mb, 'custom', '一个名字特别特别长的用户', 'tool-system', '系统优化', '工具', 46, false),
+      ('p0', '歌单备份 2026 冬.zip', 320 * _mb, 'custom', '我', 'other', '其他', '', 3, true),
+      ('p3', '像素小镇原声.flac', 38 * _mb, 'audio', '阿澄', 'game-homemade', '自制', '游戏', 0, false),
+    ])
+      PublicFile(
+        id: id,
+        name: name,
+        size: size,
+        category: category,
+        owner: owner,
+        tagId: tag,
+        tag: tagName,
+        group: group,
+        downloads: downloads,
+        publishedAt: _in(const Duration(days: -1)),
+        mine: mine,
+        saved: id == 'p3',
+      ),
+  ];
+  MyPublic? mineOverride;
+
+  /// 一页几个；0 是不分页。
+  int pageSize = 0;
+
+  @override
+  Future<PublicPage> publicFiles(PublicQuery query, String after) async {
+    calls.add('public ${query.tag}|${query.text}|${query.hot ? 'hot' : 'new'}|$after');
+    final rows = [
+      for (final file in library)
+        if ((query.tag.isEmpty || file.tagId.startsWith(query.tag)) && file.name.contains(query.text)) file,
+    ];
+    if (query.hot) rows.sort((a, b) => b.downloads - a.downloads);
+    final start = int.tryParse(after) ?? 0;
+    final end = pageSize == 0 ? rows.length : (start + pageSize).clamp(0, rows.length);
+    return PublicPage(rows.sublist(start, end), end < rows.length ? '$end' : '');
+  }
+
+  @override
+  Future<List<PublicTag>> publicTags() async => tags;
+  @override
+  Future<MyPublic> myPublic() async =>
+      mineOverride ??
+      MyPublic(
+        tags: tags,
+        left: 18,
+        items: [
+          for (final file in library)
+            if (file.mine) MyPublicFile(file, fileId: 'f3', saves: 2),
+        ],
+      );
+  @override
+  Future<NewCategory?> publish(String fileId, CategoryChoice tag) async {
+    calls.add(tag.fresh ? 'publish $fileId new:${tag.newName}@${tag.parent}' : 'publish $fileId ${tag.id}');
+    return tag.fresh ? NewCategory(tag.newName) : null;
+  }
+
+  @override
+  Future<void> putThumb(String fileId, List<int> bytes) async => calls.add('thumb $fileId');
+  @override
+  Future<void> unpublish(String publicId) async {
+    calls.add('unpublish $publicId');
+    library = library.where((file) => file.id != publicId).toList();
+  }
+
+  @override
+  Future<void> savePublic(String publicId) async => calls.add('save $publicId');
+  @override
+  Future<void> reportPublic(String publicId, String reason, String note) async =>
+      calls.add('report $publicId $reason $note');
 
   static const tiers = [
     CloudTier(
@@ -210,7 +362,7 @@ class FakeCloudClient extends CloudFilesClient {
       url: 'https://player.nekoh2o.top/d/b/x.png',
       downloads: 1,
       maxDownloads: 5,
-      expiresAt: _in(const Duration(days: 29)),
+      expiresAt: 0,
     ),
   ];
   @override
@@ -219,8 +371,14 @@ class FakeCloudClient extends CloudFilesClient {
   Future<SharedCloudFile> shared(String token) async =>
       SharedCloudFile(token, '朋友发来的歌.flac', 30 * _mb, 'audio');
   @override
-  Future<CloudChunk> chunk({String? fileId, String? shareToken, required int offset}) async {
-    calls.add('chunk ${fileId ?? shareToken}');
+  Future<CloudChunk> chunk({
+    String? fileId,
+    String? shareToken,
+    String? publicId,
+    String? wallpaperId,
+    required int offset,
+  }) async {
+    calls.add('chunk ${fileId ?? shareToken ?? publicId ?? wallpaperId}');
     throw CloudException(
       429,
       '5 小时额度已用完',

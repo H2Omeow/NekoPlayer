@@ -2,14 +2,22 @@ package top.nekoh2o.player
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import top.nekoh2o.player.ui.screens.video.VideoPages
 
 sealed class SocialDeepLink {
     data class Share(val token: String) : SocialDeepLink()
     data class Chat(val peerId: String) : SocialDeepLink()
     data class User(val userId: String) : SocialDeepLink()
+
+    /** 通知列表。 */
+    data object Notices : SocialDeepLink()
+
+    /** 一条动态。 */
+    data class Item(val id: String) : SocialDeepLink()
 
     /** 云存储文件分享。 */
     data class Cloud(val token: String) : SocialDeepLink()
@@ -58,6 +66,10 @@ object SocialDeepLinks {
             "user" -> uri.getQueryParameter("id")
                 ?.takeIf { it.isNotBlank() }
                 ?.let { SocialDeepLink.User(it) }
+            "notices" -> SocialDeepLink.Notices
+            "item" -> uri.getQueryParameter("id")
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }
+                ?.let { SocialDeepLink.Item(it) }
             "cloud" -> uri.pathSegments.firstOrNull()
                 ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,64}")) }
                 ?.let { SocialDeepLink.Cloud(it) }
@@ -75,6 +87,13 @@ object AppVisibility {
     @Volatile var foreground: Boolean = false
         private set
 
-    fun onStart() { foreground = true }
-    fun onStop() { foreground = false }
+    fun onStart() {
+        foreground = true
+        VideoPages.onAppReturned(SystemClock.elapsedRealtime())
+    }
+
+    fun onStop() {
+        foreground = false
+        VideoPages.onAppLeft(SystemClock.elapsedRealtime())
+    }
 }

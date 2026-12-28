@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliHttpException
 import top.nekoh2o.player.i18n.NekoI18n.tr
@@ -30,6 +31,8 @@ import top.nekoh2o.player.ui.theme.NekoSpace
 internal fun biliError(error: Throwable): String = when {
     error is BiliHttpException && error.code in listOf(-352, -412, 412, -799) -> tr("B 站暂时限制了访问，登录后再试")
     error is BiliHttpException && error.code == -101 -> tr("登录已过期，请重新登录 B 站账号")
+    // 解析不了的内容，原来的说明是给写程序的人看的
+    error is SerializationException -> tr("加载失败")
     else -> error.message?.ifBlank { null } ?: tr("加载失败")
 }
 
@@ -61,13 +64,19 @@ class Paged<T>(
     }
 
     fun reload() {
+        reset()
+        loadMore()
+    }
+
+    /** 清空，等下次显示时再加载。 */
+    fun reset() {
         job?.cancel()
         loading = false
         loaded = false
         hasMore = true
+        error = null
         items = emptyList()
         page = 0
-        loadMore()
     }
 
     fun loadMore() {

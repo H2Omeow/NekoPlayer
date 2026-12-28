@@ -102,8 +102,11 @@ class DanmakuInput extends StatelessWidget {
     required this.onSend,
     required this.onLeave,
     this.onVideo = false,
+    this.leading,
   });
 
+  /// 输入框左边的「样式」按钮。
+  final Widget? leading;
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool sending;
@@ -130,6 +133,7 @@ class DanmakuInput extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ?leading,
           Expanded(
             child: Center(
               child: TextField(
@@ -157,7 +161,7 @@ class DanmakuInput extends StatelessWidget {
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: NekoSpace.md),
+                  contentPadding: EdgeInsets.only(left: leading == null ? NekoSpace.md : 2, right: NekoSpace.md),
                 ),
               ),
             ),

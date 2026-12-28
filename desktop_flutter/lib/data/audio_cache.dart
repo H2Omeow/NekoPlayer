@@ -49,7 +49,10 @@ class AudioCache extends ChangeNotifier {
   final LibraryStore store;
   final AudioDownloader downloader;
   static const maxFileBytes = 256 * 1024 * 1024;
-  static const maxBytes = 512 * 1024 * 1024;
+
+  /// 缓存一共能占多少，0 是不限；由存储管理里的规则决定，超出时也由它来删。
+  /// 单独一首就超过的不存：存下来马上又会被删，白下一遍。
+  int capacity = 0;
   bool enabled = false;
   bool readable = true;
   String? error;
@@ -59,7 +62,6 @@ class AudioCache extends ChangeNotifier {
   Future<void>? _active;
   Future<void> _writes = Future.value();
   Future<void> _lyricWrites = Future.value();
-  bool _clearing = false;
   int get totalBytes => entries.fold(0, (total, entry) => total + entry.size);
   bool get busy => _active != null;
   Future<void> get settled async {
@@ -107,10 +109,6 @@ class AudioCache extends ChangeNotifier {
           );
         }
       }
-      if (restored.fold<int>(0, (total, item) => total + item.size) >
-          maxBytes) {
-        throw const FormatException();
-      }
       entries = {
         for (final entry in restored) entry.file: entry,
       }.values.toList();
@@ -126,7 +124,7 @@ class AudioCache extends ChangeNotifier {
       '${sha256.convert(utf8.encode('${song.key}:$quality'))}.audio';
 
   Future<String?> lyrics(OnlineSong song) async {
-    if (!enabled || !readable || _disposed || _clearing) return null;
+    if (!enabled || !readable || _disposed) return null;
     for (final entry in entries.where((entry) => entry.song.key == song.key)) {
       final file = File(
         paths.join(directory.path, paths.setExtension(entry.file, '.lrc')),
@@ -150,7 +148,6 @@ class AudioCache extends ChangeNotifier {
     if (!enabled ||
         !readable ||
         _disposed ||
-        _clearing ||
         content.trim().isEmpty ||
         content.length > 2 * 1024 * 1024) {
       return;
@@ -161,7 +158,7 @@ class AudioCache extends ChangeNotifier {
     _lyricWrites = _lyricWrites
         .then((_) async {
           await audio;
-          if (!enabled || _disposed || _clearing) return;
+          if (!enabled || _disposed) return;
           for (final entry
               in entries
                   .where((entry) => entry.song.key == song.key)
@@ -190,7 +187,6 @@ class AudioCache extends ChangeNotifier {
               }
               await partial.writeAsBytes(encoded, flush: true);
               if (!_disposed &&
-                  !_clearing &&
                   enabled &&
                   entries.contains(entry)) {
                 await partial.rename(file.path);
@@ -238,9 +234,9 @@ class AudioCache extends ChangeNotifier {
     if (!enabled ||
         !readable ||
         _disposed ||
-        _clearing ||
         _active != null ||
         audio.size > maxFileBytes ||
+        (capacity > 0 && audio.size > capacity) ||
         audio.uri.scheme == 'file') {
       return;
     }
@@ -304,21 +300,19 @@ class AudioCache extends ChangeNotifier {
         progress: (_, _) {},
       );
       cancellation.check();
+      // 先量好再改列表：等的时候别的歌可能正在被删，不能又写回来
+      final size = await destination.length();
       entries = [
         ...entries.where((entry) => entry.file != name),
         CachedAudio(
           song: song,
           file: name,
           quality: audio.quality,
-          size: await destination.length(),
+          size: size,
           created: DateTime.now().millisecondsSinceEpoch,
           asked: asked,
         ),
       ];
-      entries.sort((first, second) => first.created.compareTo(second.created));
-      while (totalBytes > maxBytes && entries.length > 1) {
-        await _remove(entries.first);
-      }
       await _persist();
       error = null;
     } on DownloadCancelled {
@@ -380,26 +374,37 @@ class AudioCache extends ChangeNotifier {
     entries.removeWhere((item) => item.file == entry.file);
   }
 
-  Future<void> remove(Set<String> files) => _clearEntries(files);
-
-  Future<void> clear() => _clearEntries(null);
-
-  Future<void> _clearEntries(Set<String>? files) async {
-    if (!readable || _disposed || _clearing) return;
-    _clearing = true;
-    try {
-      _cancellation?.cancel();
-      await _active;
-      await _lyricWrites;
-      for (final entry in List<CachedAudio>.of(entries)) {
-        if (files == null || files.contains(entry.file)) await _remove(entry);
+  /// 删掉这些缓存；正在缓存的那首不受影响。有删不掉的，别的照样删完再报错。
+  Future<void> remove(Set<String> files) async {
+    if (!readable || _disposed) return;
+    Object? failure;
+    for (final entry in List<CachedAudio>.of(entries)) {
+      if (!files.contains(entry.file)) continue;
+      try {
+        await _remove(entry);
+      } on FileSystemException catch (error) {
+        failure = error;
       }
-      await _persist();
-    } finally {
-      _clearing = false;
-      if (!_disposed) notifyListeners();
     }
+    await _persist();
+    if (!_disposed) notifyListeners();
+    if (failure != null) throw failure;
   }
+
+  /// 不属于任何一首的缓存文件：没缓存完就退出、删歌时歌词刚好在写，都会留下。
+  Future<List<File>> leftovers() async {
+    if (!readable || busy || !await directory.exists()) return const [];
+    final known = {
+      for (final entry in entries) ...[entry.file, paths.setExtension(entry.file, '.lrc')],
+    };
+    return [
+      await for (final file in directory.list(followLinks: false))
+        if (file is File && _owned.hasMatch(paths.basename(file.path)) && !known.contains(paths.basename(file.path)))
+          file,
+    ];
+  }
+
+  static final _owned = RegExp(r'^[a-f0-9]{64}\.(audio|lrc)(\.part)?$');
 
   @override
   void dispose() {

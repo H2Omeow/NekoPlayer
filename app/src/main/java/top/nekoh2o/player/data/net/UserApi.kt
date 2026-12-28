@@ -4,7 +4,6 @@ import top.nekoh2o.player.data.model.MeResp
 import top.nekoh2o.player.data.model.SectionsPatchRequest
 import top.nekoh2o.player.data.model.SectionsPatchResp
 import top.nekoh2o.player.data.model.UserDataResp
-import top.nekoh2o.player.data.model.WallpaperResp
 import top.nekoh2o.player.data.model.NcAccountResp
 import top.nekoh2o.player.data.model.NcLoginStatusResp
 import top.nekoh2o.player.data.model.NcPlaylistResp
@@ -29,9 +28,6 @@ interface UserApi {
 
     @PATCH("user/data/sections")
     suspend fun patchSections(@Body body: SectionsPatchRequest): Response<SectionsPatchResp>
-
-    @GET("local/wallpaper/list")
-    suspend fun wallpaperList(@Query("orientation") orientation: String): WallpaperResp
 
     // ==================== 网易云相关接口 ====================
     @GET("nc/user/account")

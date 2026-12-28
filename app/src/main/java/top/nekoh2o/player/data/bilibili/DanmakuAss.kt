@@ -36,7 +36,7 @@ object DanmakuAss {
                 rows[row] = end
                 place = if (item.mode == 5) "\\an8\\pos(${WIDTH / 2},${row * LINE})" else "\\an2\\pos(${WIDTH / 2},${HEIGHT - row * LINE})"
             } else {
-                val length = text.codePoints().toArray().sumOf { if (it < 0x2e80) size * 6 / 10 else size }
+                val length = width(text, size)
                 // 前一条的尾巴已经进来，而且在它离开前追不上
                 val row = scroll.indexOfFirst { (from, width) ->
                     val passed = start - from
@@ -71,6 +71,18 @@ object DanmakuAss {
             |Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             |
         """.trimMargin() + lines
+    }
+
+    /** 估算一条弹幕有多宽：汉字占一个字号，字母和数字窄一些。 */
+    private fun width(text: String, size: Int): Int {
+        var width = 0
+        var at = 0
+        while (at < text.length) {
+            val code = text.codePointAt(at) // codePoints() 要安卓 7.0
+            width += if (code < 0x2e80) size * 6 / 10 else size
+            at += Character.charCount(code)
+        }
+        return width
     }
 
     private fun time(ms: Long): String {

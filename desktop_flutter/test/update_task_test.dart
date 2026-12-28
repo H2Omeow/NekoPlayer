@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekoplayer_desktop/domain/cpu_architecture.dart';
 import 'package:nekoplayer_desktop/ui/settings/update_dialog.dart';
 import 'package:nekoplayer_desktop/update/update_checker.dart';
 import 'package:nekoplayer_desktop/update/update_controller.dart';
@@ -31,7 +32,7 @@ class FakeInstaller implements UpdateInstaller {
   Completer<void>? gate;
   final installed = <String>[];
   @override
-  bool get arm64 => false;
+  CpuArchitecture get architecture => CpuArchitecture.x64;
   @override
   Future<UpdatePackageKind?> detect() async => kind;
   @override
@@ -387,17 +388,27 @@ void main() {
       return LinuxUpdateInstaller(
         processes: processes,
         executable: '/usr/lib/nekoplayer/nekoplayer',
+        environment: const {},
         dpkgRecord: record.path,
-        arm64: false,
+        pacmanDatabase: p.join(root.path, 'pacman'),
+        architecture: CpuArchitecture.x64,
       );
     }
 
     final package = File('/tmp/it has spaces; \$(x).pkg');
 
+    test('32 位 ARM 的 Windows 没有安装程序，改为打开发布页', () async {
+      final installer = WindowsUpdateInstaller(
+        processes: processes,
+        architecture: CpuArchitecture.arm,
+      );
+      expect(await installer.detect(), isNull);
+    });
+
     test('Windows：静默参数，装完由安装程序重启', () async {
       final installer = WindowsUpdateInstaller(
         processes: processes,
-        arm64: true,
+        architecture: CpuArchitecture.arm64,
       );
       expect(await installer.detect(), UpdatePackageKind.windowsSetup);
       expect(
@@ -417,6 +428,53 @@ void main() {
         '/FORCECLOSEAPPLICATIONS',
         '/relaunch=1',
       ]);
+    });
+
+    test('Windows 便携版：不运行安装程序，把压缩包指给用户', () async {
+      for (final architecture in [CpuArchitecture.x64, CpuArchitecture.arm]) {
+        final installer = WindowsUpdateInstaller(processes: processes, architecture: architecture, portable: true);
+        expect(await installer.detect(), UpdatePackageKind.windowsPortable);
+        expect(
+          await installer.install(package, UpdatePackageKind.windowsPortable, version: '1.6.0'),
+          InstallOutcome.handedOff,
+        );
+        expect(processes.detached.last, ['explorer.exe', '/select,', package.path]);
+      }
+    });
+
+    test('pacman：装的是我们的包才用它更新，AUR 的由那边管', () async {
+      processes.available.addAll(['pkexec', 'pacman']);
+      final entry = Directory(p.join(root.path, 'pacman', 'nekoplayer-bin-1.5.2-1'))..createSync(recursive: true);
+      expect(await system().detect(), isNull);
+      entry.renameSync(p.join(root.path, 'pacman', 'nekoplayer-1.5.2-1'));
+      expect(await system().detect(), UpdatePackageKind.pacman);
+      expect(
+        await system().install(package, UpdatePackageKind.pacman, version: '1.6.0'),
+        InstallOutcome.quit,
+      );
+      expect(processes.ran.last, ['/bin/pkexec', '/bin/pacman', '-U', '--noconfirm', package.path]);
+    });
+
+    test('AppImage：换掉原来的文件再从它启动', () async {
+      final current = File(p.join(root.path, '我的 播放器.AppImage'))..writeAsStringSync('旧');
+      final next = File(p.join(root.path, 'next.AppImage'))..writeAsStringSync('新');
+      LinuxUpdateInstaller installer(String mounted) => LinuxUpdateInstaller(
+        processes: processes,
+        executable: '/tmp/.mount_neko/usr/lib/nekoplayer/nekoplayer',
+        environment: {'APPIMAGE': current.path, 'APPDIR': mounted},
+        architecture: CpuArchitecture.x64,
+      );
+      // 从别的 AppImage 里启动的普通安装，不能去换那个文件
+      expect(await installer('/tmp/.mount_other').detect(), isNull);
+      expect(await installer('/tmp/.mount_neko').detect(), UpdatePackageKind.appImage);
+      expect(
+        await installer('/tmp/.mount_neko').install(next, UpdatePackageKind.appImage, version: '1.6.0'),
+        InstallOutcome.quit,
+      );
+      expect(current.readAsStringSync(), '新');
+      expect(processes.ran.single, ['/bin/chmod', '755', '${current.path}.new']);
+      expect(File('${current.path}.new').existsSync(), isFalse);
+      expect(processes.detached.single.last, current.path);
     });
 
     test('deb：dpkg 有记录，pkexec apt-get 安装后重启', () async {
@@ -504,7 +562,7 @@ void main() {
     LinuxUpdateInstaller installer() => LinuxUpdateInstaller(
       processes: processes,
       executable: p.join(current.path, 'nekoplayer'),
-      arm64: false,
+      architecture: CpuArchitecture.x64,
     );
     Future<InstallOutcome> install(File package) => installer().install(
       package,

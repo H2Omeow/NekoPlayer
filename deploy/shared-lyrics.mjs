@@ -175,6 +175,14 @@ export function createLyricStore(filename, { now = () => Date.now(), maxBytes = 
       const key = videoKey(video);
       return transaction(() => { throttle(auth.id); dropMine(key, auth.id); return null; });
     },
+    /** 账号注销后清掉这个人的歌词；共享过的退回到别人改的上一版。 */
+    forget(user) {
+      const id = String(user);
+      transaction(() => {
+        db.prepare('DELETE FROM lyrics WHERE author=?').run(id);
+        db.prepare('DELETE FROM my_lyrics WHERE user=?').run(id);
+      });
+    },
     close() { db.close(); },
   };
 }

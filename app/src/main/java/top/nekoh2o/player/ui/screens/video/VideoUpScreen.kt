@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.*
@@ -39,13 +40,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.BiliPicture
+import top.nekoh2o.player.data.bilibili.BiliSession
+import top.nekoh2o.player.data.bilibili.LiveCard
 import top.nekoh2o.player.data.bilibili.DynamicVideo
 import top.nekoh2o.player.data.bilibili.SpaceOrder
 import top.nekoh2o.player.data.bilibili.UpDynamic
 import top.nekoh2o.player.data.bilibili.UpProfile
 import top.nekoh2o.player.data.bilibili.VideoItem
+import top.nekoh2o.player.data.bilibili.liveRoomOf
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.i18n.NekoI18n.tr
+import top.nekoh2o.player.ui.screens.video.live.LiveNowRow
 import top.nekoh2o.player.ui.components.NekoChip
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -73,6 +78,10 @@ class UpPageState(val mid: Long, private val repo: VideoRepository, private val 
         repo.upDynamics(mid, if (page == 1) "" else offset).let { offset = it.offset; it.items to it.hasMore }
     }
 
+    /** 正在直播时的房间。 */
+    var live by mutableStateOf<LiveCard?>(null)
+        private set
+
     init { loadProfile() }
 
     fun loadProfile() {
@@ -80,6 +89,8 @@ class UpPageState(val mid: Long, private val repo: VideoRepository, private val 
         scope.launch {
             attempt { repo.upProfile(mid) }.onSuccess { profile = it }.onFailure { profileError = biliError(it) }
         }
+        // 没问到就当没在播，不提示
+        scope.launch { attempt { repo.api.liveRoomOf(mid) }.onSuccess { live = it } }
     }
 
     fun sortBy(next: SpaceOrder) {
@@ -120,7 +131,9 @@ fun VideoUpScreen(
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onOpenVideo: (String) -> Unit,
-    onOpenUp: (Long) -> Unit
+    onOpenUp: (Long) -> Unit,
+    onOpenRoom: (Long) -> Unit = {},
+    onMessage: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var viewing by remember { mutableStateOf<Pair<List<BiliPicture>, Int>?>(null) }
@@ -136,7 +149,7 @@ fun VideoUpScreen(
             contentPadding = PaddingValues(bottom = NekoSpace.xl)
         ) {
             item(key = "header") {
-                UpHeader(state, onBack) {
+                UpHeader(state, onBack, onMessage) {
                     if (!loggedIn) onLogin()
                     else state.toggleFollow { following, error ->
                         val text = when {
@@ -148,6 +161,7 @@ fun VideoUpScreen(
                     }
                 }
             }
+            state.live?.let { room -> item(key = "live") { LiveNowRow(room) { onOpenRoom(room.roomId) } } }
             item(key = "tabs") { UpTabs(state) }
             if (state.tab == 0) {
                 item(key = "filter") { VideoFilter(state) }
@@ -171,7 +185,7 @@ fun VideoUpScreen(
 }
 
 @Composable
-private fun UpHeader(state: UpPageState, onBack: () -> Unit, onFollow: () -> Unit) {
+private fun UpHeader(state: UpPageState, onBack: () -> Unit, onMessage: () -> Unit, onFollow: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val profile = state.profile
     Column {
@@ -216,6 +230,10 @@ private fun UpHeader(state: UpPageState, onBack: () -> Unit, onFollow: () -> Uni
             }
             if (profile != null) {
                 Spacer(Modifier.width(NekoSpace.sm))
+                // 自己的主页不用给自己发私信
+                if (state.mid != BiliSession.account.value.mid) IconButton(onClick = onMessage) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, tr("私信"), tint = colors.onSurfaceVariant)
+                }
                 val following = profile.isFollowing
                 Button(
                     onClick = onFollow,

@@ -7,6 +7,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../appearance_controller.dart';
 import '../cloud/cloud_files_client.dart';
+import '../cloud/cloud_public.dart';
+import '../cloud/cloud_thumb_cache.dart';
+import '../cloud/cloud_thumbs.dart';
 import '../cloud/cloud_transfers.dart';
 import '../data/account_store.dart';
 import '../domain/library.dart' show Track;
@@ -14,17 +17,20 @@ import '../domain/social.dart';
 import '../player_controller.dart';
 import '../social_controller.dart';
 import '../i18n/tr.dart';
+import 'cloud/cloud_public_tab.dart';
 import 'cloud/cloud_quota_tab.dart';
 import 'cloud/cloud_share_views.dart';
 import 'cloud/cloud_sponsor_tab.dart';
+import 'cloud/cloud_thumb.dart';
 import 'cloud/cloud_transfers_tab.dart';
 import 'cloud/meme_text.dart';
+import 'cloud/new_category.dart';
 import 'neko_theme.dart';
 import 'toast.dart';
 import 'widgets/page_layout.dart';
 import 'widgets/empty_state.dart';
 
-/// 云存储：文件、传输、分享、额度与赞赏。与 Android 端共用 player.nekoh2o.top 的接口。
+/// 云存储：公开文件库、文件、传输、分享、额度与赞赏。与 Android 端共用 player.nekoh2o.top 的接口。
 class CloudFilesPage extends StatefulWidget {
   const CloudFilesPage({
     super.key,
@@ -34,6 +40,8 @@ class CloudFilesPage extends StatefulWidget {
     this.onLogin,
     this.sharedToken,
     this.transfers,
+    this.sponsor = false,
+    this.public = false,
   });
   final AccountStore accounts;
   final SocialController? social;
@@ -46,6 +54,12 @@ class CloudFilesPage extends StatefulWidget {
 
   /// 从分享链接打开时带上的口令，加载完直接问要不要下载。
   final String? sharedToken;
+
+  /// 打开就停在赞赏那一页。
+  final bool sponsor;
+
+  /// 打开就停在公开文件库。
+  final bool public;
 
   /// 测试时替换传输队列。
   final CloudTransfers? transfers;
@@ -63,11 +77,22 @@ enum _Sort {
   final String label;
 }
 
-const _categories = [('', '全部'), ('audio', '音乐'), ('video', '视频'), ('image', '图片'), ('custom', '其他')];
+enum _Tab { public, files, transfers, shares, quota, sponsor }
+
 const _pageSize = 100;
 
 class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this);
+  // 没登录也能看公开文件库；从分享链接进来的要先登录，直接给登录入口
+  late final TabController _tabs = TabController(
+    length: _Tab.values.length,
+    initialIndex: (widget.sponsor
+            ? _Tab.sponsor
+            : !widget.public && (_signedIn || widget.sharedToken != null)
+            ? _Tab.files
+            : _Tab.public)
+        .index,
+    vsync: this,
+  );
   late final CloudTransfers _transfers = widget.transfers ?? CloudTransfers.of(widget.accounts);
   CloudFilesClient get _client => _transfers.client;
 
@@ -78,6 +103,9 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
   List<CloudFile> _files = const [];
   CloudState? _state;
   List<CloudShare>? _shares;
+  late final PublicBrowser _browser = PublicBrowser(_client.publicFiles);
+  List<PublicTag> _publicTags = const [];
+  MyPublic? _myPublic;
   int _unread = 0;
 
   final _search = TextEditingController();
@@ -98,9 +126,14 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     _transfers.addListener(_transfersChanged);
     _tabs.addListener(_tabChanged);
     unawaited(_transfers.load());
+    unawaited(CloudThumbCache.shared.trim());
     MemeText.onFound = _found;
     _reload();
+    if (_tab == _Tab.public) _loadPublic();
   }
+
+  _Tab get _tab => _Tab.values[_tabs.index];
+  void _go(_Tab tab) => _tabs.animateTo(tab.index);
 
   @override
   void dispose() {
@@ -108,6 +141,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     widget.accounts.removeListener(_accountsChanged);
     _transfers.removeListener(_transfersChanged);
     _tabs.dispose();
+    _browser.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -118,6 +152,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     if (signedIn == _signedIn || !mounted) return;
     _signedIn = signedIn;
     _reload();
+    if (_tab == _Tab.public) _loadPublic();
   }
 
   void _transfersChanged() {
@@ -132,8 +167,9 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
   void _tabChanged() {
     if (_tabs.indexIsChanging || !mounted) return;
     setState(() {});
-    if (_tabs.index == 2) _loadShares();
-    if (_tabs.index == 3) _reload(quiet: true);
+    if (_tab == _Tab.public) _loadPublic();
+    if (_tab == _Tab.shares) _loadShares();
+    if (_tab == _Tab.quota) _reload(quiet: true);
   }
 
   void _snack(String text, {String? action, VoidCallback? onAction}) {
@@ -154,6 +190,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
         _files = const [];
         _state = null;
         _shares = null;
+        _myPublic = null;
       });
       return;
     }
@@ -175,7 +212,8 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
         _loading = false;
       });
       unawaited(_loadUnread());
-      if (_tabs.index == 2) unawaited(_loadShares());
+      unawaited(_fillThumbs(result.files));
+      if (_tab == _Tab.shares) unawaited(_loadShares());
       final token = _pendingShare;
       if (token != null) {
         _pendingShare = null;
@@ -192,6 +230,12 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     }
   }
 
+  /// 以前传的没有缩略图，本机正好有原文件就补上。
+  Future<void> _fillThumbs(List<CloudFile> files) async {
+    await _transfers.load();
+    if (await fillCloudThumbs(_client, files, _transfers.tasks) > 0 && mounted) await _reload(quiet: true);
+  }
+
   Future<void> _loadUnread() async {
     try {
       final notices = await _client.notices();
@@ -201,8 +245,28 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     }
   }
 
+  Future<void> _loadPublic() async {
+    unawaited(_browser.refresh());
+    try {
+      final tags = await _client.publicTags();
+      if (mounted) setState(() => _publicTags = tags);
+    } on CloudException {
+      // 标签没拿到只是不能筛选，不用打扰
+    }
+  }
+
+  Future<void> _loadMyPublic() async {
+    try {
+      final mine = await _client.myPublic();
+      if (mounted) setState(() => _myPublic = mine);
+    } on CloudException {
+      // 服务器还没有公开文件库时，只显示分享链接
+    }
+  }
+
   Future<void> _loadShares() async {
     if (!_signedIn || _needSkland) return;
+    unawaited(_loadMyPublic());
     try {
       final shares = await _client.shares();
       if (mounted) setState(() => _shares = shares);
@@ -221,7 +285,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     for (final file in picked) {
       await _transfers.upload(file.path, file.name);
     }
-    _tabs.animateTo(1);
+    _go(_Tab.transfers);
   }
 
   Future<String?> _directory() async =>
@@ -243,7 +307,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     _snack(
       tr('已加入下载：{count} 个文件', {'count': files.length}),
       action: tr('查看'),
-      onAction: () => _tabs.animateTo(1),
+      onAction: () => _go(_Tab.transfers),
     );
   }
 
@@ -275,23 +339,39 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     try {
       final file = await _client.shared(token);
       if (!mounted) return;
+      final wallpapers = file.wallpaper == null ? null : AppearanceScope.maybeOf(context)?.wallpapers;
       final accepted = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(tr('下载分享的文件')),
+          title: Text(wallpapers == null ? tr('下载分享的文件') : tr('分享的壁纸')),
           content: Text(
-            tr('{name}\n{size}，会用你自己的下载额度。', {
-              'name': file.name,
-              'size': formatCloudBytes(file.size),
-            }),
+            wallpapers == null
+                ? tr('{name}\n{size}，会用你自己的下载额度。', {
+                    'name': file.name,
+                    'size': formatCloudBytes(file.size),
+                  })
+                : tr('{name}\n{size}。可以直接存进壁纸库，不占你的云存储空间。', {
+                    'name': file.name,
+                    'size': formatCloudBytes(file.size),
+                  }),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('取消'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('下载'))),
+            if (wallpapers == null)
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('下载')))
+            else ...[
+              TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('下载'))),
+              FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('存进壁纸库'))),
+            ],
           ],
         ),
       );
-      if (accepted != true || !mounted) return;
+      if (accepted == null || !mounted) return;
+      if (!accepted) {
+        await wallpapers!.save(token);
+        _snack(tr('已存进我的壁纸库'));
+        return;
+      }
       final directory = await _directory();
       if (directory == null || !mounted) return;
       _transfers.download(
@@ -300,10 +380,167 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
         directory: directory,
         shareToken: token,
       );
-      _tabs.animateTo(1);
+      _go(_Tab.transfers);
     } on CloudException catch (error) {
       _snack(tr(error.message));
     }
+  }
+
+  // ---------- 公开文件库 ----------
+
+  PublicAccess get _access => !_signedIn
+      ? PublicAccess.signedOut
+      : _needSkland
+      ? PublicAccess.needSkland
+      : PublicAccess.ready;
+
+  VoidCallback? get _unlock => switch (_access) {
+    PublicAccess.signedOut => widget.onLogin,
+    PublicAccess.needSkland => _bindSkland,
+    PublicAccess.ready => null,
+  };
+
+  void _bindSkland() => showDialog<void>(
+    context: context,
+    builder: (context) => _SklandBindDialog(client: _client, onBound: _reload),
+  );
+
+  Future<bool> _confirm(String title, String text, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(width: 420, child: Text(text)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// 下载、转存、举报都要登录；没登录时先问要不要去登录。
+  Future<bool> _member() async {
+    if (_access == PublicAccess.ready) return true;
+    if (_access == PublicAccess.needSkland) {
+      _bindSkland();
+      return false;
+    }
+    final login = widget.onLogin;
+    if (login == null) {
+      _snack(tr('请先在“设置 → 账号与同步”中登录 NekoPlayer 账号。'));
+    } else if (await _confirm(tr('要先登录'), tr('登录后可以下载、转存，也能公开自己的文件。'), tr('登录'))) {
+      login();
+    }
+    return false;
+  }
+
+  /// 执行一次操作，失败时提示原因。
+  Future<bool> _attempt(Future<void> Function() work) async {
+    try {
+      await work();
+      return mounted;
+    } on CloudException catch (error) {
+      _snack(tr(error.message));
+      return false;
+    }
+  }
+
+  Future<void> _downloadPublic(PublicFile file) async {
+    if (!await _member() || !mounted) return;
+    final accepted = await _confirm(
+      tr('下载文件'),
+      tr('{name}\n{size}，会用你自己的下载额度。', {'name': file.name, 'size': formatCloudBytes(file.size)}),
+      tr('下载'),
+    );
+    if (!accepted || !mounted) return;
+    final directory = await _directory();
+    if (directory == null || !mounted) return;
+    _transfers.download(
+      name: file.name,
+      size: file.size,
+      directory: directory,
+      publicId: file.id,
+    );
+    _snack(
+      tr('已加入下载：{count} 个文件', {'count': 1}),
+      action: tr('查看'),
+      onAction: () => _go(_Tab.transfers),
+    );
+  }
+
+  Future<void> _savePublic(PublicFile file) async {
+    if (!await _member() || !mounted) return;
+    final accepted = await _confirm(
+      tr('转存到我的云存储'),
+      tr('{name}\n和原文件是同一份，不占你的空间。对方取消公开或删除后，你转存的也会一起消失，到时会有消息告诉你。想一直留着就下载下来。', {
+        'name': file.name,
+      }),
+      tr('转存'),
+    );
+    if (!accepted || !await _attempt(() => _client.savePublic(file.id))) return;
+    _snack(tr('已转存，在「文件」里能看到'));
+    _browser.update(file.id, (item) => item.asSaved());
+    await _reload(quiet: true);
+  }
+
+  Future<void> _reportPublic(PublicFile file) async {
+    if (!await _member() || !mounted) return;
+    final report = await showDialog<({String reason, String note})>(
+      context: context,
+      builder: (context) => ReportPublicDialog(file: file),
+    );
+    if (report == null) return;
+    if (await _attempt(() => _client.reportPublic(file.id, report.reason, report.note))) {
+      _snack(tr('已举报，谢谢，我们会尽快处理'));
+    }
+  }
+
+  Future<void> _pickPublic() async {
+    // 刚打开时文件还没加载完，别说成没有文件
+    if (_files.isEmpty) await _reload(quiet: true);
+    if (!mounted) return;
+    final file = await showDialog<CloudFile>(
+      context: context,
+      builder: (context) => PickPublicDialog(files: _files, onUpload: _pickAndUpload),
+    );
+    if (file != null && mounted) await _publish(file.id, file.name);
+  }
+
+  Future<void> _publish(String fileId, String name, {String current = '', NewCategory? note}) async {
+    MyPublic? mine;
+    if (!await _attempt(() async => mine = await _client.myPublic()) || !mounted) return;
+    setState(() => _myPublic = mine);
+    if (mine!.banned) {
+      _snack(publicBannedText(mine!));
+      return;
+    }
+    final tag = await showDialog<CategoryChoice>(
+      context: context,
+      builder: (context) => PublishDialog(name: name, mine: mine!, current: current, note: note),
+    );
+    NewCategory? waiting;
+    if (tag == null || !await _attempt(() async => waiting = await _client.publish(fileId, tag))) return;
+    _snack([
+      current.isEmpty ? tr('已公开，大家都能看到了') : tr('已保存'),
+      if (waiting case final waiting?) newCategoryText(waiting),
+    ].join('\n'));
+    if (_tab == _Tab.public) unawaited(_browser.refresh());
+    if (_tab == _Tab.shares) unawaited(_loadMyPublic());
+    await _reload(quiet: true);
+  }
+
+  Future<void> _unpublish(String publicId, String name) async {
+    final accepted = await _confirm(
+      tr('取消公开'),
+      tr('「{name}」会从公开文件库里移除，别人转存的也会一起消失。文件还在你的云存储里。', {'name': name}),
+      tr('取消公开'),
+    );
+    if (!accepted || !await _attempt(() => _client.unpublish(publicId))) return;
+    _snack(tr('已取消公开'));
+    _browser.update(publicId, (_) => null);
+    if (_tab == _Tab.shares) unawaited(_loadMyPublic());
+    await _reload(quiet: true);
   }
 
   // ---------- 文件操作 ----------
@@ -327,13 +564,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr('删除文件')),
-        content: Text(
-          files.length == 1
-              ? tr('确定删除「{name}」？删除后无法恢复，它的分享链接也会失效。', {'name': files.first.name})
-              : tr('确定删除选中的 {count} 个文件？删除后无法恢复，它们的分享链接也会失效。', {
-                  'count': files.length,
-                }),
-        ),
+        content: Text(_deleteText(files)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('取消'))),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('删除'))),
@@ -353,6 +584,20 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       if (mounted) setState(() => _busy = false);
       await _reload(quiet: true);
     }
+  }
+
+  String _deleteText(List<CloudFile> files) {
+    final one = files.length == 1 ? files.first : null;
+    if (one != null && one.savedFrom.isNotEmpty) {
+      return tr('确定删除「{name}」？只删你转存的这一份，原文件不受影响。', {'name': one.name});
+    }
+    return [
+      if (one != null)
+        tr('确定删除「{name}」？删除后无法恢复，它的分享链接也会失效。', {'name': one.name})
+      else
+        tr('确定删除选中的 {count} 个文件？删除后无法恢复，它们的分享链接也会失效。', {'count': files.length}),
+      if (files.any((file) => file.publicId.isNotEmpty)) tr('公开着的文件，别人转存的也会一起消失。'),
+    ].join('\n');
   }
 
   Future<void> _share(CloudFile file) async {
@@ -478,7 +723,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
     final cards = week ? state.weekCards : state.fiveCards;
     if (cards < 1) {
       _snack(week ? tr('没有每周重置卡') : tr('没有 5 小时重置卡，做完每周任务可以得到'));
-      _tabs.animateTo(3);
+      _go(_Tab.quota);
       return;
     }
     await _useCard(week ? 'week' : 'five');
@@ -527,7 +772,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
         ),
         IconButton(
           tooltip: tr('刷新'),
-          onPressed: _signedIn ? _reload : null,
+          onPressed: _tab == _Tab.public ? _loadPublic : (_signedIn ? _reload : null),
           icon: const Icon(Icons.refresh_rounded),
         ),
         IconButton(
@@ -536,71 +781,102 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
           icon: const Icon(Icons.cloud_upload_outlined),
         ),
       ],
-      children: !_signedIn
-          ? [
-              // 未登录时额度、上传都没有意义，只给登录入口
-              EmptyState(
-                icon: Icons.cloud_off_outlined,
-                title: tr('登录后使用云存储'),
-                description: widget.onLogin == null
-                    ? tr('上传文件、生成分享链接。请先在“设置 → 账号与同步”中登录 NekoPlayer 账号。')
-                    : tr('上传文件、生成分享链接，在设备之间取用。'),
-                action: widget.onLogin == null
-                    ? null
-                    : FilledButton(
-                        onPressed: widget.onLogin,
-                        child: Text(tr('登录 NekoPlayer 账号')),
-                      ),
-              ),
-            ]
-          : [
-              TabBar(
-                controller: _tabs,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [
-                  Tab(text: tr('文件')),
-                  Tab(text: active > 0 ? tr('传输 ({count})', {'count': active}) : tr('传输')),
-                  Tab(text: tr('分享')),
-                  Tab(text: tr('额度')),
-                  Tab(text: tr('赞赏')),
-                ],
-              ),
-              const SizedBox(height: NekoSpace.lg),
-              if (_needSkland)
-                _SklandGate(onBound: _reload, client: _client)
-              else if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(NekoSpace.xl),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_error != null && _tabs.index != 1)
-                EmptyState(
-                  icon: Icons.cloud_off_outlined,
-                  title: tr('加载失败'),
-                  description: _error!,
-                  action: FilledButton(onPressed: _reload, child: Text(tr('重试'))),
-                )
-              else
-                switch (_tabs.index) {
-                  0 => _filesTab(colors),
-                  1 => CloudTransfersTab(
-                    transfers: _transfers,
-                    onBorrow: _borrow,
-                    onUseCard: _useCardForQuota,
-                    onPlay: widget.player == null ? null : _play,
+      children: [
+        TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [
+            Tab(text: tr('公开文件库')),
+            Tab(text: tr('文件')),
+            Tab(text: active > 0 ? tr('传输 ({count})', {'count': active}) : tr('传输')),
+            Tab(text: tr('分享')),
+            Tab(text: tr('额度')),
+            Tab(text: tr('赞赏')),
+          ],
+        ),
+        const SizedBox(height: NekoSpace.lg),
+        if (_tab == _Tab.public)
+          CloudPublicTab(
+            browser: _browser,
+            tags: _publicTags,
+            access: _access,
+            onDownload: _downloadPublic,
+            onSave: _savePublic,
+            onReport: _reportPublic,
+            onUnpublish: (file) => _unpublish(file.id, file.name),
+            onPublish: _pickPublic,
+            onMine: () => _go(_Tab.shares),
+            onUnlock: _unlock,
+          )
+        else if (!_signedIn)
+          // 未登录时额度、上传都没有意义，只给登录入口
+          EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: tr('登录后使用云存储'),
+            description: widget.onLogin == null
+                ? tr('上传文件、生成分享链接。请先在“设置 → 账号与同步”中登录 NekoPlayer 账号。')
+                : tr('上传文件、生成分享链接，在设备之间取用。'),
+            action: widget.onLogin == null
+                ? null
+                : FilledButton(
+                    onPressed: widget.onLogin,
+                    child: Text(tr('登录 NekoPlayer 账号')),
                   ),
-                  2 => CloudSharesTab(
-                    shares: _shares,
-                    onRevoke: _revoke,
-                    onSend: widget.social == null
-                        ? null
-                        : (share) => _sendToFriend(share.url, share.name),
-                  ),
-                  3 => _quotaTab(),
-                  _ => CloudSponsorTab(client: _client, currentTier: _state?.tier.id),
-                },
-            ],
+          )
+        else if (_needSkland)
+          _SklandGate(onBind: _bindSkland)
+        else if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(NekoSpace.xl),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_error != null && _tab != _Tab.transfers)
+          EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: tr('加载失败'),
+            description: _error!,
+            action: FilledButton(onPressed: _reload, child: Text(tr('重试'))),
+          )
+        else
+          switch (_tab) {
+            _Tab.public || _Tab.files => _filesTab(colors),
+            _Tab.transfers => CloudTransfersTab(
+              transfers: _transfers,
+              onBorrow: _borrow,
+              onUseCard: _useCardForQuota,
+              onPlay: widget.player == null ? null : _play,
+            ),
+            _Tab.shares => _sharesTab(),
+            _Tab.quota => _quotaTab(),
+            _Tab.sponsor => CloudSponsorTab(client: _client, currentTier: _state?.tier.id),
+          },
+      ],
+    );
+  }
+
+  Widget _sharesTab() {
+    final mine = _myPublic;
+    final links = CloudSharesTab(
+      shares: _shares,
+      onRevoke: _revoke,
+      onSend: widget.social == null ? null : (share) => _sendToFriend(share.url, share.name),
+    );
+    if (mine == null) return links;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CloudMyPublic(
+          mine: mine,
+          onPublish: _pickPublic,
+          onTag: (item) => _publish(item.fileId, item.file.name, current: item.file.tagId, note: item.newTag),
+          onUnpublish: (file) => _unpublish(file.id, file.name),
+        ),
+        const SizedBox(height: NekoSpace.xl),
+        Text(tr('分享链接'), style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: NekoSpace.sm),
+        links,
+      ],
     );
   }
 
@@ -632,7 +908,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
         _snack(tr('已复制，发给朋友吧'));
       },
       onEnterInvite: _enterInvite,
-      onSponsor: () => _tabs.animateTo(4),
+      onSponsor: () => _go(_Tab.sponsor),
     );
   }
 
@@ -731,7 +1007,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       final download = CloudMeterBar(label: tr('5 小时下载额度'), meter: state.five);
       return Card(
         child: InkWell(
-          onTap: () => _tabs.animateTo(3),
+          onTap: () => _go(_Tab.quota),
           borderRadius: BorderRadius.circular(NekoRadius.card),
           child: Padding(
             padding: const EdgeInsets.all(NekoSpace.lg),
@@ -767,7 +1043,7 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
           ),
         ),
       ),
-      for (final (id, label) in _categories)
+      for (final (id, label) in cloudCategories)
         ChoiceChip(
           label: Text(tr(label)),
           selected: _category == id,
@@ -837,12 +1113,14 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
       contentPadding: const EdgeInsetsDirectional.only(start: NekoSpace.lg, end: NekoSpace.sm),
       leading: _selecting
           ? Checkbox(value: selected, onChanged: (_) => toggle())
-          : Icon(_iconFor(file.category)),
+          : FileThumb(name: file.name, category: file.category, thumb: file.thumb),
       title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         [
           formatCloudBytes(file.size),
           cloudDateLabel(file.createdAt),
+          if (file.publicId.isNotEmpty) tr('公开中'),
+          if (file.savedFrom.isNotEmpty) tr('转存的，不占空间'),
           if (saved != null) tr('已下载到本机'),
         ].join(' · '),
       ),
@@ -881,6 +1159,16 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
                   itemBuilder: (context) => [
                     if (playable)
                       PopupMenuItem(value: () => _download([file]), child: Text(tr('重新下载'))),
+                    if (file.publicId.isNotEmpty)
+                      PopupMenuItem(
+                        value: () => _unpublish(file.publicId, file.name),
+                        child: Text(tr('取消公开')),
+                      )
+                    else if (file.savedFrom.isEmpty)
+                      PopupMenuItem(
+                        value: () => _publish(file.id, file.name),
+                        child: Text(tr('公开到文件库')),
+                      ),
                     PopupMenuItem(value: () => _rename(file), child: Text(tr('重命名'))),
                     PopupMenuItem(value: () => _delete([file]), child: Text(tr('删除'))),
                   ],
@@ -889,13 +1177,6 @@ class _CloudFilesPageState extends State<CloudFilesPage> with SingleTickerProvid
             ),
     );
   }
-
-  static IconData _iconFor(String category) => switch (category) {
-    'video' => Icons.movie_outlined,
-    'image' => Icons.image_outlined,
-    'audio' => Icons.music_note_outlined,
-    _ => Icons.insert_drive_file_outlined,
-  };
 }
 
 class _RenameDialog extends StatefulWidget {
@@ -1129,9 +1410,8 @@ class _FriendPickerDialogState extends State<_FriendPickerDialog> {
 }
 
 class _SklandGate extends StatelessWidget {
-  const _SklandGate({required this.onBound, required this.client});
-  final Future<void> Function() onBound;
-  final CloudFilesClient client;
+  const _SklandGate({required this.onBind});
+  final VoidCallback onBind;
 
   @override
   Widget build(BuildContext context) {
@@ -1149,10 +1429,7 @@ class _SklandGate extends StatelessWidget {
           ),
           const SizedBox(height: NekoSpace.lg),
           FilledButton(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (context) => _SklandBindDialog(client: client, onBound: onBound),
-            ),
+            onPressed: onBind,
             child: Text(tr('去绑定')),
           ),
         ],

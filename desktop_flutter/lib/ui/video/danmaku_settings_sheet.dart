@@ -106,6 +106,7 @@ class _SheetState extends State<DanmakuSettingsSheet> {
                 _Toggle(tr('滚动'), s.showScroll, (v) => _update(s.copyWith(showScroll: v))),
                 _Toggle(tr('顶部'), s.showTop, (v) => _update(s.copyWith(showTop: v))),
                 _Toggle(tr('底部'), s.showBottom, (v) => _update(s.copyWith(showBottom: v))),
+                _Toggle(tr('高级弹幕'), s.showAdvanced, (v) => _update(s.copyWith(showAdvanced: v))),
                 _Toggle(tr('保留颜色'), s.keepColor, (v) => _update(s.copyWith(keepColor: v))),
                 _Toggle(tr('加粗'), s.bold, (v) => _update(s.copyWith(bold: v))),
                 _Toggle(tr('阴影'), s.shadow, (v) => _update(s.copyWith(shadow: v))),

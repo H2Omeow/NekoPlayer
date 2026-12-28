@@ -35,7 +35,11 @@ export function createCommentStore(filename, { now = () => Date.now() } = {}) {
     if (db.prepare('SELECT COUNT(*) AS n FROM mutations WHERE user=?').get(uid).n >= 60) fail(429, '操作过于频繁，请稍后重试');
     db.prepare('INSERT INTO mutations VALUES(?,?)').run(uid, now());
   }
+  // 社区接上的：发之前核对（敏感词、禁言），有人点赞和回复时告诉对方
+  let hooks = {};
+  const tell = (name, ...args) => { try { hooks[name]?.(...args); } catch (error) { console.error('[评论] 通知失败', error); } };
   return {
+    setHooks(next) { hooks = next; },
     list(song, { offset = 0, limit = 20, parent = null, user = null } = {}) {
       song = resource(song); offset = Math.floor(Math.max(0, Math.min(100000, Number(offset) || 0))); limit = Math.floor(Math.max(1, Math.min(50, Number(limit) || 20)));
       if (parent && get(parent)?.song !== song) fail(404, '回复主题不存在');
@@ -47,7 +51,8 @@ export function createCommentStore(filename, { now = () => Date.now() } = {}) {
     add(song, content, parent, user) {
       song = resource(song); const auth = identity(user);
       if (typeof content !== 'string' || !(content = content.trim()) || content.length > 2000) fail(400, '评论需为 1–2000 个字符');
-      return transaction(() => {
+      hooks.check?.(auth.id, content);
+      const made = transaction(() => {
         throttle(auth.id);
         if (db.prepare('SELECT COUNT(*) AS n FROM comments WHERE author=? AND created>?').get(auth.id, now()-60000).n >= 5) fail(429, '评论发送过于频繁，请稍后重试');
         const target = parent ? get(parent) : null;
@@ -56,17 +61,21 @@ export function createCommentStore(filename, { now = () => Date.now() } = {}) {
         const root = target ? (target.parent || target.id) : null;
         const id = randomUUID();
         db.prepare('INSERT INTO comments(id,song,author,name,content,parent,created,reply_to) VALUES(?,?,?,?,?,?,?,?)').run(id,song,auth.id,auth.name,content,root,now(),target?.id || null);
-        return { code: 200, comment: dto(get(id), auth.id) };
+        return { target, id };
       });
+      if (made.target) tell('replied', made.target, get(made.id));
+      return { code: 200, comment: dto(get(made.id), auth.id) };
     },
     like(id, liked, user) {
       const auth = identity(user); if (typeof liked !== 'boolean') fail(400, '无效点赞状态');
-      return transaction(() => {
+      const row = transaction(() => {
         throttle(auth.id); const row = get(id); if (!row || row.deleted) fail(404, '评论不存在或已删除');
         if (liked) db.prepare('INSERT OR IGNORE INTO likes VALUES(?,?)').run(row.id, auth.id);
         else db.prepare('DELETE FROM likes WHERE comment=? AND user=?').run(row.id, auth.id);
-        return { code: 200, comment: dto(row, auth.id) };
+        return row;
       });
+      if (liked) tell('liked', row, auth.id);
+      return { code: 200, comment: dto(row, auth.id) };
     },
     remove(id, user) {
       const auth = identity(user);
@@ -80,6 +89,19 @@ export function createCommentStore(filename, { now = () => Date.now() } = {}) {
     },
     /** 社区核对评论动态用。 */
     find(id) { return get(id) || null; },
+    /** 管理员删掉一条。 */
+    erase(id) {
+      db.prepare("UPDATE comments SET deleted=1,content='' WHERE id=?").run(String(id));
+      db.prepare('DELETE FROM likes WHERE comment=?').run(String(id));
+    },
+    /** 账号注销后清掉这个人的评论和点赞；别人的回复还在，所以只留空壳。 */
+    forget(user) {
+      const id = String(user);
+      transaction(() => {
+        db.prepare('DELETE FROM likes WHERE user=? OR comment IN (SELECT id FROM comments WHERE author=?)').run(id, id);
+        db.prepare("UPDATE comments SET deleted=1,content='',name='' WHERE author=?").run(id);
+      });
+    },
     close() { db.close(); },
   };
 }
@@ -101,7 +123,7 @@ export function installSiteComments(app, { dataRoot, resolveUser, jsonParser }) 
     catch (error) {
       const status = error.status || 500;
       const message = status >= 500 ? '评论服务暂时不可用' : error.message;
-      res.status(status).json({ code: status, message: translateMessage(locale, message) });
+      res.status(status).json({ code: status, message: translateMessage(locale, message), ...error.extra });
     }
   };
   const user = req => resolveUser(/^Bearer\s+\S+$/i.test(req.get('Authorization') || '') ? { headers: req.headers } : req)?.user;

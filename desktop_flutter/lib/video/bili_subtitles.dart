@@ -5,7 +5,7 @@ import 'bili_client.dart';
 ///
 /// 安卓端的 `BiliSubtitles.kt` 是同一套规则，改动时两边一起改。
 class BiliSubtitle {
-  const BiliSubtitle({required this.language, required this.name, required this.url, this.translated = false});
+  const BiliSubtitle({required this.language, required this.name, required this.url, this.translated = false, this.cues});
 
   /// 语言代码，自动生成的带 `ai-` 前缀，如 `zh-Hans`、`ai-zh`。
   final String language;
@@ -16,6 +16,9 @@ class BiliSubtitle {
 
   /// 从另一种语言机器翻译来的。
   final bool translated;
+
+  /// 不是 B 站的（修正过的歌词、本机生成的），内容已经在手上。
+  final List<SubtitleCue>? cues;
 
   /// 语言本身，不管是谁写的；繁体和简体分开。
   String get family {

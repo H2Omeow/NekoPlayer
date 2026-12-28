@@ -1,6 +1,7 @@
 package top.nekoh2o.player.ui.screens.video
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,8 @@ import kotlinx.coroutines.launch
 import top.nekoh2o.player.data.attempt
 import top.nekoh2o.player.data.bilibili.QrState
 import top.nekoh2o.player.data.bilibili.QrTicket
+import top.nekoh2o.player.data.net.allowThirdParty
+import top.nekoh2o.player.data.net.clearAll
 import top.nekoh2o.player.data.repo.VideoRepository
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -95,6 +99,8 @@ fun VideoLoginScreen(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // 挡住下面的视频：不挡的话在空白处一点一滑，控制的是后面的播放器
+            .pointerInput(Unit) {}
             .statusBarsPadding()
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = NekoSpace.xl)) {
@@ -338,7 +344,7 @@ private fun WebPane(onCookies: (String) -> Unit) {
     val target = "https://passport.bilibili.com/login"
 
     // 先清掉 WebView 里可能残留的旧登录态，避免把上一次的 Cookie 当成新登录
-    remember { CookieManager.getInstance().removeAllCookies(null); true }
+    remember { CookieManager.getInstance().clearAll(); true }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -376,7 +382,7 @@ private fun WebPane(onCookies: (String) -> Unit) {
                                 "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
                                     "Chrome/124.0.0.0 Mobile Safari/537.36"
                             CookieManager.getInstance().setAcceptCookie(true)
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            CookieManager.getInstance().allowThirdParty(this)
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     loaded = true
@@ -388,6 +394,12 @@ private fun WebPane(onCookies: (String) -> Unit) {
                                     error: android.webkit.WebResourceError?
                                 ) {
                                     if (request?.isForMainFrame == true) blocked = true
+                                }
+
+                                // Android 5 只会调用这个旧版本
+                                @Deprecated("Deprecated in Java")
+                                override fun onReceivedError(view: WebView?, code: Int, description: String?, url: String?) {
+                                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) blocked = true
                                 }
                             }
                             loadUrl(target)

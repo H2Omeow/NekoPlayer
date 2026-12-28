@@ -176,6 +176,13 @@ class EffectsPlaybackEngine extends PlaybackEngine {
   }
 
   @override
+  set findFile(Future<String?> Function(Track track)? value) {
+    super.findFile = value;
+    normal.findFile = value;
+    professional.findFile = value;
+  }
+
+  @override
   set keepGoing(bool value) {
     super.keepGoing = value;
     normal.keepGoing = value;

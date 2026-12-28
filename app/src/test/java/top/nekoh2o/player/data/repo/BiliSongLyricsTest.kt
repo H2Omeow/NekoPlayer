@@ -38,10 +38,11 @@ class BiliSongLyricsTest {
     private fun text(i: Int) = kotlin.random.Random(i).let { r -> (0 until 7).map { (0x4e00 + r.nextInt(3000)).toChar() }.joinToString("") }
     private val original = (0 until 12).map { LyricLine(10.0 + it * 5, text(it)) }
     private val searched = mutableListOf<String>()
+    private var made = emptyList<LyricLine>()
     private fun lyrics() = BiliSongLyrics(fixes, shared, BiliLyrics(
         fake.client, searchSongs = { searched += it; listOf(Song(7, "晴天", "翻唱"), Song(8, "晴天", "周杰伦")) },
         lyricOf = { if (it == 8L) original else listOf(LyricLine(0.0, "别的歌")) }
-    ))
+    ), generated = { made })
 
     @Before
     fun setUp() {
@@ -128,6 +129,22 @@ class BiliSongLyricsTest {
         assertTrue(searched.isEmpty())
         site.enqueue(MockResponse().setResponseCode(404).setBody("<html>"))
         assertEquals(LyricOrigin.UNALIGNED, lyrics().load(song).origin)
+    }
+
+    @Test
+    fun `generated lyrics come after shared ones and before a search`() = runBlocking {
+        made = listOf(LyricLine(2.0, "听出来的"))
+        nothingShared()
+        assertEquals("有字幕就用字幕", LyricOrigin.SUBTITLE, lyrics().load(song).origin)
+        fake.json("/x/v2/dm/view", """{"code":0,"data":{"subtitle":{"subtitles":[]}}}""")
+        site.enqueue(MockResponse().setBody("""{"code":0,"lyric":{"lyric":"[00:03.00]修正过","translation":"","userName":"小明","owned":false}}"""))
+        assertEquals(LyricOrigin.SHARED, lyrics().load(song).origin)
+        nothingShared()
+        val found = lyrics().load(song)
+        assertEquals(LyricOrigin.GENERATED to made, found.origin to found.lines)
+        assertTrue("有生成的就不用去网易云找", searched.isEmpty())
+        fixes.setCorrection(song, top.nekoh2o.player.lyric.LyricFormat.encode(listOf(LyricLine(2.0, "改对了"))))
+        assertEquals("自己改过的最优先", LyricOrigin.MINE, lyrics().load(song).origin)
     }
 
     @Test

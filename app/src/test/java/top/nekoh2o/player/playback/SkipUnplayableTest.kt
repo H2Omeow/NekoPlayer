@@ -53,7 +53,7 @@ class SkipUnplayableTest {
             spec.buildUpon().setUri(server.url("/song").toString()).build()
         }
         player = silentPlayer(source, BrokenAddressPolicy { })
-        player.addListener(SkipUnplayable(player, { !swapping }) { skipped += it })
+        player.addListener(SkipUnplayable(player, { !swapping }) { index, _ -> skipped += index })
         player.setMediaItems(List(count) { MediaItem.fromUri("neko:$it") }, start, position)
         player.prepare()
         player.play()
@@ -81,15 +81,16 @@ class SkipUnplayableTest {
     }
 
     @Test fun `断网时只试几首就退回原来那首和当时的位置，网好了按播放接着放`() {
-        play(9, start = 4, position = 12_000)
+        play(14, start = 4, position = 12_000)
         player.waitUntil { ready }
         offline = true
-        player.seekTo(6, 0)
-        player.waitUntil { stopped && currentMediaItemIndex == 6 && skipped.size == 2 }
+        // 播放器会往后多取约 50 秒，每首 20 秒；跳得够远才一定没存过
+        player.seekTo(10, 0)
+        player.waitUntil { stopped && currentMediaItemIndex == 10 && skipped.size == 2 }
         assertNotNull(player.playerError)
         offline = false
         player.prepare()
-        player.waitUntil { ready && currentMediaItemIndex == 6 }
+        player.waitUntil { ready && currentMediaItemIndex == 10 }
     }
 
     @Test fun `单曲循环和暂停时不换歌`() {

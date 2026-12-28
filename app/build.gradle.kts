@@ -7,6 +7,10 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// 安卓 4.4 专用包：./gradlew assembleRelease -Pkitkat，做法见 kitkat/README.md
+val kitkat = providers.gradleProperty("kitkat").isPresent
+if (kitkat) apply(plugin = "top.nekoh2o.kitkat")
+
 // ==================== 版本管理 ====================
 val versionProps = Properties().also { props ->
     val f = file("version.properties")
@@ -40,15 +44,19 @@ android {
 
     defaultConfig {
         applicationId = "top.nekoh2o.player"
-        minSdk = 24
+        minSdk = if (kitkat) 19 else 21
         targetSdk = 34
         versionCode = buildVersionCode
         versionName = buildVersionName
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            // 4.4 没有 64 位系统
+            abiFilters += if (kitkat) listOf("armeabi-v7a", "x86") else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         }
+        if (kitkat) multiDexEnabled = true
     }
+    // 从 r26 起的 NDK 编不了 4.4 的程序
+    if (kitkat) ndkVersion = "25.2.9519653"
 
     // 正式签名：CI 通过环境变量注入。本地无这些变量时 release 走 debug 签名，
     // 不影响本地 assembleDebug / assembleRelease 流程。
@@ -72,6 +80,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (kitkat) proguardFile("src/kitkat/proguard-rules.pro")
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
@@ -84,8 +93,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
-    sourceSets.getByName("main").assets.srcDir("../desktop_flutter/assets")
+    buildFeatures {
+        compose = true
+        // 热更新要在换代码之前知道自己是哪个版本
+        buildConfig = true
+    }
+    sourceSets.getByName("main") {
+        // 和桌面端共用的资源，见 shared_assets/README.md
+        assets.srcDir("../shared_assets/assets")
+        java.srcDir(if (kitkat) "src/kitkat/java" else "src/modern/java")
+        if (kitkat) res.srcDir("src/kitkat/res")
+    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -98,10 +116,18 @@ android {
     lint {
         disable += "UnsafeOptInUsageError"
     }
+    // Java 17 起默认不让访问系统内部字段，Robolectric 模拟打开文件时要用
+    // 它要的系统库有一百多 MB，Maven 官方站会限流（429），从 Google 的镜像取
+    testOptions.unitTests.all {
+        it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
+        it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+    }
 }
 
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
+    // 语音识别库的配置类，怎么来的见 tools/extensions/build_asr.py；识别库本身是扩展，用时才下载
+    implementation(files("libs/sherpa-onnx-config.jar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.13")
@@ -141,4 +167,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     // Gson for saving playback state
     implementation("com.google.code.gson:gson:2.10.1")
+    if (kitkat) {
+        implementation("androidx.multidex:multidex:2.0.1")
+        implementation("org.conscrypt:conscrypt-android:2.5.2")
+    }
 }

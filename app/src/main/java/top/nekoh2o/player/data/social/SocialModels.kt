@@ -33,7 +33,11 @@ data class SocialProfile(
     val recentSongs: List<SocialPlay> = emptyList(),
     val topSongs: List<SocialPlay> = emptyList(),
     val activities: List<SocialFeedItem> = emptyList(),
-    val playlists: List<SocialPlaylist> = emptyList()
+    /** 这个人的文字动态。 */
+    val posts: List<SocialFeedItem> = emptyList(),
+    val playlists: List<SocialPlaylist> = emptyList(),
+    /** 发现页里才有：最近在听的歌。 */
+    val recent: SocialSong? = null
 ) {
     val displayName: String get() = nickname.ifBlank { username.ifBlank { tr("用户") } }
     val blockedByYou: Boolean get() = blockedByMe ?: blocked
@@ -53,6 +57,7 @@ data class SocialPlaylist(
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val owned: Boolean = false,
+    val likes: Int = 0,
     val songs: List<SocialSong> = emptyList()
 )
 
@@ -85,7 +90,7 @@ data class SocialPlay(
     val lastAt: Long = 0
 )
 
-/** 动态里的一条：分享（[share]），公开歌单（[playlist]），或收藏、评论了一首歌（[song]、[text]）。 */
+/** 动态里的一条：文字动态（[text]、[images]、[song]），分享（[share]），公开歌单（[playlist]），或收藏、评论了一首歌（[song]、[text]）。 */
 @Serializable
 data class SocialFeedItem(
     val type: String = "share",
@@ -96,8 +101,21 @@ data class SocialFeedItem(
     val song: SocialSong? = null,
     val platform: String = "",
     val text: String = "",
-    val createdAt: Long = 0
-)
+    val images: List<SocialImage> = emptyList(),
+    /** 文字动态给谁看，见 [SocialVisibility]；只有自己的才显示出来。 */
+    val audience: String = "",
+    val createdAt: Long = 0,
+    /** 旧服务器没有点赞和回复，这一项是 null。 */
+    val likes: Int? = null,
+    val replies: Int = 0,
+    val liked: Boolean = false,
+    /** 是我发的。 */
+    val owned: Boolean = false,
+    /** 被举报后暂时只有自己看得到。 */
+    val hidden: Boolean = false
+) {
+    val reaction: SocialReaction? get() = likes?.let { SocialReaction(it, replies, liked) }
+}
 
 @Serializable
 data class ListeningRequest(
@@ -215,6 +233,9 @@ data class SocialMessage(
     val text: String = "",
     val song: SocialSong? = null,
     val shareToken: String? = null,
+    /** 有它时 [text] 是给旧版看的，不要显示。 */
+    val attachment: SocialAttachment? = null,
+    val quote: SocialQuote? = null,
     val createdAt: Long = 0,
     val deleted: Boolean = false,
     val owned: Boolean = false
@@ -273,6 +294,9 @@ data class SendMessageRequest(
     val body: String = "",
     val song: SocialSong? = null,
     val platform: String = "",
+    val images: List<String>? = null,
+    /** 引用的那条消息。 */
+    val replyTo: String? = null,
     val clientId: String
 )
 
@@ -301,7 +325,9 @@ data class SocialPreferences(
     /** 正在戴的头像框，没戴是空的。 */
     val frame: String = "",
     /** 已经有的头像框。 */
-    val frames: List<String> = emptyList()
+    val frames: List<String> = emptyList(),
+    /** 出现在别人的发现页里；旧服务器没有这一项。 */
+    val discoverable: Boolean? = null
 ) {
     /** [scope] 是 [SocialScope] 里的一类。 */
     fun of(scope: String): String = when (scope) {
@@ -316,6 +342,7 @@ data class SocialPreferences(
         /** 私信那一项的名字，其余各项见 [SocialScope]。 */
         const val DM_POLICY = "dmPolicy"
         const val FRAME = "frame"
+        const val DISCOVERABLE = "discoverable"
     }
 }
 
@@ -462,7 +489,8 @@ data class SocialPreferencesResp(
 data class SocialUnreadResp(
     val code: Int = -1,
     val msg: String = "",
-    val unread: Int = 0
+    val unread: Int = 0,
+    val notices: Int = 0
 )
 
 @Serializable
@@ -476,6 +504,6 @@ data class SocialMessageEvent(
 data class SocialMessageDeletedEvent(val messageId: String = "", val conversationId: String = "")
 
 @Serializable
-data class SocialErrorMessage(val code: Int = 0, val msg: String = "")
+data class SocialErrorMessage(val code: Int = 0, val msg: String = "", val mute: SocialMute? = null)
 
 class SocialException(message: String, val status: Int = 0) : Exception(message)

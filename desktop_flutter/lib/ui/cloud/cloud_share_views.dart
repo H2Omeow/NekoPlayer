@@ -65,9 +65,9 @@ class _CloudShareDialogState extends State<CloudShareDialog> {
                 spacing: NekoSpace.sm,
                 runSpacing: NekoSpace.sm,
                 children: [
-                  for (final value in const [1, 7, 30, 365])
+                  for (final value in const [1, 7, 30, 0])
                     ChoiceChip(
-                      label: Text(tr('{days} 天', {'days': value})),
+                      label: Text(value == 0 ? tr('永不') : tr('{days} 天', {'days': value})),
                       selected: days == value,
                       onSelected: (_) => setState(() => days = value),
                     ),
@@ -192,7 +192,7 @@ class CloudSharesTab extends StatelessWidget {
                           'limit': share.maxDownloads,
                         })
                       : tr('已下载 {count} 次', {'count': share.downloads}),
-                  tr('{date} 到期', {'date': cloudDateLabel(share.expiresAt)}),
+                  share.expiresAt == 0 ? tr('永不过期') : tr('{date} 到期', {'date': cloudDateLabel(share.expiresAt)}),
                 ].join(' · '),
               ),
               trailing: Row(

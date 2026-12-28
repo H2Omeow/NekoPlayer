@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/library.dart';
 import '../../domain/social.dart';
@@ -8,9 +9,10 @@ import '../../i18n/tr.dart';
 import '../../social_controller.dart';
 import '../neko_theme.dart';
 import '../widgets/artwork.dart';
+import '../../shared_assets.dart';
 
 /// 有图的头像框。别的名字是以后的活动，这个版本还不认识，不画。
-const _frames = {'newyear2027': 'assets/frames/newyear2027.webp'};
+const _frames = {'newyear2027': '$sharedAssets/frames/newyear2027.webp'};
 
 /// 头像框的名字；不认识的是 null。
 String? avatarFrameLabel(String frame) => switch (frame) {
@@ -369,6 +371,45 @@ class SocialChoice extends StatelessWidget {
   }
 }
 
+/// 输入框上面的一条：正在回复谁、引用哪条，点叉取消。
+class SocialQuoteBar extends StatelessWidget {
+  const SocialQuoteBar({
+    super.key,
+    required this.title,
+    required this.text,
+    required this.tooltip,
+    required this.onCancel,
+  });
+  final String title;
+  final String text;
+
+  /// 叉的说明。
+  final String tooltip;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(left: NekoSpace.sm, bottom: NekoSpace.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.labelLarge),
+                Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.bodySmall),
+              ],
+            ),
+          ),
+          IconButton(tooltip: tooltip, onPressed: onCancel, icon: const Icon(Icons.close_rounded, size: 18)),
+        ],
+      ),
+    );
+  }
+}
+
 String activityVerb(String type) => switch (type) {
   'favorite' => tr('收藏了'),
   'comment' => tr('评论了'),
@@ -386,11 +427,23 @@ String activityVerb(String type) => switch (type) {
 };
 
 List<(String, String)> visibilityChoices() => [
-  ('none', tr('仅自己')),
-  ('mutual', tr('互相关注')),
-  ('followers', tr('关注我的人')),
-  ('everyone', tr('所有人')),
+  for (final value in const ['none', 'mutual', 'followers', 'everyone']) (value, audienceLabel(value)),
 ];
+
+String audienceLabel(String audience) => switch (audience) {
+  'none' => tr('仅自己'),
+  'mutual' => tr('互相关注'),
+  'followers' => tr('关注我的人'),
+  _ => tr('所有人'),
+};
+
+/// 用浏览器打开一条歌曲分享。
+void openSharePage(String token) => unawaited(
+  launchUrl(
+    Uri.parse('https://player.nekoh2o.top/s/${Uri.encodeComponent(token)}'),
+    mode: LaunchMode.externalApplication,
+  ),
+);
 
 String shortTime(int timestamp) {
   if (timestamp <= 0) return '';

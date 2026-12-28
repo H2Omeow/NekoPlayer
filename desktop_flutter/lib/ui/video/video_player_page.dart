@@ -5,19 +5,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../i18n/tr.dart';
+import '../../video/advanced_danmaku.dart';
 import '../../video/bili_client.dart';
+import '../../video/bili_danmaku_send.dart';
 import '../../video/video_settings.dart';
 import '../app_shortcuts.dart';
 import '../neko_theme.dart';
+import 'advanced_danmaku_editor.dart';
+import 'advanced_danmaku_layer.dart';
 import 'danmaku_settings_sheet.dart';
+import 'danmaku_style_panel.dart';
 import 'video_comments.dart';
 import 'video_episodes.dart';
 import 'video_download_dialog.dart';
 import 'video_feedback.dart';
+import 'video_feedback_menu.dart';
 import 'video_fullscreen.dart';
 import 'video_hub.dart';
 import 'video_music_actions.dart';
+import 'video_player_controls.dart';
 import 'video_session.dart';
+import 'video_skeletons.dart';
 import 'video_stage.dart';
 import 'video_watch_layout.dart';
 import 'video_watch_widgets.dart';
@@ -63,6 +71,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   bool _miniClosed = false;
 
   // 当前视频的互动状态；连播换了视频就重新取
+  String _openedFor = '';
   String _loadedFor = '';
   bool liked = false;
   bool favored = false;
@@ -73,6 +82,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   int coinCount = 0;
   int favCount = 0;
   List<BiliVideo> related = const [];
+  bool relatedLoading = false;
 
   /// 取不到时保持 null：页面上只是少一行数字。
   BiliUpCard? upCard;
@@ -80,6 +90,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   final danmakuFocus = FocusNode();
   final danmakuInput = TextEditingController();
   bool sendingDanmaku = false;
+
+  /// 正在编高级弹幕。
+  AdvancedEditorState? editor;
 
   @override
   void initState() {
@@ -108,6 +121,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     focusNode.dispose();
     danmakuFocus.dispose();
     danmakuInput.dispose();
+    editor?.dispose();
     super.dispose();
   }
 
@@ -120,28 +134,38 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     setState(() {
       if (now != null) video = now;
     });
+    // 换了视频，给上一个编的就没有意义了
+    if (editor != null && editor!.cid != session.cid) _closeEditor();
     _loadSide();
     _updateMini();
   }
 
-  /// 视频信息到了之后再取互动状态、UP 主、推荐；同一个视频只取一次。
+  /// 推荐和 UP 主的名片马上就取；点赞、关注这些要用到视频信息，等它到了再取。同一个视频各取一次。
   void _loadSide() {
+    final bvid = video.bvid;
+    if (bvid != _openedFor) {
+      _openedFor = bvid;
+      setState(() {
+        liked = favored = following = false;
+        coins = likeCount = coinCount = favCount = 0;
+        related = const [];
+        relatedLoading = true;
+        upCard = null;
+      });
+      unawaited(_loadRelated(bvid));
+      unawaited(_loadUpCard(bvid, video.upMid));
+    }
     final loaded = detail;
-    if (loaded == null || loaded.video.bvid == _loadedFor) return;
-    _loadedFor = loaded.video.bvid;
+    if (loaded == null || loaded.video.bvid != bvid || bvid == _loadedFor) return;
+    _loadedFor = bvid;
     setState(() {
-      liked = favored = following = false;
-      coins = 0;
       likeCount = loaded.likeCount;
       coinCount = loaded.coinCount;
       favCount = loaded.favCount;
-      related = const [];
-      upCard = null;
     });
     unawaited(_loadFollowState(loaded));
     unawaited(_loadRelation(loaded));
-    unawaited(_loadUpCard(loaded));
-    unawaited(_loadRelated(loaded));
+    if (_upCardOf != loaded.ownerMid) unawaited(_loadUpCard(bvid, loaded.ownerMid));
   }
 
   /// 点赞、收藏、关注都是登录的那个人的；清晰度、字幕由 [VideoSession] 自己换。
@@ -158,33 +182,37 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     unawaited(_loadRelation(loaded));
   }
 
-  bool _still(BiliDetail loaded) => mounted && _loadedFor == loaded.video.bvid;
+  bool _still(BiliDetail loaded) => _showing(loaded.video.bvid);
+  bool _showing(String bvid) => mounted && _openedFor == bvid;
 
-  Future<void> _loadUpCard(BiliDetail loaded) async {
-    if (loaded.ownerMid <= 0) return;
+  int _upCardOf = 0;
+
+  Future<void> _loadUpCard(String bvid, int mid) async {
+    _upCardOf = mid;
+    if (mid <= 0) return;
     try {
-      final card = await client.upCard(loaded.ownerMid);
-      if (_still(loaded)) setState(() => upCard = card);
+      final card = await client.upCard(mid);
+      if (_showing(bvid) && _upCardOf == mid) setState(() => upCard = card);
     } catch (_) {
       // 粉丝数和投稿数只是附加信息，取不到就不显示
     }
   }
 
-  Future<void> _loadRelated(BiliDetail loaded) async {
+  Future<void> _loadRelated(String bvid) async {
     // 推荐取不到不影响观看，过几秒再试一次就算了
     for (var attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 3));
-      if (!_still(loaded)) return;
+      if (!_showing(bvid)) return;
       try {
-        final list = await client.related(loaded.video.bvid);
-        if (_still(loaded)) {
-          setState(() => related = list.where((v) => v.bvid != loaded.video.bvid).take(20).toList());
-        }
-        return;
+        final list = await client.related(bvid);
+        if (!_showing(bvid)) return;
+        setState(() => related = list.where((v) => v.bvid != bvid).take(20).toList());
+        break;
       } catch (_) {
         // 见上
       }
     }
+    if (_showing(bvid)) setState(() => relatedLoading = false);
   }
 
   Future<void> _loadRelation(BiliDetail loaded) async {
@@ -338,25 +366,75 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     });
   }
 
+  /// 换过账号、大会员过期后，记住的渐变色就不能用了。
+  DanmakuStyle get _danmakuStyle => client.session.account.vip
+      ? hub.local.danmakuStyle
+      : hub.local.danmakuStyle.copyWith(gradient: false);
+
   Future<void> _sendDanmaku() async {
-    final d = detail;
     final text = danmakuInput.text.trim();
-    if (d == null || text.isEmpty || sendingDanmaku) return;
+    if (text.isEmpty) return;
+    if (text.length > danmakuMaxLength) return _toast(danmakuError(36702)!);
+    if (await _postDanmaku(text, _danmakuStyle)) danmakuInput.clear();
+  }
+
+  Future<void> _sendAdvanced() async {
+    final editor = this.editor;
+    if (editor == null) return;
+    final style = DanmakuStyle(color: editor.color, size: editor.size);
+    if (await _postDanmaku(editor.content, style, mode: AdvancedDanmaku.mode)) _closeEditor();
+  }
+
+  /// 编辑时停在这一帧，发出去也是这个时间点。
+  void _openEditor() {
+    if (fullscreen) _toggleFullscreen();
+    unawaited(session.pause());
+    if (scrollController.hasClients) scrollController.jumpTo(0);
+    setState(() => editor = AdvancedEditorState(text: danmakuInput.text.trim(), cid: session.cid));
+  }
+
+  void _closeEditor() {
+    final old = editor;
+    if (old == null || !mounted) return;
+    setState(() => editor = null);
+    // 面板这一帧还挂着，撤下来之后再释放
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    focusNode.requestFocus();
+  }
+
+  Future<bool> _postDanmaku(String text, DanmakuStyle style, {int? mode}) async {
+    final d = detail;
+    if (d == null || sendingDanmaku) return false;
     final atMs = session.position.inMilliseconds;
     final cid = session.cid;
     setState(() => sendingDanmaku = true);
     try {
-      await client.postDanmaku(cid: cid, aid: d.video.aid, content: text, progressMs: atMs);
-      if (!mounted) return;
-      danmakuInput.clear();
+      await client.sendDanmaku(
+        cid: cid,
+        aid: d.video.aid,
+        content: text,
+        progressMs: atMs,
+        style: style,
+        mode: mode,
+      );
+      if (!mounted) return true;
       if (session.cid == cid) {
         session.addDanmaku(
-          BiliDanmaku(progressMs: atMs, mode: 1, fontSize: 25, color: 16777215, content: text),
+          BiliDanmaku(
+            progressMs: atMs,
+            mode: mode ?? style.mode,
+            fontSize: style.size,
+            color: style.color,
+            content: text,
+            gradient: style.gradient,
+          ),
         );
       }
       _toast(tr('弹幕已发送'));
+      return true;
     } catch (failure) {
       if (mounted) _toast(biliActionError(client, tr('发送弹幕'), failure));
+      return false;
     } finally {
       // 无论成败都要复位，否则一次异常就会让「发送」按钮永久不可用
       if (mounted) setState(() => sendingDanmaku = false);
@@ -388,8 +466,43 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   // ==================== 键盘与设置 ====================
 
+  /// 右方向键：点一下前进 10 秒，按住 3 倍速，松开恢复。
+  bool _rightDown = false;
+
+  KeyEventResult _onRight(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      _rightDown = true;
+    } else if (!_rightDown) {
+      return KeyEventResult.ignored;
+    } else if (event is KeyRepeatEvent) {
+      session.boost(true);
+    } else {
+      _rightDown = false;
+      if (session.boosting) {
+        session.boost(false);
+      } else {
+        unawaited(session.seek(session.position + const Duration(seconds: 10)));
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _onFocus(bool focused) {
+    if (focused) return;
+    // 按着键时焦点去了别处，收不到松开
+    _rightDown = false;
+    session.boost(false);
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent || danmakuFocus.hasFocus || typingText) return KeyEventResult.ignored;
+    if (danmakuFocus.hasFocus || typingText) {
+      // 按着右方向键时点进了输入框，松开只恢复倍速
+      if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.arrowRight) _onFocus(false);
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyUpEvent) {
+      return event.logicalKey == LogicalKeyboardKey.arrowRight ? _onRight(event) : KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     // 上下键和 M 调音量，和网页播放器一致；按住可以连续调
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
@@ -397,7 +510,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       _stageKey.currentState?.showVolumeHint();
       return KeyEventResult.handled;
     }
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is KeyRepeatEvent) return key == LogicalKeyboardKey.arrowRight ? _onRight(event) : KeyEventResult.ignored;
     // 带 Ctrl 之类的是应用的快捷键
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isControlPressed || keyboard.isMetaPressed || keyboard.isAltPressed) return KeyEventResult.ignored;
@@ -407,7 +520,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     } else if (key == LogicalKeyboardKey.space) {
       unawaited(session.toggle());
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      unawaited(session.seek(session.position + const Duration(seconds: 10)));
+      return _onRight(event);
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       unawaited(session.seek(session.position - const Duration(seconds: 10)));
     } else if (key == LogicalKeyboardKey.keyF) {
@@ -445,7 +558,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   List<PopupMenuEntry<VoidCallback>> _musicMenu(BuildContext _) {
-    final track = hub.currentTrack;
+    final track = hub.music == null ? null : hub.currentTrack;
     final saved = track != null && hub.music!.favorites.contains(track.path);
     return [
       if (track != null) ...[
@@ -475,7 +588,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           () => hub.toggleFavoriteTrack(context, track),
         ),
       ],
-      musicMenuHint(context),
+      if (hub.music != null) musicMenuHint(context),
+      ...videoFeedbackItems(context, hub, video),
     ];
   }
 
@@ -488,19 +602,23 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       focusNode: focusNode,
       autofocus: true,
       onKeyEvent: _onKey,
+      onFocusChange: _onFocus,
       child: SafeArea(
         child: fullscreen
             ? _buildStage()
             : LayoutBuilder(
                 key: _viewport,
-                builder: (context, box) =>
-                    _buildPage(context, VideoWatchMetrics.resolve(box.biggest, MediaQuery.textScalerOf(context))),
+                builder: (context, box) => _buildPage(
+                  context,
+                  VideoWatchMetrics.resolve(box.biggest, MediaQuery.textScalerOf(context)),
+                  box.maxHeight,
+                ),
               ),
       ),
     ),
   );
 
-  Widget _buildPage(BuildContext context, VideoWatchMetrics metrics) {
+  Widget _buildPage(BuildContext context, VideoWatchMetrics metrics, double height) {
     final d = detail;
     final miniWidth = math.min(340.0, metrics.mainWidth * 0.6);
     return Stack(
@@ -545,7 +663,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             onShare: () => unawaited(_share()),
             onDownload: d == null ? null : () => unawaited(_download(d)),
             onListen: hub.music == null || d == null ? null : () => unawaited(hub.listen(context)),
-            menuBuilder: hub.music == null || d == null ? null : _musicMenu,
+            menuBuilder: d == null ? null : _musicMenu,
           ),
           description: VideoDescription(text: d?.desc ?? '', category: d?.tname ?? ''),
           comments: _buildComments(),
@@ -575,9 +693,71 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               child: _buildStage(),
             ),
           ),
+        if (editor case final state?)
+          Positioned(
+            right: metrics.gutter,
+            left: metrics.twoColumns ? null : metrics.gutter,
+            width: metrics.twoColumns ? metrics.sideWidth : null,
+            top: metrics.twoColumns ? NekoSpace.lg : null,
+            bottom: NekoSpace.lg,
+            // 一栏时放在画面下面，画面要一直看得见
+            height: metrics.twoColumns
+                ? null
+                : math.max(220, height - metrics.playerHeight - NekoSpace.lg - 110),
+            child: AdvancedDanmakuEditor(
+              key: ObjectKey(state),
+              state: state,
+              client: client,
+              sending: sendingDanmaku,
+              onSend: () => unawaited(_sendAdvanced()),
+              onClose: _closeEditor,
+            ),
+          ),
       ],
     );
   }
+
+  Widget _buildStyleButton({required bool onVideo}) => ListenableBuilder(
+    listenable: hub.local,
+    builder: (context, _) {
+      final style = _danmakuStyle;
+      return PlayerPopup(
+        tooltip: tr('弹幕样式'),
+        onOpenChanged: (open) {
+          if (onVideo) _stageKey.currentState?.holdControls(open);
+        },
+        button: ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: LinearGradient(
+            colors: style.gradient
+                ? vipGradient
+                : style.color == 0xFFFFFF
+                // 白色在浅色界面上看不见，用界面的字色
+                ? List.filled(2, onVideo ? Colors.white : Theme.of(context).colorScheme.onSurfaceVariant)
+                : List.filled(2, Color(0xFF000000 | style.color)),
+          ).createShader,
+          child: const Icon(Icons.format_color_text, size: 18, color: Colors.white),
+        ),
+        popup: (popupContext, close) => DanmakuStylePanel(
+          style: style,
+          vip: client.session.account.vip,
+          onChanged: hub.local.saveDanmakuStyle,
+          onCustomColor: () async {
+            close();
+            final color = await pickDanmakuColor(context, style.color);
+            if (color != null) hub.local.saveDanmakuStyle(style.copyWith(color: color, gradient: false));
+          },
+          onExplainVip: () => _toast(tr('这是 B 站大会员专属的弹幕颜色，你现在登录的账号还不是大会员。')),
+          onAdvanced: () {
+            close();
+            client.session.account.isLogin
+                ? _openEditor()
+                : showBiliActionError(context, client, tr('发送弹幕'), const BiliException('', -101));
+          },
+        ),
+      );
+    },
+  );
 
   Widget _buildDanmakuInput({bool onVideo = false}) => DanmakuInput(
     controller: danmakuInput,
@@ -586,12 +766,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     onVideo: onVideo,
     onSend: () => unawaited(_sendDanmaku()),
     onLeave: focusNode.requestFocus,
+    leading: _buildStyleButton(onVideo: onVideo),
   );
 
   Widget _buildStage() => VideoStage(
     key: _stageKey,
     session: session,
     title: video.title,
+    cover: video.cover,
     mini: mini,
     fullscreen: fullscreen,
     danmakuFocus: danmakuFocus,
@@ -601,32 +783,36 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     onDanmakuSettings: () => unawaited(_openDanmakuSettings()),
     onBackToPlayer: _backToPlayer,
     onCloseMini: _closeMini,
+    overlay: switch (editor) {
+      final state? when !fullscreen => Positioned.fill(child: AdvancedPreview(state: state)),
+      _ => null,
+    },
   );
 
   Widget _buildComments() {
     final d = detail;
-    if (d == null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: NekoSpace.xxl),
-        child: Center(
-          child: session.loading
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-              : const SizedBox.shrink(),
-        ),
-      );
-    }
+    // 卡片上带着视频编号，不用等视频信息
+    final aid = d?.video.aid ?? video.aid;
+    if (aid <= 0) return session.loading ? const CommentsSkeleton() : const SizedBox.shrink();
     return VideoComments(
-      key: ValueKey('comments-${d.video.aid}'),
+      key: ValueKey('comments-$aid'),
       hub: hub,
-      aid: d.video.aid,
-      count: d.replyCount,
-      upMid: d.ownerMid,
+      aid: aid,
+      count: d?.replyCount ?? 0,
+      upMid: d?.ownerMid ?? video.upMid,
       onSeek: (at) => unawaited(session.seekAndPlay(at)),
     );
   }
 
-  Widget _buildRelated(BuildContext context) {
-    if (related.isEmpty) return const SizedBox.shrink();
+  Widget _buildRelated(BuildContext context) => VideoFeedbackScope(
+    child: ListenableBuilder(
+      listenable: hub.local,
+      builder: (context, _) => _buildRelatedList(context, hub.local.visible(related)),
+    ),
+  );
+
+  Widget _buildRelatedList(BuildContext context, List<BiliVideo> related) {
+    if (related.isEmpty && !relatedLoading) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -637,6 +823,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
           ),
         ),
+        if (related.isEmpty) for (var i = 0; i < 6; i++) const RelatedVideoSkeleton(),
         for (final item in related)
           RelatedVideoTile(video: item, hub: hub, onTap: () => hub.openVideo(context, item)),
       ],

@@ -51,7 +51,7 @@ class Artwork extends StatelessWidget {
     final placeholder = _Placeholder(
       seed: label ?? track?.title ?? '',
       size: size,
-      icon: icon,
+      icon: icon == Icons.music_note_rounded && (track?.local?.video ?? false) ? Icons.movie_rounded : icon,
     );
     return ClipRRect(
       borderRadius: corner,

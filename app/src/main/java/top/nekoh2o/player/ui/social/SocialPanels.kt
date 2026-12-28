@@ -12,14 +12,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material3.*
@@ -44,9 +48,12 @@ import top.nekoh2o.player.data.social.SocialScope
 import top.nekoh2o.player.ui.PlayerViewModel
 import top.nekoh2o.player.ui.components.Artwork
 import top.nekoh2o.player.ui.components.EmptyState
+import top.nekoh2o.player.ui.components.InlineNotice
 import top.nekoh2o.player.ui.components.NekoAlertDialog
 import top.nekoh2o.player.ui.components.NekoBottomSheet
+import top.nekoh2o.player.ui.components.NekoDropdownMenu
 import top.nekoh2o.player.ui.components.avatarFrameName
+import top.nekoh2o.player.ui.screens.SongComments
 import top.nekoh2o.player.ui.theme.NekoDefaults
 import top.nekoh2o.player.ui.theme.NekoRadius
 import top.nekoh2o.player.ui.theme.NekoSpace
@@ -56,6 +63,7 @@ import top.nekoh2o.player.ui.theme.NekoSpace
 @Composable
 fun SocialPanelHost(social: SocialViewModel) {
     val state by social.state.collectAsState()
+    state.reporting?.let { SocialReportDialog(social, it) }
     if (state.panels.isEmpty()) return
     NekoBottomSheet(
         onDismissRequest = social::closePanels,
@@ -88,8 +96,12 @@ internal fun PanelContent(social: SocialViewModel, state: SocialUiState) {
                     is SocialPanel.People ->
                         if (panel.followers) tr("{name} 的粉丝", "name" to panel.person.displayName)
                         else tr("{name} 关注的人", "name" to panel.person.displayName)
-                    is SocialPanel.Playlist -> tr("公开歌单")
+                    is SocialPanel.Playlist -> if (panel.messageId == null) tr("公开歌单") else tr("歌单")
                     is SocialPanel.Privacy -> tr("隐私设置")
+                    is SocialPanel.Item -> tr("动态详情")
+                    is SocialPanel.Likers -> tr("点赞的人")
+                    is SocialPanel.Notices -> tr("通知")
+                    is SocialPanel.Comments -> tr("评论")
                 },
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
@@ -103,9 +115,18 @@ internal fun PanelContent(social: SocialViewModel, state: SocialUiState) {
                     is SocialPanel.People -> PeopleContent(social, state, panel)
                     is SocialPanel.Playlist -> Loaded(social, panel, panel.playlist) { PlaylistContent(social, it) }
                     is SocialPanel.Privacy -> Loaded(social, panel, state.preferences) { PrivacyContent(social, state, it) }
+                    is SocialPanel.Item -> Loaded(social, panel, panel.item) { ItemContent(social, state, panel, it) }
+                    is SocialPanel.Likers -> Loaded(social, panel, panel.users) { LikersContent(social, state, it) }
+                    is SocialPanel.Notices -> NoticesContent(social, panel)
+                    is SocialPanel.Comments -> SongComments(
+                        panel.song, Modifier.fillMaxSize(), site = true,
+                        onOpenProfile = social::openProfile, onReport = { social.community.openReport("c$it") }
+                    )
                 }
             }
         }
+        // 主界面的提示条被这个弹窗挡住了，在这里也显示
+        state.toast?.let { InlineNotice(it, Modifier.padding(horizontal = NekoSpace.lg, vertical = NekoSpace.sm)) }
     }
 }
 
@@ -151,25 +172,12 @@ private fun ProfileContent(social: SocialViewModel, state: SocialUiState, profil
                 item(key = "noplays") { Note(tr("还没有听歌记录")) }
             }
         }
-        if (!profile.activityHidden && profile.activities.isNotEmpty()) {
+        val acts = (profile.posts + profile.activities.takeUnless { profile.activityHidden }.orEmpty().take(10))
+            .distinctBy { it.id }.sortedByDescending { it.createdAt }
+        if (acts.isNotEmpty()) {
             item(key = "acts") { SectionTitle(tr("动态")) }
-            items(profile.activities.take(10), key = { "a" + it.id }) { act ->
-                val song = act.song ?: act.share?.song ?: return@items
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SongLine(song, Modifier.weight(1f), detail = activityVerb(act.type) + " · " + shortTime(act.createdAt))
-                    TextButton(onClick = { social.play(song) }) { Text(tr("播放")) }
-                }
-                if (act.text.isNotBlank()) {
-                    Text(
-                        act.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 54.dp),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            // 主页给的没带发的人，补上才点得开头像、说得出是谁
+            items(acts, key = { "a" + it.id }) { ItemCard(social, state, if (it.user == null) it.copy(user = profile) else it) }
         }
     }
 }
@@ -238,9 +246,11 @@ private fun ProfileHeader(social: SocialViewModel, state: SocialUiState, profile
                     },
                     colors = NekoDefaults.outlinedButtonColors()
                 ) { Text(tr("私信")) }
-                OutlinedButton(onClick = { confirming = true }, colors = NekoDefaults.outlinedButtonColors()) {
-                    Text(if (profile.blockedByYou) tr("取消拉黑") else tr("拉黑"))
-                }
+                PersonMenu(
+                    blocked = profile.blockedByYou,
+                    onBlock = { confirming = true },
+                    onReport = { social.community.openReport("u" + profile.id) }
+                )
             }
         }
     }
@@ -258,6 +268,18 @@ private fun ProfileHeader(social: SocialViewModel, state: SocialUiState, profile
             },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text(tr("取消")) } }
         )
+    }
+}
+
+@Composable
+private fun PersonMenu(blocked: Boolean, onBlock: () -> Unit, onReport: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) { Icon(Icons.Filled.MoreVert, contentDescription = tr("更多")) }
+        NekoDropdownMenu(expanded, { expanded = false }) {
+            MenuLine(if (blocked) tr("取消拉黑") else tr("拉黑"), Icons.Outlined.Block) { expanded = false; onBlock() }
+            MenuLine(tr("举报"), Icons.Outlined.Flag) { expanded = false; onReport() }
+        }
     }
 }
 
@@ -397,8 +419,11 @@ private fun PlaylistContent(social: SocialViewModel, playlist: SocialPlaylist) {
                             }
                         }
                         Note(
-                            tr("{count} 首歌曲", "count" to playlist.count) + " · " +
-                                tr("{time} 更新", "time" to shortTime(playlist.updatedAt)),
+                            listOfNotNull(
+                                tr("{count} 首歌曲", "count" to playlist.count),
+                                // 私信里的歌单发出去就不变了，没有更新时间
+                                playlist.updatedAt.takeIf { it > 0 }?.let { tr("{time} 更新", "time" to shortTime(it)) }
+                            ).joinToString(" · "),
                             Modifier
                         )
                     }
@@ -475,6 +500,20 @@ private fun PrivacyContent(social: SocialViewModel, state: SocialUiState, prefs:
             val (title, description) = scopeLabel(scope)
             ChoiceRow(title, description, visibilityChoices(), prefs.of(scope), enabled) { social.setPreference(scope, it) }
         }
+        // 旧服务器没有这一项
+        prefs.discoverable?.let { on ->
+            Row(
+                Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = social::setDiscoverable),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("出现在别人的发现页里"), style = MaterialTheme.typography.bodyLarge)
+                    Note(tr("关掉后，你和你的歌单不会被推荐给别人。别人仍然能搜到你。"), Modifier)
+                }
+                Spacer(Modifier.width(NekoSpace.md))
+                Switch(checked = on, onCheckedChange = null, enabled = enabled)
+            }
+        }
     }
 }
 
@@ -495,8 +534,9 @@ fun PublishPlaylistSheet(vm: PlayerViewModel) {
 @Composable
 private fun PublishContent(social: SocialViewModel, state: SocialUiState, publishing: PublishState, playlist: Playlist) {
     val published = state.published?.get(playlist.id)
-    val total = playlist.songs.size + playlist.foreignSongs.size
-    val left = total - PlaylistPublisher.MAX_SONGS
+    val total = PlaylistPublisher.shareable(playlist).run { first.size + second.size }
+    val shared = minOf(total, PlaylistPublisher.MAX_SONGS)
+    val left = playlist.songs.size + playlist.foreignSongs.size - shared
     // 读到现状以后，用原来的简介开头
     var description by rememberSaveable(publishing.ready) { mutableStateOf(published?.description.orEmpty()) }
     Column(
@@ -515,7 +555,7 @@ private fun PublishContent(social: SocialViewModel, state: SocialUiState, publis
         )
         if (left > 0) {
             Note(
-                tr("只包含其中 {songs} 首在线歌曲，另外 {left} 首不会公开。", "songs" to PlaylistPublisher.MAX_SONGS, "left" to left),
+                tr("只包含其中 {songs} 首在线歌曲，另外 {left} 首不会公开。", "songs" to shared, "left" to left),
                 Modifier
             )
         }
