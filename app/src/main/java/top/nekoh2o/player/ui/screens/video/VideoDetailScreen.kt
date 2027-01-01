@@ -137,24 +137,26 @@ fun VideoDetailScreen(
     val bounds = remember { mutableStateOf<Rect?>(null) }
     FullscreenEffects(session, settings.player.autoFullscreen)
     PictureInPictureEffect(session, settings.player.pictureInPicture, bounds)
+    val showing by rememberUpdatedState(session)
+    DisposableEffect(Unit) {
+        VideoNow.enterPage()
+        // 播放页收起底部导航和迷你播放器，把空间留给内容
+        Immersive.videoPage = true
+        onDispose {
+            VideoNow.leavePage(showing)
+            Immersive.videoPage = false
+            Immersive.active = false
+            Immersive.orientation = null
+            Fullscreen.value = false
+        }
+    }
+    // 上面这些都要放在 key 前面：换视频时 key 里的内容整个换掉，排在后面的 DisposableEffect 会被误当成离开页面
     key(session) {
         VideoDetailContent(
             session, settings, repo, account, onBack, onOpenVideo, onOpenUp, onLogin,
             onOpenDanmakuSettings, onOpenPlayerSettings, onToggleDanmaku, onToggleAutoPlay, onSubtitle,
             onPlayerBounds = { bounds.value = it }
         )
-    }
-    DisposableEffect(Unit) {
-        VideoNow.enterPage()
-        // 播放页收起底部导航和迷你播放器，把空间留给内容
-        Immersive.videoPage = true
-        onDispose {
-            VideoNow.leavePage()
-            Immersive.videoPage = false
-            Immersive.active = false
-            Immersive.orientation = null
-            Fullscreen.value = false
-        }
     }
 }
 

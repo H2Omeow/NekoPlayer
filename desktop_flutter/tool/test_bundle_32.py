@@ -71,7 +71,7 @@ class Bundle32Test(unittest.TestCase):
 
     def test_version_comes_from_the_pubspec(self):
         full, major, minor, patch, build = tool.flutter_version()
-        self.assertEqual(full, f"{major}.{minor}.{patch}+{build}")
+        self.assertRegex(full, rf"^{major}\.{minor}\.{patch}(-(pre|fix)(\.\d+)?)?\+{build}$")
 
     def test_rejects_an_engine_for_another_target(self):
         (self.root / "BUILD-INFO.json").write_text('{"target": "linux-arm"}')

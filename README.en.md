@@ -6,7 +6,7 @@ A music and video player for Android, Windows, and Linux. Music comes from NetEa
 
 NekoPlayer is free and its source code is public. Redistribution is not allowed. See [License](#license).
 
-The current release is **v3.0.0** (Android `versionCode 51`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v3.0.0 release notes (Chinese)](docs/RELEASE_v3.0.0.md)
+The current release is **v3.0.0-fix** (Android `versionCode 52`). The desktop app has used Flutter since v1.2.0. The source for the legacy Compose desktop app is in `desktop/`. [v3.0.0-fix release notes (Chinese)](docs/RELEASE_v3.0.0-fix.md)
 
 ## Download and install
 
@@ -18,7 +18,7 @@ The current release is **v3.0.0** (Android `versionCode 51`). The desktop app ha
 | Windows x64 / ARM64 / x86 / ARM32 | `*-windows-*-portable.zip` | Portable: unzip and run. Settings and caches stay in the `UserData` folder next to the program. |
 | Linux x64 / ARM64 / x86 / ARMv7 | `.deb` / `.rpm` / `.pkg.tar.zst` / `.AppImage` / `.tar.gz` | Requires GTK 3 and libmpv. The 32-bit packages need mpv 0.29 or later. On Arch Linux, install the `.pkg.tar.zst` with `sudo pacman -U`. |
 
-The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v3.0.0/NekoPlayer-v3.0.0.apk) · [v3.0.0 downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v3.0.0) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
+The release page includes installers for all platforms and a `SHA256SUMS` file to verify downloads. [Download Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v3.0.0-fix/NekoPlayer-v3.0.0-fix.apk) · [v3.0.0-fix downloads](https://github.com/H2Omeow/NekoPlayer/releases/tag/v3.0.0-fix) · [Release history](https://github.com/H2Omeow/NekoPlayer/releases)
 
 ## What's new in v3.0.0
 

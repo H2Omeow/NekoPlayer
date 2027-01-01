@@ -560,9 +560,13 @@ object VideoNow {
 
     fun enterPage() { pageVisible = true }
 
-    /** 离开视频页：还能播的留给底部小播放器，没打开成功或已经播完的直接关掉。 */
-    fun leavePage() {
+    /**
+     * 离开视频页或直播页：还能播的留给底部小播放器，没打开成功或已经播完的直接关掉。
+     * [showing] 是这一页放的那个；从直播点进视频时，这一页还没收尾，下一个就已经打开了，不能把它关掉。
+     */
+    fun leavePage(showing: Any) {
         pageVisible = false
+        if (showing !== (session ?: live)) return
         live?.let { if (musicTookOver || !it.watchable) close() }
         val current = session ?: return
         if (musicTookOver || current.detail == null || current.core.ended || current.source == null && current.playError != null) close()

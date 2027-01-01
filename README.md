@@ -6,7 +6,7 @@
 
 软件免费，源代码公开，不可二次分发，见 [许可证](#许可证)。
 
-当前版本为 **v3.0.0**（Android `versionCode 51`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v3.0.0 更新说明](docs/RELEASE_v3.0.0.md)
+当前版本为 **v3.0.0-fix**（Android `versionCode 52`）。桌面端自 v1.2.0 起使用 Flutter，旧版 Compose 桌面端源码位于 `desktop/`。[v3.0.0-fix 更新说明](docs/RELEASE_v3.0.0-fix.md)
 
 ## 下载与安装
 
@@ -18,7 +18,7 @@
 | Windows x64 / ARM64 / x86 / ARM32 | `*-windows-*-portable.zip` | 便携版：解压后直接运行，设置和缓存都放在旁边的 `UserData` 里 |
 | Linux x64 / ARM64 / x86 / ARMv7 | `.deb` / `.rpm` / `.pkg.tar.zst` / `.AppImage` / `.tar.gz` | 需要 GTK 3 和 libmpv；32 位需要 mpv 0.29 以上。Arch 系用 `sudo pacman -U` 安装 `.pkg.tar.zst` |
 
-发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v3.0.0/NekoPlayer-v3.0.0.apk) · [v3.0.0 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v3.0.0) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
+发布页提供各平台安装包和 `SHA256SUMS` 校验清单。[下载 Android APK](https://github.com/H2Omeow/NekoPlayer/releases/download/v3.0.0-fix/NekoPlayer-v3.0.0-fix.apk) · [v3.0.0-fix 全平台下载](https://github.com/H2Omeow/NekoPlayer/releases/tag/v3.0.0-fix) · [历史版本](https://github.com/H2Omeow/NekoPlayer/releases)
 
 ## v3.0.0 更新
 

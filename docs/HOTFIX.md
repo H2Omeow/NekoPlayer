@@ -5,7 +5,7 @@
 ## 发一个修复版
 
 1. 从要修的版本的标签开始改，例如 `v3.0.0`，**只改下面「能改的」部分**。
-2. 版本号改成 `3.0.0-fix`（再修就是 `3.0.0-fix.2`、`3.0.0-fix.3`），`app/version.properties` 的 `versionCode` 和 `desktop_flutter/pubspec.yaml` 的构建号都加 1，写好 `docs/RELEASE_v3.0.0-fix.md`。
+2. 版本号改成 `3.0.0-fix`（再修就是 `3.0.0-fix.2`、`3.0.0-fix.3`），`app/version.properties` 的 `versionCode` 和 `desktop_flutter/pubspec.yaml` 的构建号都加 1，`desktop_flutter/lib/diagnostics/app_info.dart` 里的版本号跟着改，写好 `docs/RELEASE_v3.0.0-fix.md`。
 3. 看看哪些版本能打补丁：
 
    ```bash

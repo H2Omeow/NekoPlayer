@@ -21,7 +21,7 @@ void main() {
       await (await own.close()).drain<void>();
       client.close();
     }, AppHttpOverrides());
-    expect(seen, [matches(RegExp(r'^NekoPlayer/\d+\.\d+\.\d+$')), 'Mozilla/5.0']);
+    expect(seen, [matches(RegExp(r'^NekoPlayer/\d+\.\d+\.\d+(-fix(\.\d+)?)?$')), 'Mozilla/5.0']);
   });
 
   test('only NetEase covers without a size are shrunk', () {

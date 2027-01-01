@@ -86,14 +86,29 @@ class LiveSessionTest {
         val live = open()
         until { live.status == LiveStatus.OFFLINE }
         VideoNow.enterPage()
-        VideoNow.leavePage()
+        VideoNow.leavePage(live)
         assertNull(VideoNow.live)
         status = 1
         val on = open()
         until { on.play != null }
         VideoNow.enterPage()
-        VideoNow.leavePage()
+        VideoNow.leavePage(on)
         assertSame(on, VideoNow.miniLive)
+    }
+
+    @Test
+    fun `leaving a page does not close what was opened after it`() {
+        val repo = VideoRepository(fake.client)
+        val live = open()
+        VideoNow.enterPage()
+        val video = VideoNow.open(app, "BV1", VideoStart(), repo)
+        VideoNow.leavePage(live)
+        assertSame(video, VideoNow.session)
+        VideoNow.enterPage()
+        // 自己没打开成功，离开时还是要关
+        VideoNow.leavePage(video)
+        assertNull(VideoNow.session)
+        assertFalse(VideoNow.pageVisible)
     }
 
     @Test

@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,11 +117,12 @@ fun LiveRoomScreen(
             bounds.value = Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
         }
     )
+    val showing by rememberUpdatedState(session)
     DisposableEffect(Unit) {
         VideoNow.enterPage()
         Immersive.videoPage = true
         onDispose {
-            VideoNow.leavePage()
+            VideoNow.leavePage(showing)
             Immersive.videoPage = false
             Immersive.active = false
             Immersive.orientation = null
